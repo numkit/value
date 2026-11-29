@@ -147,15 +147,28 @@ public:
                         keel::usize cols,
                         ValueType t = ValueType::DOUBLE,
                         keel::Allocator *alloc = nullptr);
+    static Value matrixUninit(keel::usize rows,
+                              keel::usize cols,
+                              ValueType t = ValueType::DOUBLE,
+                              keel::Allocator *alloc = nullptr);
     static Value matrix3d(keel::usize rows,
                           keel::usize cols,
                           keel::usize pages,
                           ValueType t = ValueType::DOUBLE,
                           keel::Allocator *alloc = nullptr);
+    static Value matrix3dUninit(keel::usize rows,
+                                keel::usize cols,
+                                keel::usize pages,
+                                ValueType t = ValueType::DOUBLE,
+                                keel::Allocator *alloc = nullptr);
     static Value matrixND(const keel::usize *dims,
                           keel::i32 nd,
                           ValueType t = ValueType::DOUBLE,
                           keel::Allocator *alloc = nullptr);
+    static Value matrixNDUninit(const keel::usize *dims,
+                                keel::i32 nd,
+                                ValueType t = ValueType::DOUBLE,
+                                keel::Allocator *alloc = nullptr);
     static Value fromString(keel::StringRef s, keel::Allocator *alloc = nullptr);
     static Value cell(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
     static Value cell3D(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *alloc = nullptr);
@@ -189,6 +202,8 @@ public:
     Value elemAt(keel::usize linearIdx, keel::Allocator *alloc = nullptr) const;
     keel::f64 elemAsDouble(keel::usize idx) const;
     Value indexGet(const keel::usize *indices, keel::usize count, keel::Allocator *alloc = nullptr) const;
+    /// Direct 1D/2D gather using a DOUBLE index array (no temporary Array<usize>, final shape directly).
+    Value indexGetByDouble(const Value &idx, keel::Allocator *alloc = nullptr) const;
     Value reshape(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr) const;
     Value indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
                      const keel::usize *colIdx, keel::usize ncols, keel::Allocator *alloc = nullptr) const;
@@ -241,6 +256,7 @@ public:
     static Value complexScalar(keel::c64 v, keel::Allocator *alloc = nullptr);
     static Value complexScalar(keel::f64 re, keel::f64 im, keel::Allocator *alloc = nullptr);
     static Value complexMatrix(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
+    static Value complexMatrixUninit(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
 
     // ── Factories — string ───────────────────────────────────
     static Value stringScalar(keel::StringRef s, keel::Allocator *alloc = nullptr);

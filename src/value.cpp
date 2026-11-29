@@ -210,6 +210,21 @@ Value Value::matrix(keel::usize rows, keel::usize cols, ValueType t, keel::Alloc
     m.heap_ = h.release();
     return m;
 }
+Value Value::matrixUninit(keel::usize rows, keel::usize cols, ValueType t, keel::Allocator *mr)
+{
+    if (rows == 1 && cols == 1 && t == ValueType::DOUBLE)
+        return scalar(0.0, mr);
+    const keel::usize total = checkedMulSize(rows, cols);
+    const keel::usize bytes = checkedMulSize(total, elementSize(t));
+    Value m;
+    HeapGuard h(HeapObject::create(mr));
+    h->type = t;
+    h->dims = {rows, cols};
+    if (bytes > 0)
+        h->buffer = DataBuffer::create(bytes, h->alloc);
+    m.heap_ = h.release();
+    return m;
+}
 Value Value::matrix3d(keel::usize rows, keel::usize cols, keel::usize pages, ValueType t, keel::Allocator *mr)
 {
     const keel::usize total = checkedMulSize(checkedMulSize(rows, cols), pages);
@@ -222,6 +237,19 @@ Value Value::matrix3d(keel::usize rows, keel::usize cols, keel::usize pages, Val
         h->buffer = DataBuffer::create(bytes, h->alloc);
         keel::mem_zero(h->buffer->data(), bytes);
     }
+    m.heap_ = h.release();
+    return m;
+}
+Value Value::matrix3dUninit(keel::usize rows, keel::usize cols, keel::usize pages, ValueType t, keel::Allocator *mr)
+{
+    const keel::usize total = checkedMulSize(checkedMulSize(rows, cols), pages);
+    const keel::usize bytes = checkedMulSize(total, elementSize(t));
+    Value m;
+    HeapGuard h(HeapObject::create(mr));
+    h->type = t;
+    h->dims = {rows, cols, pages};
+    if (bytes > 0)
+        h->buffer = DataBuffer::create(bytes, h->alloc);
     m.heap_ = h.release();
     return m;
 }
@@ -247,6 +275,27 @@ Value Value::matrixND(const keel::usize *dims, keel::i32 nd, ValueType t, keel::
         h->buffer = DataBuffer::create(bytes, h->alloc);
         keel::mem_zero(h->buffer->data(), bytes);
     }
+    m.heap_ = h.release();
+    return m;
+}
+Value Value::matrixNDUninit(const keel::usize *dims, keel::i32 nd, ValueType t, keel::Allocator *mr)
+{
+    if (nd <= 0) return Value();
+    if (nd == 1)
+        return matrixUninit(dims[0], 1, t, mr);
+    if (nd == 2)
+        return matrixUninit(dims[0], dims[1], t, mr);
+    if (nd == 3)
+        return matrix3dUninit(dims[0], dims[1], dims[2], t, mr);
+    Dims newDims(dims, nd);
+    const keel::usize total = checkedMulDims(dims, nd);
+    const keel::usize bytes = checkedMulSize(total, elementSize(t));
+    Value m;
+    HeapGuard h(HeapObject::create(mr));
+    h->type = t;
+    h->dims = keel::move(newDims);
+    if (bytes > 0)
+        h->buffer = DataBuffer::create(bytes, h->alloc);
     m.heap_ = h.release();
     return m;
 }
@@ -1517,7 +1566,7 @@ Value Value::reshape(keel::usize rows, keel::usize cols, keel::Allocator *mr) co
             dst[i] = src[i];
         return r;
     }
-    Value r = Value::matrix(rows, cols, type(), mr);  // numel>1 -> heap-backed
+    Value r = Value::matrixUninit(rows, cols, type(), mr);  // numel>1 -> heap-backed
     r.setSingleComplex(isSingleComplex());
     if (rawBytes() > 0)
         keel::mem_copy(r.rawDataMut(), rawData(), rawBytes());
@@ -1539,12 +1588,12 @@ Value narrowComplex(Value v, keel::Allocator *mr)
     keel::usize dimsBuf[Dims::kMaxRank];
     for (keel::i32 i = 0; i < nd; ++i) dimsBuf[i] = dm.dim(i);
     if (v.isSingleComplex()) {
-        Value r = Value::matrixND(dimsBuf, nd, ValueType::SINGLE, mr);
+        Value r = Value::matrixNDUninit(dimsBuf, nd, ValueType::SINGLE, mr);
         keel::f32 *o = r.singleDataMut();
         for (keel::usize i = 0; i < n; ++i) o[i] = keel::as<keel::f32>(d[i].real());
         return r;
     }
-    Value r = Value::matrixND(dimsBuf, nd, ValueType::DOUBLE, mr);
+    Value r = Value::matrixNDUninit(dimsBuf, nd, ValueType::DOUBLE, mr);
     keel::f64 *o = r.doubleDataMut();
     for (keel::usize i = 0; i < n; ++i) o[i] = d[i].real();
     return r;
@@ -1567,7 +1616,7 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
     ValueType t = type();
     switch (t) {
     case ValueType::DOUBLE: {
-        auto result = Value::matrix(rr, cc, ValueType::DOUBLE, mr);
+        auto result = Value::matrixUninit(rr, cc, ValueType::DOUBLE, mr);
         keel::f64 *dst = result.doubleDataMut();
         const keel::f64 *src = doubleData();
         for (keel::usize i = 0; i < count; ++i)
@@ -1575,7 +1624,7 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
         return result;
     }
     case ValueType::COMPLEX: {
-        auto result = Value::complexMatrix(rr, cc, mr);
+        auto result = Value::complexMatrixUninit(rr, cc, mr);
         result.setSingleComplex(isSingleComplex());
         keel::c64 *dst = result.complexDataMut();
         const keel::c64 *src = complexData();
@@ -1584,7 +1633,7 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
         return narrowComplex(keel::move(result), mr);   // all-real slice -> real
     }
     case ValueType::LOGICAL: {
-        auto result = Value::matrix(rr, cc, ValueType::LOGICAL, mr);
+        auto result = Value::matrixUninit(rr, cc, ValueType::LOGICAL, mr);
         keel::u8 *dst = result.logicalDataMut();
         const keel::u8 *src = logicalData();
         for (keel::usize i = 0; i < count; ++i)
@@ -1592,7 +1641,7 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
         return result;
     }
     case ValueType::CHAR: {
-        auto result = Value::matrix(1, count, ValueType::CHAR, mr);
+        auto result = Value::matrixUninit(1, count, ValueType::CHAR, mr);
         if (count > 0) {
             char *dst = result.charDataMut();
             const char *src = charData();
@@ -1655,6 +1704,121 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
 static inline keel::usize subIdx(const keel::usize *idx, keel::usize k) noexcept
 {
     return idx ? idx[k] : k;
+}
+
+// Direct 1D/2D gather with DOUBLE index array: avoids temporary Array<usize>,
+// avoids redundant mem_zero, and allocates the final MATLAB shape directly.
+Value Value::indexGetByDouble(const Value &idx, keel::Allocator *mr) const
+{
+    const keel::usize count = idx.numel();
+    const bool mvIsNonScalarVec = !dims().is3D() && dims().ndim() == 2
+        && ((dims().rows() == 1 && dims().cols() > 1)
+            || (dims().cols() == 1 && dims().rows() > 1));
+    const bool ixIsVec = !idx.dims().is3D() && idx.dims().ndim() == 2
+        && (idx.dims().rows() == 1 || idx.dims().cols() == 1);
+    keel::usize outR = 0;
+    keel::usize outC = 0;
+    if (!mvIsNonScalarVec || !ixIsVec) {
+        outR = idx.dims().rows();
+        outC = idx.dims().cols();
+    } else {
+        const bool colResult = (dims().cols() == 1 && dims().rows() > 1);
+        outR = colResult ? count : 1;
+        outC = colResult ? 1 : count;
+    }
+
+    const keel::f64 *ixd = idx.doubleData();
+    const keel::usize limit = numel();
+    const keel::f64 limit_d = keel::as<keel::f64>(limit);
+    auto checkSlow = [limit](keel::f64 v) -> keel::usize {
+        keel::usize ii = Value::checkedScalarIndex(v);
+        if (ii >= limit)
+            throw numkit::Error("Index exceeds array dimensions");
+        return ii;
+    };
+
+    if (type() == ValueType::DOUBLE) {
+        Value result = Value::matrixUninit(outR, outC, ValueType::DOUBLE, mr);
+        const keel::f64 *src = doubleData();
+        keel::f64 *dst = result.doubleDataMut();
+        keel::usize i = 0;
+        for (; i + 4 <= count; i += 4) {
+            const keel::f64 v0 = ixd[i + 0];
+            const keel::f64 v1 = ixd[i + 1];
+            const keel::f64 v2 = ixd[i + 2];
+            const keel::f64 v3 = ixd[i + 3];
+            const bool ok0 = (v0 >= 1.0 && v0 <= limit_d);
+            const bool ok1 = (v1 >= 1.0 && v1 <= limit_d);
+            const bool ok2 = (v2 >= 1.0 && v2 <= limit_d);
+            const bool ok3 = (v3 >= 1.0 && v3 <= limit_d);
+            if (ok0 & ok1 & ok2 & ok3) [[likely]] {
+                const keel::usize k0 = keel::as<keel::usize>(v0);
+                const keel::usize k1 = keel::as<keel::usize>(v1);
+                const keel::usize k2 = keel::as<keel::usize>(v2);
+                const keel::usize k3 = keel::as<keel::usize>(v3);
+                if ((keel::as<keel::f64>(k0) == v0) &
+                    (keel::as<keel::f64>(k1) == v1) &
+                    (keel::as<keel::f64>(k2) == v2) &
+                    (keel::as<keel::f64>(k3) == v3)) [[likely]] {
+                    dst[i + 0] = src[k0 - 1];
+                    dst[i + 1] = src[k1 - 1];
+                    dst[i + 2] = src[k2 - 1];
+                    dst[i + 3] = src[k3 - 1];
+                    continue;
+                }
+            }
+            dst[i + 0] = src[checkSlow(v0)];
+            dst[i + 1] = src[checkSlow(v1)];
+            dst[i + 2] = src[checkSlow(v2)];
+            dst[i + 3] = src[checkSlow(v3)];
+        }
+        for (; i < count; ++i) {
+            const keel::f64 v = ixd[i];
+            if (v >= 1.0 && v <= limit_d) [[likely]] {
+                const keel::usize k = keel::as<keel::usize>(v);
+                if (keel::as<keel::f64>(k) == v) [[likely]] {
+                    dst[i] = src[k - 1];
+                    continue;
+                }
+            }
+            dst[i] = src[checkSlow(v)];
+        }
+        return result;
+    }
+
+    Value result = Value::complexMatrixUninit(outR, outC, mr);
+    result.setSingleComplex(isSingleComplex());
+    const keel::c64 *src = complexData();
+    keel::c64 *dst = result.complexDataMut();
+    bool anyImag = false;
+    for (keel::usize i = 0; i < count; ++i) {
+        const keel::f64 v = ixd[i];
+        keel::usize pos = 0;
+        if (v >= 1.0 && v <= limit_d) [[likely]] {
+            const keel::usize k = keel::as<keel::usize>(v);
+            if (keel::as<keel::f64>(k) == v) [[likely]] {
+                pos = k - 1;
+            } else {
+                pos = checkSlow(v);
+            }
+        } else {
+            pos = checkSlow(v);
+        }
+        const keel::c64 cval = src[pos];
+        if (cval.imag() != 0.0) anyImag = true;
+        dst[i] = cval;
+    }
+    if (anyImag) return result;
+    if (isSingleComplex()) {
+        Value realRes = Value::matrixUninit(outR, outC, ValueType::SINGLE, mr);
+        keel::f32 *o = realRes.singleDataMut();
+        for (keel::usize i = 0; i < count; ++i) o[i] = keel::as<keel::f32>(dst[i].real());
+        return realRes;
+    }
+    Value realRes = Value::matrixUninit(outR, outC, ValueType::DOUBLE, mr);
+    keel::f64 *o = realRes.doubleDataMut();
+    for (keel::usize i = 0; i < count; ++i) o[i] = dst[i].real();
+    return realRes;
 }
 
 // 2D slice: extract sub-matrix at given row/col indices (nullptr = full 0..n-1).
@@ -1724,7 +1888,7 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
             keel::format_small<96>("indexGet2D not supported for type '{}'", mtypeName(t)).c_str());
 
     auto &d = dims();
-    auto result = Value::matrix(nrows, ncols, t, mr);
+    auto result = Value::matrixUninit(nrows, ncols, t, mr);
     result.setSingleComplex(isSingleComplex());
     if (nrows == 0 || ncols == 0)
         return result;
@@ -1843,8 +2007,8 @@ Value Value::indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
             keel::format_small<96>("indexGet3D not supported for type '{}'", mtypeName(t)).c_str());
 
     auto &d = dims();
-    auto result = squeezePage ? Value::matrix(nrows, ncols, t, mr)
-                              : Value::matrix3d(nrows, ncols, npages, t, mr);
+    auto result = squeezePage ? Value::matrixUninit(nrows, ncols, t, mr)
+                              : Value::matrix3dUninit(nrows, ncols, npages, t, mr);
     result.setSingleComplex(isSingleComplex());
     if (nrows == 0 || ncols == 0 || npages == 0)
         return result;
@@ -2157,8 +2321,28 @@ keel::Array<keel::usize> Value::resolveIndices(const Value &idx, keel::usize dim
         if (ii >= dimSize)
             throw numkit::Error("Index exceeds array dimensions");
         out.push_back(ii);
+    } else if (idx.type() == ValueType::DOUBLE) {
+        const keel::usize n = idx.numel();
+        const keel::f64 *ixd = idx.doubleData();
+        const keel::f64 limit_d = keel::as<keel::f64>(dimSize);
+        out.resize(n);
+        keel::usize *dst = out.data();
+        for (keel::usize i = 0; i < n; ++i) {
+            const keel::f64 v = ixd[i];
+            if (v >= 1.0 && v <= limit_d) [[likely]] {
+                const keel::usize k = keel::as<keel::usize>(v);
+                if (keel::as<keel::f64>(k) == v) [[likely]] {
+                    dst[i] = k - 1;
+                    continue;
+                }
+            }
+            keel::usize ii = Value::checkedScalarIndex(v);
+            if (ii >= dimSize)
+                throw numkit::Error("Index exceeds array dimensions");
+            dst[i] = ii;
+        }
     } else {
-        // Any non-logical numeric index: double, single, integer types, or a
+        // Any non-logical numeric index: single, integer types, or a
         // char vector (code points) — MATLAB accepts them all. elemAsDouble
         // reads each generically (doubleData() throws "Not a double array" for
         // non-DOUBLE index arrays, e.g. A(int32([1 3]))).
@@ -3087,6 +3271,10 @@ Value Value::complexScalar(keel::f64 re, keel::f64 im, keel::Allocator *mr)
 Value Value::complexMatrix(keel::usize rows, keel::usize cols, keel::Allocator *mr)
 {
     return matrix(rows, cols, ValueType::COMPLEX, mr);
+}
+Value Value::complexMatrixUninit(keel::usize rows, keel::usize cols, keel::Allocator *mr)
+{
+    return matrixUninit(rows, cols, ValueType::COMPLEX, mr);
 }
 
 ValueType Value::type() const
