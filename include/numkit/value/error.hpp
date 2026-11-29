@@ -4,6 +4,7 @@
 // location (line/col/function/context) and a diagnostic identifier.
 #pragma once
 
+#include <keel/atomic.h>
 #include <keel/exception.h>
 #include <keel/format.h>
 #include <keel/memory.h>
@@ -126,13 +127,16 @@ private:
                 keel::ErrorCode::Overflow);
 }
 
-// Install process-wide keel OOM handler so container growth failures throw
+// Install process-wide keel OOM handler once so container growth failures throw
 // allocation-free numkit::Error("numkit:OutOfMemory") instead of aborting.
 inline void installOomHandler() noexcept
 {
-    keel::set_oom_handler(
-        +[](keel::usize size, keel::usize, void *) { throwOutOfMemory(size); },
-        nullptr);
+    static keel::Atomic<bool> sInstalled{false};
+    if (!sInstalled.exchange(true, keel::MemoryOrder::AcqRel)) {
+        keel::set_oom_handler(
+            +[](keel::usize size, keel::usize, void *) { throwOutOfMemory(size); },
+            nullptr);
+    }
 }
 
 } // namespace numkit
