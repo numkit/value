@@ -6,6 +6,7 @@
 
 #include <keel/exception.h>
 #include <keel/format.h>
+#include <keel/memory.h>
 #include <keel/string.h>
 
 namespace numkit {
@@ -68,9 +69,9 @@ public:
 
     keel::i32 line() const noexcept { return line_; }
     keel::i32 col() const noexcept { return col_; }
-    const keel::String &funcName() const noexcept { return funcName_; }
-    const keel::String &context() const noexcept { return context_; }
-    const keel::String &identifier() const noexcept { return identifier_; }
+    const keel::SmallString<64> &funcName() const noexcept { return funcName_; }
+    const keel::SmallString<64> &context() const noexcept { return context_; }
+    const keel::SmallString<64> &identifier() const noexcept { return identifier_; }
 
     void attachIfMissing(keel::i32 line,
                          keel::i32 col,
@@ -107,9 +108,31 @@ private:
     keel::SmallString<256> msg_;
     keel::i32 line_;
     keel::i32 col_;
-    keel::String funcName_;
-    keel::String context_;
-    keel::String identifier_;
+    keel::SmallString<64> funcName_;
+    keel::SmallString<64> context_;
+    keel::SmallString<64> identifier_;
 };
+
+// Zero-heap-allocation out-of-memory error helper (all SmallString fields stay inline).
+[[noreturn]] inline void throwOutOfMemory(keel::usize requestedBytes = 0)
+{
+    if (requestedBytes > 0) {
+        auto msg = keel::format_fixed<128>(
+            "Out of memory (requested {} bytes).", requestedBytes);
+        throw Error(msg.as_ref(), 0, 0, "", "", "numkit:OutOfMemory",
+                    keel::ErrorCode::Overflow);
+    }
+    throw Error("Out of memory.", 0, 0, "", "", "numkit:OutOfMemory",
+                keel::ErrorCode::Overflow);
+}
+
+// Install process-wide keel OOM handler so container growth failures throw
+// allocation-free numkit::Error("numkit:OutOfMemory") instead of aborting.
+inline void installOomHandler() noexcept
+{
+    keel::set_oom_handler(
+        +[](keel::usize size, keel::usize, void *) { throwOutOfMemory(size); },
+        nullptr);
+}
 
 } // namespace numkit

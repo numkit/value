@@ -300,6 +300,7 @@ public:
     ObjectState *objectStateMut();
     const ObjectState *objectStateAt(keel::usize i) const;
     ObjectState *objectStateMutAt(keel::usize i);
+    keel::Arc<ObjectState> objectStateArcAt(keel::usize i) const;
 
     Value objectSubArray(keel::ArrayRef<keel::usize> idxs,
                          keel::Allocator *alloc = nullptr) const;
@@ -572,6 +573,11 @@ private:
 
     template <class T> const T *typedDataPtr() const;
     template <class T> T *typedDataMutPtr();
+
+    friend void findUnreachableHandleCycles(ObjectState *liveHead,
+                                            keel::ArrayRef<keel::Arc<ObjectState>> finalizerRefs,
+                                            keel::Array<keel::Arc<ObjectState>> &outGarbage,
+                                            keel::Allocator *scratchAlloc);
 };
 
 Value narrowComplex(Value v, keel::Allocator *alloc = nullptr);

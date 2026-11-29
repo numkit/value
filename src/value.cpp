@@ -488,6 +488,8 @@ Value Value::object(keel::StringRef className,
     h->type = ValueType::OBJECT;
     h->dims = {1, 1}; // scalar object = 1×1 array of one state
     h->objClass = h->allocNew<keel::String>(className, h->alloc);
+    if (state && state->className.empty())
+        state->className = keel::String::from(className, h->alloc);
     h->objStates.push_back(keel::move(state));
     h->objIsHandle = isHandle;
     m.heap_ = h.release();
@@ -502,6 +504,10 @@ Value Value::objectArray(keel::StringRef className, const Dims &dims,
     h->type = ValueType::OBJECT;
     h->dims = dims;
     h->objClass = h->allocNew<keel::String>(className, h->alloc);
+    for (auto &s : states) {
+        if (s && s->className.empty())
+            s->className = keel::String::from(className, h->alloc);
+    }
     if (states.allocator() == h->alloc) {
         h->objStates = keel::move(states);
     } else {
@@ -3416,6 +3422,11 @@ ObjectState *Value::objectStateMutAt(keel::usize i)
         return nullptr;
     detach(); // COW before mutation (value/handle rule applies per element)
     return heap_->objStates[i].get();
+}
+keel::Arc<ObjectState> Value::objectStateArcAt(keel::usize i) const
+{
+    return (isObject() && i < heap_->objStates.size()) ? heap_->objStates[i]
+                                                       : keel::Arc<ObjectState>{};
 }
 
 Value Value::objectGather(const keel::usize *srcLinear, const Dims &resultDims,

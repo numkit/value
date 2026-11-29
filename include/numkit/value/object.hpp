@@ -52,11 +52,52 @@ struct ObjectState
     keel::HashMap<keel::String, Value> props;
     keel::Arc<NativePayload>           native;
     keel::String                       enumName;
+    keel::String                       className;
+    bool                               deleted = false;
+    bool                               hasFinalizerRef = false;
+
+    // Intrusive doubly-linked tracking node for O(1) self-unlinking on
+    // natural refcount-zero destruction and cycle-collection traversal.
+    ObjectState                       *gcPrev = nullptr;
+    ObjectState                       *gcNext = nullptr;
+    ObjectState                      **gcHeadSlot = nullptr;
 
     explicit ObjectState(keel::Allocator *alloc = nullptr) noexcept
         : props(alloc)
         , enumName(alloc)
+        , className(alloc)
     {}
+
+    ~ObjectState() noexcept
+    {
+        unlinkFromRegistry();
+    }
+
+    void linkToRegistry(ObjectState *&head) noexcept
+    {
+        unlinkFromRegistry();
+        gcHeadSlot = &head;
+        gcPrev = nullptr;
+        gcNext = head;
+        if (head)
+            head->gcPrev = this;
+        head = this;
+    }
+
+    void unlinkFromRegistry() noexcept
+    {
+        if (!gcHeadSlot)
+            return;
+        if (gcPrev)
+            gcPrev->gcNext = gcNext;
+        else if (*gcHeadSlot == this)
+            *gcHeadSlot = gcNext;
+        if (gcNext)
+            gcNext->gcPrev = gcPrev;
+        gcPrev = nullptr;
+        gcNext = nullptr;
+        gcHeadSlot = nullptr;
+    }
 
     keel::Arc<ObjectState> deepCopy(keel::Allocator *alloc = nullptr) const
     {
@@ -65,9 +106,21 @@ struct ObjectState
         s->props = props.clone(a);
         s->native = native ? native->clone(a) : nullptr;
         s->enumName = enumName.clone(a);
+        s->className = className.clone(a);
+        s->deleted = deleted;
         return s;
     }
 };
+
+// 3-pass Trial-Deletion cycle detector over tracked handle ObjectStates.
+// Identifies all ObjectStates in `liveHead` (plus any non-cyclic entries in
+// `finalizerRefs`) that have zero external references anywhere in the process
+// (workspace, VM frames, COW containers, or host C++ Values), appending one
+// valid Arc<ObjectState> per unreachable instance to `outGarbage`.
+void findUnreachableHandleCycles(ObjectState *liveHead,
+                                 keel::ArrayRef<keel::Arc<ObjectState>> finalizerRefs,
+                                 keel::Array<keel::Arc<ObjectState>> &outGarbage,
+                                 keel::Allocator *scratchAlloc = nullptr);
 
 using ObjectMethod = keel::SmallFunction<void(Value &self, keel::ArrayRef<Value> args,
                                               keel::usize nargout, keel::MutArrayRef<Value> outs,

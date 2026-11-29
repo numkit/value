@@ -51,7 +51,7 @@ void Dims::setND(const keel::usize *dims, keel::i32 nd)
         const keel::usize extra = keel::as<keel::usize>(nd - kInlineCap);
         heap_ = keel::default_allocator()->try_alloc_array<keel::usize>(extra);
         if (!heap_)
-            throw std::bad_alloc();
+            throwOutOfMemory(extra * sizeof(keel::usize));
         keel::mem_copy(heap_, dims + kInlineCap, extra * sizeof(keel::usize));
     }
 }
@@ -72,7 +72,7 @@ Dims::Dims(const Dims &o) : heap_(nullptr), nd_(o.nd_)
         const keel::usize extra = keel::as<keel::usize>(nd_ - kInlineCap);
         heap_ = keel::default_allocator()->try_alloc_array<keel::usize>(extra);
         if (!heap_)
-            throw std::bad_alloc();
+            throwOutOfMemory(extra * sizeof(keel::usize));
         keel::mem_copy(heap_, o.heap_, extra * sizeof(keel::usize));
     }
 }
@@ -93,7 +93,7 @@ Dims &Dims::operator=(const Dims &o)
         const keel::usize extra = keel::as<keel::usize>(nd_ - kInlineCap);
         heap_ = keel::default_allocator()->try_alloc_array<keel::usize>(extra);
         if (!heap_)
-            throw std::bad_alloc();
+            throwOutOfMemory(extra * sizeof(keel::usize));
         keel::mem_copy(heap_, o.heap_, extra * sizeof(keel::usize));
     }
     return *this;

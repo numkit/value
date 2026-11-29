@@ -1,5 +1,6 @@
 // src/data_buffer.cpp
 #include <numkit/value/data_buffer.hpp>
+#include <numkit/value/error.hpp>
 
 #include <new>
 
@@ -21,7 +22,7 @@ DataBuffer::DataBuffer(keel::usize bytes, keel::Allocator *alloc)
     if (bytes > 0) {
         data_ = alloc_->try_alloc_bytes(bytes, bufferAlign(bytes));
         if (!data_)
-            throw std::bad_alloc();
+            throwOutOfMemory(bytes);
     }
 }
 
@@ -44,7 +45,7 @@ DataBuffer *DataBuffer::create(keel::usize bytes, keel::Allocator *alloc)
     keel::Allocator *a = alloc ? alloc : keel::default_allocator();
     void *mem = a->try_alloc_bytes(sizeof(DataBuffer), alignof(DataBuffer));
     if (!mem)
-        throw std::bad_alloc();
+        throwOutOfMemory(sizeof(DataBuffer));
     try {
         return ::new (mem) DataBuffer(bytes, a);
     } catch (...) {
@@ -58,7 +59,7 @@ DataBuffer *DataBuffer::createView(void *external, keel::usize bytes)
     keel::Allocator *a = keel::default_allocator();
     void *mem = a->try_alloc_bytes(sizeof(DataBuffer), alignof(DataBuffer));
     if (!mem)
-        throw std::bad_alloc();
+        throwOutOfMemory(sizeof(DataBuffer));
     return ::new (mem) DataBuffer(ViewTag{}, external, bytes);
 }
 

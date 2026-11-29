@@ -3,6 +3,7 @@
 
 #include <numkit/value/data_buffer.hpp>
 #include <numkit/value/dims.hpp>
+#include <numkit/value/error.hpp>
 #include <numkit/value/value_type.hpp>
 
 #include <keel/array.h>
@@ -72,7 +73,7 @@ struct HeapObject
         keel::Allocator *a = alloc ? alloc : keel::default_allocator();
         void *mem = a->try_alloc_bytes(sizeof(T), alignof(T));
         if (!mem)
-            throw std::bad_alloc();
+            throwOutOfMemory(sizeof(T));
         try {
             return ::new (mem) T(keel::forward<Args>(args)...);
         } catch (...) {

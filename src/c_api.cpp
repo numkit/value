@@ -101,7 +101,7 @@ numkit_val *boxValue(Value v)
     keel::Allocator *a = keel::default_allocator();
     void *mem = a->try_alloc_bytes(sizeof(numkit_val_s), alignof(numkit_val_s));
     if (!mem)
-        throw std::bad_alloc();
+        numkit::throwOutOfMemory(sizeof(numkit_val_s));
     auto *p = ::new (mem) numkit_val_s(keel::move(v));
     g_liveValues.fetch_add(1, keel::MemoryOrder::Relaxed);
     return p;
