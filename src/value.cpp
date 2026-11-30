@@ -19,10 +19,10 @@ namespace {
 
 inline keel::usize checkedMulSize(keel::usize a, keel::usize b)
 {
-    keel::usize out = 0;
-    if (!keel::checked_mul(a, b, out))
+    const auto out = keel::checked_mul(a, b);
+    if (!out)
         throw numkit::Error("Maximum variable size allowed by the program is exceeded");
-    return out;
+    return *out;
 }
 
 inline keel::usize checkedMulDims(const keel::usize *dims, keel::i32 nd)
@@ -2568,7 +2568,7 @@ void Value::indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
             const keel::f64 *src = val.doubleData();
             const keel::usize dstRows = d.rows();
             if (rowIdx == nullptr && nrows == dstRows && colIdx == nullptr && ncols == d.cols()) {
-                keel::copy_n(dst, src, total);
+                keel::copy_n(src, total, dst);
                 return;
             }
             if (rowIdx == nullptr) {
@@ -2591,7 +2591,7 @@ void Value::indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
             const keel::c64 *src = val.complexData();
             const keel::usize dstRows = d.rows();
             if (rowIdx == nullptr && nrows == dstRows && colIdx == nullptr && ncols == d.cols()) {
-                keel::copy_n(dst, src, total);
+                keel::copy_n(src, total, dst);
                 return;
             }
             if (rowIdx == nullptr) {
@@ -4572,7 +4572,7 @@ void Value::appendScalar(keel::f64 v, keel::Allocator *mr)
     keel::f64 *d = nb->as<keel::f64>();
     keel::zero_n(d, nc);
     if (oldN > 0 && heap_->buffer)
-        keel::copy_n(d, heap_->buffer->as<keel::f64>(), oldN);
+        keel::copy_n(heap_->buffer->as<keel::f64>(), oldN, d);
     d[oldN] = v;
     if (heap_->buffer && heap_->buffer->release())
         DataBuffer::destroy(heap_->buffer);
@@ -4638,7 +4638,7 @@ void Value::appendScalarCol(keel::f64 v, keel::Allocator *mr)
     keel::f64 *d = nb->as<keel::f64>();
     keel::zero_n(d, nc);
     if (oldN > 0 && heap_->buffer)
-        keel::copy_n(d, heap_->buffer->as<keel::f64>(), oldN);
+        keel::copy_n(heap_->buffer->as<keel::f64>(), oldN, d);
     d[oldN] = v;
     if (heap_->buffer && heap_->buffer->release())
         DataBuffer::destroy(heap_->buffer);
@@ -4971,7 +4971,7 @@ inline void appendIfNew(keel::Array<keel::String> *order,
 inline keel::FixedString<64> fmtGeneral(keel::f64 v) noexcept
 {
     keel::FixedString<64> out;
-    const keel::usize len = keel::format_f64_general(out.inline_buffer(), 63, v, 6, false);
+    const keel::usize len = keel::format_f64_general(v, 6, false, out.inline_buffer(), 63);
     out.set_inline_size(len);
     return out;
 }

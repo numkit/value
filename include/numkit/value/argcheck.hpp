@@ -37,7 +37,7 @@ inline keel::FixedString<64> num(keel::f64 v) noexcept
     if (keel::is_inf(v))
         return keel::FixedString<64>(v > 0 ? "Inf" : "-Inf");
     keel::FixedString<64> out;
-    const keel::usize len = keel::format_f64_general(out.inline_buffer(), 63, v, 6, false);
+    const keel::usize len = keel::format_f64_general(v, 6, false, out.inline_buffer(), 63);
     out.set_inline_size(len);
     return out;
 }
