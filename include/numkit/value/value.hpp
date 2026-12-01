@@ -236,7 +236,10 @@ public:
     void indexSetND(const keel::usize *const *perDimIdx,
                     const keel::usize *perDimCount,
                     keel::i32 nd,
-                    const Value &val);
+                    const Value &val,
+                    keel::Allocator *alloc = nullptr);
+    void logicalIndexSet(const keel::u8 *mask, keel::usize maskLen,
+                         const Value &val, keel::Allocator *alloc = nullptr);
 
     // ── Type-preserving deletion (v(idx) = []) ─────────────
     void indexDelete(const keel::usize *indices, keel::usize count, keel::Allocator *alloc = nullptr);

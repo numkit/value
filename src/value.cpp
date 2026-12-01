@@ -1757,14 +1757,14 @@ Value Value::indexGetByDouble(const Value &idx, keel::Allocator *mr) const
             const bool ok1 = (v1 >= 1.0 && v1 <= limit_d);
             const bool ok2 = (v2 >= 1.0 && v2 <= limit_d);
             const bool ok3 = (v3 >= 1.0 && v3 <= limit_d);
-            if (ok0 & ok1 & ok2 & ok3) [[likely]] {
+            if (ok0 && ok1 && ok2 && ok3) [[likely]] {
                 const keel::usize k0 = keel::as<keel::usize>(v0);
                 const keel::usize k1 = keel::as<keel::usize>(v1);
                 const keel::usize k2 = keel::as<keel::usize>(v2);
                 const keel::usize k3 = keel::as<keel::usize>(v3);
-                if ((keel::as<keel::f64>(k0) == v0) &
-                    (keel::as<keel::f64>(k1) == v1) &
-                    (keel::as<keel::f64>(k2) == v2) &
+                if ((keel::as<keel::f64>(k0) == v0) &&
+                    (keel::as<keel::f64>(k1) == v1) &&
+                    (keel::as<keel::f64>(k2) == v2) &&
                     (keel::as<keel::f64>(k3) == v3)) [[likely]] {
                     dst[i + 0] = src[k0 - 1];
                     dst[i + 1] = src[k1 - 1];
@@ -2113,6 +2113,14 @@ Value Value::indexGetND(const keel::usize *const *perDimIdx,
     // extended with trailing singletons — only idx == 0 is valid.
     for (keel::i32 i = 0; i < nd; ++i) {
         const keel::usize lim = (i < srcNd) ? srcDims.dim(i) : 1;
+        if (perDimIdx[i] == nullptr) {
+            if (perDimCount[i] > lim)
+                throw numkit::Error(
+                    keel::format_small<128>(
+                        "Index exceeds array dimensions (dim {}: {} > {})",
+                        i + 1, perDimCount[i], lim).c_str());
+            continue;
+        }
         for (keel::usize k = 0; k < perDimCount[i]; ++k)
             if (perDimIdx[i][k] >= lim)
                 throw numkit::Error(
@@ -2124,15 +2132,15 @@ Value Value::indexGetND(const keel::usize *const *perDimIdx,
     Dims outIter(perDimCount, nd);
     keel::usize coords[kMaxNd] = {0};
     keel::usize outIdx = 0;
+    const keel::i32 loopN = keel::min(nd, srcNd);
     if (isObj) {
         // Object N-D slice: collect source linear offsets, then gather with
         // the per-element value/handle rule into the output-shaped array.
         keel::SmallArray<keel::usize, 32> src(totalOut, mr ? mr : keel::default_allocator());
         do {
             keel::usize srcOff = 0;
-            const keel::i32 loopN = keel::min(nd, srcNd);
             for (keel::i32 i = 0; i < loopN; ++i)
-                srcOff += perDimIdx[i][coords[i]] * srcStrides[i];
+                srcOff += subIdx(perDimIdx[i], coords[i]) * srcStrides[i];
             src[outIdx++] = srcOff;
         } while (incrementCoords(coords, outIter));
         return objectGather(src.data(), Dims(perDimCount, outNd), mr);
@@ -2140,28 +2148,38 @@ Value Value::indexGetND(const keel::usize *const *perDimIdx,
     if (isCell) {
         do {
             keel::usize srcOff = 0;
-            const keel::i32 loopN = keel::min(nd, srcNd);
-            for (keel::i32 i = 0; i < loopN; ++i) {
-                const keel::usize pickedIdx = perDimIdx[i][coords[i]];
-                srcOff += pickedIdx * srcStrides[i];
-            }
+            for (keel::i32 i = 0; i < loopN; ++i)
+                srcOff += subIdx(perDimIdx[i], coords[i]) * srcStrides[i];
             result.cellAt(outIdx) = cellAt(srcOff);
             ++outIdx;
         } while (incrementCoords(coords, outIter));
     } else {
         const char *src = static_cast<const char *>(rawData());
         char *dst = static_cast<char *>(result.rawDataMut());
-        do {
-            keel::usize srcOff = 0;
-            const keel::i32 loopN = keel::min(nd, srcNd);
-            for (keel::i32 i = 0; i < loopN; ++i) {
-                const keel::usize pickedIdx = perDimIdx[i][coords[i]];
-                srcOff += pickedIdx * srcStrides[i];
-            }
-            // Dims i ≥ srcNd contribute 0 (already verified by bounds check).
-            keel::mem_copy(dst + outIdx * es, src + srcOff * es, es);
-            ++outIdx;
-        } while (incrementCoords(coords, outIter));
+
+        keel::i32 startAxis = 0;
+        const keel::usize contigElems =
+            coalesceLeadingColons(srcDims, perDimIdx, perDimCount, nd, startAxis);
+
+        if (startAxis > 0) {
+            const keel::usize slabBytes = contigElems * es;
+            forEachOuterSlabOffset(startAxis, nd, loopN, perDimIdx, perDimCount, srcStrides,
+                                   [&](keel::usize srcOff) {
+                                       keel::mem_copy(dst + outIdx * es, src + srcOff * es, slabBytes);
+                                       outIdx += contigElems;
+                                   });
+        } else {
+            const keel::usize *idx0 = perDimIdx[0];
+            const keel::usize n0 = perDimCount[0];
+            forEachOuterSlabOffset(1, nd, loopN, perDimIdx, perDimCount, srcStrides,
+                                   [&](keel::usize baseOff) {
+                                       const char *srcCol = src + baseOff * es;
+                                       for (keel::usize r = 0; r < n0; ++r) {
+                                           keel::mem_copy(dst + outIdx * es, srcCol + idx0[r] * es, es);
+                                           ++outIdx;
+                                       }
+                                   });
+        }
     }
 
     return narrowComplex(keel::move(result), mr);   // all-real complex slice -> real
@@ -2405,10 +2423,13 @@ static void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
         dst.complexDataMut()[idx] = readElemAsComplex(val, valIdx);
         break;
     case ValueType::LOGICAL: {
-        if (val.type() == ValueType::COMPLEX) // MATLAB errors; don't drop imag silently
+        if (val.type() == ValueType::COMPLEX) // the reference engine errors; don't drop imag silently
             throw numkit::Error("keel::c64 values cannot be converted to logicals.");
         keel::f64 dv = val.elemAsDouble(valIdx);
-        dst.logicalDataMut()[idx] = keel::as<keel::u8>(dv != 0.0);
+        if (dst.isLogicalScalar() && idx == 0)
+            dst.setLogicalFast(dv != 0.0);
+        else
+            dst.logicalDataMut()[idx] = keel::as<keel::u8>(dv != 0.0);
         break;
     }
     case ValueType::CHAR:
@@ -2418,15 +2439,10 @@ static void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
         dst.cellAt(idx) = val.cellAt(valIdx);
         break;
     case ValueType::STRING:
-        // String-array element write. val can be string, char, or
-        // numeric scalar (MATLAB allows any of these). See BUGS.md #5.
-        if (val.isString())      dst.stringElemSet(idx, val.stringElem(valIdx));
+        if (val.isString())      dst.stringElemSet(idx, val.stringElemRef(valIdx));
         else if (val.isChar())   dst.stringElemSet(idx, val.toString());
         else                     dst.stringElemSet(idx, val.toString());
         break;
-    // Typed integer / single: narrowing conversion from the source
-    // element's double value. MATLAB rounds half away from zero and
-    // saturates on overflow.
     case ValueType::INT8:   dst.int8DataMut()[idx]   = roundSaturateInt<keel::i8  >(val.elemAsDouble(valIdx)); break;
     case ValueType::INT16:  dst.int16DataMut()[idx]  = roundSaturateInt<keel::i16 >(val.elemAsDouble(valIdx)); break;
     case ValueType::INT32:  dst.int32DataMut()[idx]  = roundSaturateInt<keel::i32 >(val.elemAsDouble(valIdx)); break;
@@ -2455,9 +2471,12 @@ static void writeScalar(Value &dst, keel::usize idx, const Value &val)
         dst.complexDataMut()[idx] = val.toComplex();
         break;
     case ValueType::LOGICAL:
-        if (val.type() == ValueType::COMPLEX) // MATLAB errors; don't drop imag silently
+        if (val.type() == ValueType::COMPLEX) // the reference engine errors; don't drop imag silently
             throw numkit::Error("keel::c64 values cannot be converted to logicals.");
-        dst.logicalDataMut()[idx] = keel::as<keel::u8>(val.toScalar() != 0.0);
+        if (dst.isLogicalScalar() && idx == 0)
+            dst.setLogicalFast(val.toScalar() != 0.0);
+        else
+            dst.logicalDataMut()[idx] = keel::as<keel::u8>(val.toScalar() != 0.0);
         break;
     case ValueType::CHAR:
         dst.charDataMut()[idx] = doubleToCharSafe(val.toScalar());
@@ -2466,9 +2485,7 @@ static void writeScalar(Value &dst, keel::usize idx, const Value &val)
         dst.cellAt(idx) = val;
         break;
     case ValueType::STRING:
-        // Broadcast assignment: write the same string value into idx.
-        // String, char, or numeric-scalar source. See BUGS.md #5.
-        if (val.isString())     dst.stringElemSet(idx, val.stringElem(0));
+        if (val.isString())     dst.stringElemSet(idx, val.stringElemRef(0));
         else if (val.isChar())  dst.stringElemSet(idx, val.toString());
         else                    dst.stringElemSet(idx, val.toString());
         break;
@@ -2488,9 +2505,191 @@ static void writeScalar(Value &dst, keel::usize idx, const Value &val)
     }
 }
 
+namespace {
+
+constexpr keel::u64 repeatMaskByte8(keel::u8 b) noexcept
+{
+    keel::u64 v = 0;
+    for (keel::usize k = 0; k < 8; ++k)
+        v = (v << 8) | keel::as<keel::u64>(b);
+    return v;
+}
+
+constexpr keel::u64 kMask8AllTrue = repeatMaskByte8(1);
+
+template <typename T, ValueType VT>
+struct PrimAssignTag {
+    using Elem = T;
+    static constexpr ValueType kType = VT;
+
+    static T *mutPtr(Value &dst)
+    {
+        if constexpr (VT == ValueType::DOUBLE)       return dst.doubleDataMut();
+        else if constexpr (VT == ValueType::SINGLE)  return dst.singleDataMut();
+        else if constexpr (VT == ValueType::LOGICAL) return dst.logicalDataMut();
+        else if constexpr (VT == ValueType::CHAR)    return dst.charDataMut();
+        else if constexpr (VT == ValueType::COMPLEX) return dst.complexDataMut();
+        else if constexpr (VT == ValueType::INT8)    return dst.int8DataMut();
+        else if constexpr (VT == ValueType::INT16)   return dst.int16DataMut();
+        else if constexpr (VT == ValueType::INT32)   return dst.int32DataMut();
+        else if constexpr (VT == ValueType::INT64)   return dst.int64DataMut();
+        else if constexpr (VT == ValueType::UINT8)   return dst.uint8DataMut();
+        else if constexpr (VT == ValueType::UINT16)  return dst.uint16DataMut();
+        else if constexpr (VT == ValueType::UINT32)  return dst.uint32DataMut();
+        else if constexpr (VT == ValueType::UINT64)  return dst.uint64DataMut();
+    }
+
+    static const T *constPtr(const Value &src)
+    {
+        if constexpr (VT == ValueType::DOUBLE)       return src.doubleData();
+        else if constexpr (VT == ValueType::SINGLE)  return src.singleData();
+        else if constexpr (VT == ValueType::LOGICAL) return src.logicalData();
+        else if constexpr (VT == ValueType::CHAR)    return src.charData();
+        else if constexpr (VT == ValueType::COMPLEX) return src.complexData();
+        else if constexpr (VT == ValueType::INT8)    return src.int8Data();
+        else if constexpr (VT == ValueType::INT16)   return src.int16Data();
+        else if constexpr (VT == ValueType::INT32)   return src.int32Data();
+        else if constexpr (VT == ValueType::INT64)   return src.int64Data();
+        else if constexpr (VT == ValueType::UINT8)   return src.uint8Data();
+        else if constexpr (VT == ValueType::UINT16)  return src.uint16Data();
+        else if constexpr (VT == ValueType::UINT32)  return src.uint32Data();
+        else if constexpr (VT == ValueType::UINT64)  return src.uint64Data();
+    }
+
+    static void checkSourceType(const Value &val)
+    {
+        if constexpr (VT == ValueType::LOGICAL) {
+            if (val.type() == ValueType::COMPLEX)
+                throw numkit::Error("keel::c64 values cannot be converted to logicals.");
+        }
+    }
+
+    static T fromDouble(keel::f64 dv) noexcept
+    {
+        if constexpr (VT == ValueType::DOUBLE)       return dv;
+        else if constexpr (VT == ValueType::SINGLE)  return keel::as<keel::f32>(dv);
+        else if constexpr (VT == ValueType::COMPLEX) return keel::c64(dv, 0.0);
+        else if constexpr (VT == ValueType::LOGICAL) return keel::as<keel::u8>(dv != 0.0);
+        else if constexpr (VT == ValueType::CHAR)    return doubleToCharSafe(dv);
+        else                                         return roundSaturateInt<T>(dv);
+    }
+
+    static T scalarFrom(const Value &val)
+    {
+        checkSourceType(val);
+        if constexpr (VT == ValueType::DOUBLE) {
+            return val.toScalar();
+        } else if constexpr (VT == ValueType::COMPLEX) {
+            return val.toComplex();
+        } else if constexpr (VT == ValueType::LOGICAL) {
+            return keel::as<keel::u8>(val.toScalar() != 0.0);
+        } else {
+            if (val.type() == VT)
+                return *constPtr(val);
+            return fromDouble(val.toScalar());
+        }
+    }
+
+    static T elemFrom(const Value &val, keel::usize idx)
+    {
+        if constexpr (VT == ValueType::COMPLEX)
+            return readElemAsComplex(val, idx);
+        else
+            return fromDouble(val.elemAsDouble(idx));
+    }
+
+    template <typename Fn>
+    static void withConvertedSource(const Value &rhs, Fn &&fn)
+    {
+        if (rhs.type() == ValueType::DOUBLE) {
+            const keel::f64 *srcD = rhs.doubleData();
+            fn([srcD](keel::usize idx) noexcept { return fromDouble(srcD[idx]); });
+        } else {
+            fn([&rhs](keel::usize idx) { return elemFrom(rhs, idx); });
+        }
+    }
+};
+
+template <typename Fn>
+bool dispatchPrimitiveAssign(ValueType t, Fn &&fn)
+{
+    switch (t) {
+    case ValueType::DOUBLE:  fn(PrimAssignTag<keel::f64, ValueType::DOUBLE>{});  return true;
+    case ValueType::SINGLE:  fn(PrimAssignTag<keel::f32, ValueType::SINGLE>{});  return true;
+    case ValueType::LOGICAL: fn(PrimAssignTag<keel::u8,  ValueType::LOGICAL>{}); return true;
+    case ValueType::CHAR:    fn(PrimAssignTag<char,      ValueType::CHAR>{});    return true;
+    case ValueType::COMPLEX: fn(PrimAssignTag<keel::c64, ValueType::COMPLEX>{}); return true;
+    case ValueType::INT8:    fn(PrimAssignTag<keel::i8,  ValueType::INT8>{});    return true;
+    case ValueType::INT16:   fn(PrimAssignTag<keel::i16, ValueType::INT16>{});   return true;
+    case ValueType::INT32:   fn(PrimAssignTag<keel::i32, ValueType::INT32>{});   return true;
+    case ValueType::INT64:   fn(PrimAssignTag<keel::i64, ValueType::INT64>{});   return true;
+    case ValueType::UINT8:   fn(PrimAssignTag<keel::u8,  ValueType::UINT8>{});   return true;
+    case ValueType::UINT16:  fn(PrimAssignTag<keel::u16, ValueType::UINT16>{});  return true;
+    case ValueType::UINT32:  fn(PrimAssignTag<keel::u32, ValueType::UINT32>{});  return true;
+    case ValueType::UINT64:  fn(PrimAssignTag<keel::u64, ValueType::UINT64>{});  return true;
+    default: return false;
+    }
+}
+
+// Handle assignment into an inline 1x1 logical tag (heap_ == logicalTrueTag / logicalFalseTag)
+// without promoting to a heap buffer. Caller has already validated non-scalar count == total.
+inline void assignInlineLogicalScalar(Value &dst, keel::usize total, const Value &rhs)
+{
+    if (total == 0)
+        return;
+    if (rhs.type() == ValueType::COMPLEX)
+        throw numkit::Error("keel::c64 values cannot be converted to logicals.");
+    const keel::f64 dv = rhs.isScalar() ? rhs.toScalar() : rhs.elemAsDouble(total - 1);
+    dst.setLogicalFast(dv != 0.0);
+}
+
+template <typename Tag>
+void maskedFillScalar(typename Tag::Elem *dst, const keel::u8 *mask,
+                      keel::usize n, typename Tag::Elem sv) noexcept
+{
+    keel::usize i = 0;
+    for (; i + 8 <= n; i += 8) {
+        keel::u64 w = 0;
+        keel::mem_copy(&w, mask + i, sizeof(keel::u64));
+        if (w == 0)
+            continue;
+        if (w == kMask8AllTrue) {
+            keel::fill_n(dst + i, keel::usize{8}, sv);
+            continue;
+        }
+        for (keel::usize u = 0; u < 8; ++u)
+            dst[i + u] = (mask[i + u] != 0) ? sv : dst[i + u];
+    }
+    for (; i < n; ++i)
+        dst[i] = (mask[i] != 0) ? sv : dst[i];
+}
+
+inline keel::usize countMaskTrue(const keel::u8 *mask, keel::usize n) noexcept
+{
+    keel::usize count = 0;
+    keel::usize i = 0;
+    for (; i + 8 <= n; i += 8) {
+        keel::u64 w = 0;
+        keel::mem_copy(&w, mask + i, sizeof(keel::u64));
+        if (w == 0)
+            continue;
+        if (w == kMask8AllTrue) {
+            count += 8;
+            continue;
+        }
+        for (keel::usize u = 0; u < 8; ++u)
+            count += (mask[i + u] != 0) ? keel::usize{1} : keel::usize{0};
+    }
+    for (; i < n; ++i)
+        count += (mask[i] != 0) ? keel::usize{1} : keel::usize{0};
+    return count;
+}
+
+} // namespace
+
 void Value::elemSet(keel::usize idx, const Value &val)
 {
-    // Promote double/single→complex if assigning complex value
+    // Promote double/single->complex if assigning complex value
     if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && val.isComplex())
         promoteToComplex();
     writeScalar(*this, idx, val);
@@ -2498,121 +2697,365 @@ void Value::elemSet(keel::usize idx, const Value &val)
 
 void Value::indexSet(const keel::usize *indices, keel::usize count, const Value &val)
 {
-    // Promote double/single→complex if assigning complex value
-    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && val.isComplex())
+    if (this == &val && indices == nullptr && count == numel())
+        return;
+    Value selfCopy;
+    const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+
+    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
         promoteToComplex();
-    if (val.isScalar()) {
-        for (keel::usize k = 0; k < count; ++k)
-            writeScalar(*this, indices[k], val);
-    } else {
-        if (count != val.numel())
-            throw numkit::Error(
-                "Unable to perform assignment because the left and right sides have a different number of elements");
-        for (keel::usize k = 0; k < count; ++k)
-            writeElem(*this, indices[k], val, k);
+
+    if (!rhs.isScalar() && count != rhs.numel())
+        throw numkit::Error(
+            "Unable to perform assignment because the left and right sides have a different number of elements");
+    if (count == 0)
+        return;
+
+    if (isLogicalScalar()) {
+        assignInlineLogicalScalar(*this, count, rhs);
+        return;
     }
+
+    if (dispatchPrimitiveAssign(type(), [&](auto tag) {
+            using Tag = decltype(tag);
+            using T = typename Tag::Elem;
+            if (rhs.isScalar()) {
+                const T sv = Tag::scalarFrom(rhs);
+                T *dst = Tag::mutPtr(*this);
+                if (indices == nullptr) {
+                    keel::fill_n(dst, count, sv);
+                } else {
+                    for (keel::usize k = 0; k < count; ++k)
+                        dst[indices[k]] = sv;
+                }
+                return;
+            }
+            Tag::checkSourceType(rhs);
+            T *dst = Tag::mutPtr(*this);
+            if (rhs.type() == Tag::kType) {
+                const T *src = Tag::constPtr(rhs);
+                if (indices == nullptr) {
+                    keel::mem_copy(dst, src, count * sizeof(T));
+                } else {
+                    for (keel::usize k = 0; k < count; ++k)
+                        dst[indices[k]] = src[k];
+                }
+            } else {
+                Tag::withConvertedSource(rhs, [&](auto readSrc) {
+                    if (indices == nullptr) {
+                        for (keel::usize k = 0; k < count; ++k)
+                            dst[k] = readSrc(k);
+                    } else {
+                        for (keel::usize k = 0; k < count; ++k)
+                            dst[indices[k]] = readSrc(k);
+                    }
+                });
+            }
+        })) {
+        return;
+    }
+
+    if (type() == ValueType::CELL) {
+        if (rhs.isScalar()) {
+            if (indices == nullptr) {
+                for (keel::usize k = 0; k < count; ++k)
+                    cellAt(k) = rhs;
+            } else {
+                for (keel::usize k = 0; k < count; ++k)
+                    cellAt(indices[k]) = rhs;
+            }
+        } else {
+            if (indices == nullptr) {
+                for (keel::usize k = 0; k < count; ++k)
+                    cellAt(k) = rhs.cellAt(k);
+            } else {
+                for (keel::usize k = 0; k < count; ++k)
+                    cellAt(indices[k]) = rhs.cellAt(k);
+            }
+        }
+        return;
+    }
+
+    if (type() == ValueType::STRING) {
+        if (rhs.isScalar()) {
+            if (rhs.isString()) {
+                const keel::StringRef s = rhs.stringElemRef(0);
+                for (keel::usize k = 0; k < count; ++k)
+                    stringElemSet(subIdx(indices, k), s);
+            } else {
+                const keel::String s = rhs.toString();
+                for (keel::usize k = 0; k < count; ++k)
+                    stringElemSet(subIdx(indices, k), s);
+            }
+        } else if (rhs.isString()) {
+            for (keel::usize k = 0; k < count; ++k)
+                stringElemSet(subIdx(indices, k), rhs.stringElemRef(k));
+        } else {
+            for (keel::usize k = 0; k < count; ++k)
+                writeElem(*this, subIdx(indices, k), rhs, k);
+        }
+        return;
+    }
+
+    if (rhs.isScalar()) {
+        for (keel::usize k = 0; k < count; ++k)
+            writeScalar(*this, subIdx(indices, k), rhs);
+    } else {
+        for (keel::usize k = 0; k < count; ++k)
+            writeElem(*this, subIdx(indices, k), rhs, k);
+    }
+}
+
+void Value::logicalIndexSet(const keel::u8 *mask, keel::usize maskLen,
+                            const Value &val, keel::Allocator *mr)
+{
+    Value selfCopy;
+    const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+
+    // Check if any true entry in mask extends beyond current numel() (auto-grow).
+    const keel::usize oldN = numel();
+    if (maskLen > oldN) {
+        keel::usize maxTruePlusOne = 0;
+        for (keel::usize i = maskLen; i > oldN; --i) {
+            if (mask[i - 1] != 0) {
+                maxTruePlusOne = i;
+                break;
+            }
+        }
+        if (maxTruePlusOne > 0) {
+            if (!rhs.isScalar()) {
+                const keel::usize selected = countMaskTrue(mask, maxTruePlusOne);
+                if (selected != rhs.numel())
+                    throw numkit::Error(
+                        "Unable to perform assignment because the left and right sides have a different number of elements");
+            }
+            if (isChar() && rhs.isChar()) {
+                const bool isColVec = (dims().cols() == 1 && dims().rows() > 1);
+                if (isColVec)
+                    resize(maxTruePlusOne, 1, mr);
+                else if (dims().isVector() || dims().rows() <= 1)
+                    resize(1, maxTruePlusOne, mr);
+                else
+                    throw numkit::Error("Index exceeds array dimensions");
+            } else {
+                ensureSize(maxTruePlusOne - 1, mr);
+            }
+        }
+    }
+
+    const keel::usize n = keel::min(maskLen, numel());
+
+    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
+        promoteToComplex(mr);
+
+    if (rhs.isScalar()) {
+        if (n == 0)
+            return;
+        if (isLogicalScalar()) {
+            if (mask[0] != 0)
+                assignInlineLogicalScalar(*this, 1, rhs);
+            return;
+        }
+        if (dispatchPrimitiveAssign(type(), [&](auto tag) {
+                using Tag = decltype(tag);
+                using T = typename Tag::Elem;
+                const T sv = Tag::scalarFrom(rhs);
+                T *dst = Tag::mutPtr(*this);
+                maskedFillScalar<Tag>(dst, mask, n, sv);
+            })) {
+            return;
+        }
+        if (type() == ValueType::CELL) {
+            for (keel::usize i = 0; i < n; ++i)
+                if (mask[i] != 0)
+                    cellAt(i) = rhs;
+            return;
+        }
+        if (type() == ValueType::STRING) {
+            if (rhs.isString()) {
+                const keel::StringRef s = rhs.stringElemRef(0);
+                for (keel::usize i = 0; i < n; ++i)
+                    if (mask[i] != 0)
+                        stringElemSet(i, s);
+            } else {
+                const keel::String s = rhs.toString();
+                for (keel::usize i = 0; i < n; ++i)
+                    if (mask[i] != 0)
+                        stringElemSet(i, s);
+            }
+            return;
+        }
+        for (keel::usize i = 0; i < n; ++i)
+            if (mask[i] != 0)
+                writeScalar(*this, i, rhs);
+        return;
+    }
+
+    // Non-scalar RHS: count selected elements first and validate count.
+    const keel::usize selected = countMaskTrue(mask, n);
+    if (selected != rhs.numel())
+        throw numkit::Error(
+            "Unable to perform assignment because the left and right sides have a different number of elements");
+    if (selected == 0)
+        return;
+
+    if (isLogicalScalar()) {
+        assignInlineLogicalScalar(*this, 1, rhs);
+        return;
+    }
+
+    if (dispatchPrimitiveAssign(type(), [&](auto tag) {
+            using Tag = decltype(tag);
+            using T = typename Tag::Elem;
+            Tag::checkSourceType(rhs);
+            T *dst = Tag::mutPtr(*this);
+            keel::usize k = 0;
+            if (rhs.type() == Tag::kType) {
+                const T *src = Tag::constPtr(rhs);
+                const bool noMaskAlias =
+                    (static_cast<const void *>(dst) != static_cast<const void *>(mask));
+                keel::usize i = 0;
+                for (; i + 8 <= n; i += 8) {
+                    keel::u64 w = 0;
+                    keel::mem_copy(&w, mask + i, sizeof(keel::u64));
+                    if (w == 0)
+                        continue;
+                    if (w == kMask8AllTrue && noMaskAlias) {
+                        keel::mem_copy(dst + i, src + k, 8 * sizeof(T));
+                        k += 8;
+                        continue;
+                    }
+                    for (keel::usize u = 0; u < 8; ++u)
+                        if (mask[i + u] != 0)
+                            dst[i + u] = src[k++];
+                }
+                for (; i < n; ++i)
+                    if (mask[i] != 0)
+                        dst[i] = src[k++];
+            } else {
+                Tag::withConvertedSource(rhs, [&](auto readSrc) {
+                    for (keel::usize i = 0; i < n; ++i)
+                        if (mask[i] != 0)
+                            dst[i] = readSrc(k++);
+                });
+            }
+        })) {
+        return;
+    }
+
+    if (type() == ValueType::CELL) {
+        keel::usize k = 0;
+        for (keel::usize i = 0; i < n; ++i)
+            if (mask[i] != 0)
+                cellAt(i) = rhs.cellAt(k++);
+        return;
+    }
+    if (type() == ValueType::STRING && rhs.isString()) {
+        keel::usize k = 0;
+        for (keel::usize i = 0; i < n; ++i)
+            if (mask[i] != 0)
+                stringElemSet(i, rhs.stringElemRef(k++));
+        return;
+    }
+    keel::usize k = 0;
+    for (keel::usize i = 0; i < n; ++i)
+        if (mask[i] != 0)
+            writeElem(*this, i, rhs, k++);
 }
 
 void Value::indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
                         const keel::usize *colIdx, keel::usize ncols,
                         const Value &val)
 {
-    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && val.isComplex())
+    Value selfCopy;
+    const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+
+    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
         promoteToComplex();
+
+    const keel::usize total = checkedMulSize(nrows, ncols);
+    if (!rhs.isScalar() && total != rhs.numel())
+        throw numkit::Error(
+            "Unable to perform assignment because the left and right sides have a different number of elements");
+    if (total == 0)
+        return;
+
+    if (isLogicalScalar()) {
+        assignInlineLogicalScalar(*this, total, rhs);
+        return;
+    }
+
     auto &d = dims();
-    if (val.isScalar()) {
-        if (type() == ValueType::DOUBLE && !val.isComplex() && nrows > 0 && ncols > 0) {
-            keel::f64 *dst = doubleDataMut();
-            const keel::f64 sv = val.toScalar();
-            const keel::usize dstRows = d.rows();
-            for (keel::usize c = 0; c < ncols; ++c) {
-                keel::f64 *dc = dst + subIdx(colIdx, c) * dstRows;
-                if (rowIdx == nullptr) {
-                    for (keel::usize r = 0; r < nrows; ++r)
-                        dc[r] = sv;
+    const keel::usize dstRows = d.rows();
+    const keel::usize dstCols = (d.ndim() > 2 && dstRows > 0) ? (d.numel() / dstRows) : d.cols();
+
+    if (dispatchPrimitiveAssign(type(), [&](auto tag) {
+            using Tag = decltype(tag);
+            using T = typename Tag::Elem;
+            if (rhs.isScalar()) {
+                const T sv = Tag::scalarFrom(rhs);
+                T *dst = Tag::mutPtr(*this);
+                if (rowIdx == nullptr && nrows == dstRows && colIdx == nullptr && ncols == dstCols) {
+                    keel::fill_n(dst, total, sv);
+                } else if (rowIdx == nullptr) {
+                    for (keel::usize c = 0; c < ncols; ++c)
+                        keel::fill_n(dst + subIdx(colIdx, c) * dstRows, nrows, sv);
                 } else {
-                    for (keel::usize r = 0; r < nrows; ++r)
-                        dc[rowIdx[r]] = sv;
+                    for (keel::usize c = 0; c < ncols; ++c) {
+                        T *dc = dst + subIdx(colIdx, c) * dstRows;
+                        for (keel::usize r = 0; r < nrows; ++r)
+                            dc[rowIdx[r]] = sv;
+                    }
                 }
+                return;
             }
-            return;
-        }
-        if (type() == ValueType::COMPLEX && nrows > 0 && ncols > 0) {
-            keel::c64 *dst = complexDataMut();
-            const keel::c64 sv = val.toComplex();
-            const keel::usize dstRows = d.rows();
-            for (keel::usize c = 0; c < ncols; ++c) {
-                keel::c64 *dc = dst + subIdx(colIdx, c) * dstRows;
-                if (rowIdx == nullptr) {
-                    for (keel::usize r = 0; r < nrows; ++r)
-                        dc[r] = sv;
+            Tag::checkSourceType(rhs);
+            T *dst = Tag::mutPtr(*this);
+            if (rhs.type() == Tag::kType) {
+                const T *src = Tag::constPtr(rhs);
+                if (rowIdx == nullptr && nrows == dstRows && colIdx == nullptr && ncols == dstCols) {
+                    keel::mem_copy(dst, src, total * sizeof(T));
+                } else if (rowIdx == nullptr) {
+                    for (keel::usize c = 0; c < ncols; ++c)
+                        keel::mem_copy(dst + subIdx(colIdx, c) * dstRows,
+                                       src + c * nrows,
+                                       nrows * sizeof(T));
                 } else {
-                    for (keel::usize r = 0; r < nrows; ++r)
-                        dc[rowIdx[r]] = sv;
+                    keel::usize k = 0;
+                    for (keel::usize c = 0; c < ncols; ++c) {
+                        T *dc = dst + subIdx(colIdx, c) * dstRows;
+                        for (keel::usize r = 0; r < nrows; ++r)
+                            dc[rowIdx[r]] = src[k++];
+                    }
                 }
+            } else {
+                Tag::withConvertedSource(rhs, [&](auto readSrc) {
+                    keel::usize k = 0;
+                    for (keel::usize c = 0; c < ncols; ++c) {
+                        T *dc = dst + subIdx(colIdx, c) * dstRows;
+                        if (rowIdx == nullptr) {
+                            for (keel::usize r = 0; r < nrows; ++r)
+                                dc[r] = readSrc(k++);
+                        } else {
+                            for (keel::usize r = 0; r < nrows; ++r)
+                                dc[rowIdx[r]] = readSrc(k++);
+                        }
+                    }
+                });
             }
-            return;
-        }
+        })) {
+        return;
+    }
+
+    if (rhs.isScalar()) {
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
-                writeScalar(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)), val);
+                writeScalar(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)), rhs);
     } else {
-        keel::usize total = nrows * ncols;
-        if (total != val.numel())
-            throw numkit::Error(
-                "Unable to perform assignment because the left and right sides have a different number of elements");
-        if (total == 0)
-            return;
-        if (type() == ValueType::DOUBLE && val.type() == ValueType::DOUBLE && !val.isComplex()) {
-            keel::f64 *dst = doubleDataMut();
-            const keel::f64 *src = val.doubleData();
-            const keel::usize dstRows = d.rows();
-            if (rowIdx == nullptr && nrows == dstRows && colIdx == nullptr && ncols == d.cols()) {
-                keel::copy_n(src, total, dst);
-                return;
-            }
-            if (rowIdx == nullptr) {
-                for (keel::usize c = 0; c < ncols; ++c)
-                    keel::mem_copy(dst + subIdx(colIdx, c) * dstRows,
-                                   src + c * nrows,
-                                   nrows * sizeof(keel::f64));
-                return;
-            }
-            keel::usize k = 0;
-            for (keel::usize c = 0; c < ncols; ++c) {
-                keel::f64 *dc = dst + subIdx(colIdx, c) * dstRows;
-                for (keel::usize r = 0; r < nrows; ++r)
-                    dc[rowIdx[r]] = src[k++];
-            }
-            return;
-        }
-        if (type() == ValueType::COMPLEX && val.type() == ValueType::COMPLEX) {
-            keel::c64 *dst = complexDataMut();
-            const keel::c64 *src = val.complexData();
-            const keel::usize dstRows = d.rows();
-            if (rowIdx == nullptr && nrows == dstRows && colIdx == nullptr && ncols == d.cols()) {
-                keel::copy_n(src, total, dst);
-                return;
-            }
-            if (rowIdx == nullptr) {
-                for (keel::usize c = 0; c < ncols; ++c)
-                    keel::mem_copy(dst + subIdx(colIdx, c) * dstRows,
-                                   src + c * nrows,
-                                   nrows * sizeof(keel::c64));
-                return;
-            }
-            keel::usize k = 0;
-            for (keel::usize c = 0; c < ncols; ++c) {
-                keel::c64 *dc = dst + subIdx(colIdx, c) * dstRows;
-                for (keel::usize r = 0; r < nrows; ++r)
-                    dc[rowIdx[r]] = src[k++];
-            }
-            return;
-        }
         keel::usize k = 0;
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
-                writeElem(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)), val, k++);
+                writeElem(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)), rhs, k++);
     }
 }
 
@@ -2621,115 +3064,131 @@ void Value::indexSet3D(const keel::usize *rowIdx, keel::usize nrows,
                         const keel::usize *pageIdx, keel::usize npages,
                         const Value &val)
 {
-    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && val.isComplex())
+    Value selfCopy;
+    const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+
+    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
         promoteToComplex();
+
+    const keel::usize total = checkedMulSize(checkedMulSize(nrows, ncols), npages);
+    if (!rhs.isScalar() && total != rhs.numel())
+        throw numkit::Error(
+            "Unable to perform assignment because the left and right sides have a different number of elements");
+    if (total == 0)
+        return;
+
+    if (isLogicalScalar()) {
+        assignInlineLogicalScalar(*this, total, rhs);
+        return;
+    }
+
     auto &d = dims();
-    if (val.isScalar()) {
-        if (type() == ValueType::DOUBLE && !val.isComplex() && nrows > 0 && ncols > 0 && npages > 0) {
-            keel::f64 *dst = doubleDataMut();
-            const keel::f64 sv = val.toScalar();
-            for (keel::usize p = 0; p < npages; ++p) {
-                const keel::usize sp = subIdx(pageIdx, p);
-                for (keel::usize c = 0; c < ncols; ++c) {
-                    keel::f64 *dc = dst + d.sub2ind(0, subIdx(colIdx, c), sp);
-                    if (rowIdx == nullptr) {
-                        for (keel::usize r = 0; r < nrows; ++r)
-                            dc[r] = sv;
-                    } else {
-                        for (keel::usize r = 0; r < nrows; ++r)
-                            dc[rowIdx[r]] = sv;
+    if (dispatchPrimitiveAssign(type(), [&](auto tag) {
+            using Tag = decltype(tag);
+            using T = typename Tag::Elem;
+            const bool fullRows = (rowIdx == nullptr && nrows == d.rows());
+            const bool fullPage = fullRows && (colIdx == nullptr && ncols == d.cols());
+            const bool fullAll = fullPage && (pageIdx == nullptr && npages == d.pages());
+
+            if (rhs.isScalar()) {
+                const T sv = Tag::scalarFrom(rhs);
+                T *dst = Tag::mutPtr(*this);
+                if (fullAll) {
+                    keel::fill_n(dst, total, sv);
+                } else if (fullPage) {
+                    const keel::usize pageElems = nrows * ncols;
+                    for (keel::usize p = 0; p < npages; ++p)
+                        keel::fill_n(dst + d.sub2ind(0, 0, subIdx(pageIdx, p)), pageElems, sv);
+                } else if (rowIdx == nullptr) {
+                    for (keel::usize p = 0; p < npages; ++p) {
+                        const keel::usize sp = subIdx(pageIdx, p);
+                        for (keel::usize c = 0; c < ncols; ++c)
+                            keel::fill_n(dst + d.sub2ind(0, subIdx(colIdx, c), sp), nrows, sv);
+                    }
+                } else {
+                    for (keel::usize p = 0; p < npages; ++p) {
+                        const keel::usize sp = subIdx(pageIdx, p);
+                        for (keel::usize c = 0; c < ncols; ++c) {
+                            T *dc = dst + d.sub2ind(0, subIdx(colIdx, c), sp);
+                            for (keel::usize r = 0; r < nrows; ++r)
+                                dc[rowIdx[r]] = sv;
+                        }
                     }
                 }
+                return;
             }
-            return;
-        }
+            Tag::checkSourceType(rhs);
+            T *dst = Tag::mutPtr(*this);
+            if (rhs.type() == Tag::kType) {
+                const T *src = Tag::constPtr(rhs);
+                if (fullAll) {
+                    keel::mem_copy(dst, src, total * sizeof(T));
+                } else if (fullPage) {
+                    const keel::usize pageElems = nrows * ncols;
+                    for (keel::usize p = 0; p < npages; ++p)
+                        keel::mem_copy(dst + d.sub2ind(0, 0, subIdx(pageIdx, p)),
+                                       src + p * pageElems,
+                                       pageElems * sizeof(T));
+                } else if (rowIdx == nullptr) {
+                    for (keel::usize p = 0; p < npages; ++p) {
+                        const keel::usize sp = subIdx(pageIdx, p);
+                        for (keel::usize c = 0; c < ncols; ++c)
+                            keel::mem_copy(dst + d.sub2ind(0, subIdx(colIdx, c), sp),
+                                           src + (p * ncols + c) * nrows,
+                                           nrows * sizeof(T));
+                    }
+                } else {
+                    keel::usize k = 0;
+                    for (keel::usize p = 0; p < npages; ++p) {
+                        const keel::usize sp = subIdx(pageIdx, p);
+                        for (keel::usize c = 0; c < ncols; ++c) {
+                            T *dc = dst + d.sub2ind(0, subIdx(colIdx, c), sp);
+                            for (keel::usize r = 0; r < nrows; ++r)
+                                dc[rowIdx[r]] = src[k++];
+                        }
+                    }
+                }
+            } else {
+                Tag::withConvertedSource(rhs, [&](auto readSrc) {
+                    keel::usize k = 0;
+                    for (keel::usize p = 0; p < npages; ++p) {
+                        const keel::usize sp = subIdx(pageIdx, p);
+                        for (keel::usize c = 0; c < ncols; ++c) {
+                            T *dc = dst + d.sub2ind(0, subIdx(colIdx, c), sp);
+                            if (rowIdx == nullptr) {
+                                for (keel::usize r = 0; r < nrows; ++r)
+                                    dc[r] = readSrc(k++);
+                            } else {
+                                for (keel::usize r = 0; r < nrows; ++r)
+                                    dc[rowIdx[r]] = readSrc(k++);
+                            }
+                        }
+                    }
+                });
+            }
+        })) {
+        return;
+    }
+
+    if (rhs.isScalar()) {
         for (keel::usize p = 0; p < npages; ++p)
             for (keel::usize c = 0; c < ncols; ++c)
                 for (keel::usize r = 0; r < nrows; ++r)
-                    writeScalar(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)), val);
+                    writeScalar(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)), rhs);
     } else {
-        keel::usize total = nrows * ncols * npages;
-        if (total != val.numel())
-            throw numkit::Error(
-                "Unable to perform assignment because the left and right sides have a different number of elements");
-        if (total == 0)
-            return;
-        if (type() == ValueType::DOUBLE && val.type() == ValueType::DOUBLE && !val.isComplex()) {
-            keel::f64 *dst = doubleDataMut();
-            const keel::f64 *src = val.doubleData();
-            if (rowIdx == nullptr && nrows == d.rows() && colIdx == nullptr && ncols == d.cols()) {
-                const keel::usize pageElems = nrows * ncols;
-                for (keel::usize p = 0; p < npages; ++p)
-                    keel::mem_copy(dst + d.sub2ind(0, 0, subIdx(pageIdx, p)),
-                                   src + p * pageElems,
-                                   pageElems * sizeof(keel::f64));
-                return;
-            }
-            if (rowIdx == nullptr) {
-                for (keel::usize p = 0; p < npages; ++p) {
-                    const keel::usize sp = subIdx(pageIdx, p);
-                    for (keel::usize c = 0; c < ncols; ++c)
-                        keel::mem_copy(dst + d.sub2ind(0, subIdx(colIdx, c), sp),
-                                       src + (p * ncols + c) * nrows,
-                                       nrows * sizeof(keel::f64));
-                }
-                return;
-            }
-            keel::usize k = 0;
-            for (keel::usize p = 0; p < npages; ++p) {
-                const keel::usize sp = subIdx(pageIdx, p);
-                for (keel::usize c = 0; c < ncols; ++c) {
-                    keel::f64 *dc = dst + d.sub2ind(0, subIdx(colIdx, c), sp);
-                    for (keel::usize r = 0; r < nrows; ++r)
-                        dc[rowIdx[r]] = src[k++];
-                }
-            }
-            return;
-        }
-        if (type() == ValueType::COMPLEX && val.type() == ValueType::COMPLEX) {
-            keel::c64 *dst = complexDataMut();
-            const keel::c64 *src = val.complexData();
-            if (rowIdx == nullptr && nrows == d.rows() && colIdx == nullptr && ncols == d.cols()) {
-                const keel::usize pageElems = nrows * ncols;
-                for (keel::usize p = 0; p < npages; ++p)
-                    keel::mem_copy(dst + d.sub2ind(0, 0, subIdx(pageIdx, p)),
-                                   src + p * pageElems,
-                                   pageElems * sizeof(keel::c64));
-                return;
-            }
-            if (rowIdx == nullptr) {
-                for (keel::usize p = 0; p < npages; ++p) {
-                    const keel::usize sp = subIdx(pageIdx, p);
-                    for (keel::usize c = 0; c < ncols; ++c)
-                        keel::mem_copy(dst + d.sub2ind(0, subIdx(colIdx, c), sp),
-                                       src + (p * ncols + c) * nrows,
-                                       nrows * sizeof(keel::c64));
-                }
-                return;
-            }
-            keel::usize k = 0;
-            for (keel::usize p = 0; p < npages; ++p) {
-                const keel::usize sp = subIdx(pageIdx, p);
-                for (keel::usize c = 0; c < ncols; ++c) {
-                    keel::c64 *dc = dst + d.sub2ind(0, subIdx(colIdx, c), sp);
-                    for (keel::usize r = 0; r < nrows; ++r)
-                        dc[rowIdx[r]] = src[k++];
-                }
-            }
-            return;
-        }
         keel::usize k = 0;
         for (keel::usize p = 0; p < npages; ++p)
             for (keel::usize c = 0; c < ncols; ++c)
                 for (keel::usize r = 0; r < nrows; ++r)
-                    writeElem(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)), val, k++);
+                    writeElem(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)), rhs, k++);
     }
 }
 
 void Value::indexSetND(const keel::usize *const *perDimIdx,
                         const keel::usize *perDimCount,
                         keel::i32 nd,
-                        const Value &val)
+                        const Value &val,
+                        keel::Allocator *mr)
 {
     if (nd <= 0) return;
     if (nd == 1) { indexSet(perDimIdx[0], perDimCount[0], val); return; }
@@ -2745,19 +3204,19 @@ void Value::indexSetND(const keel::usize *const *perDimIdx,
         return;
     }
 
-    // CELL is handled element-wise via writeScalar/writeElem (which use
-    // cellAt under the hood) — no special-casing needed here past the
-    // shared scalar/elementwise loops below.
-    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && val.isComplex())
-        promoteToComplex();
+    Value selfCopy;
+    const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+
+    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
+        promoteToComplex(mr);
 
     constexpr keel::i32 kMaxNd = Dims::kMaxRank;
     if (dims().ndim() > kMaxNd)
         throw numkit::Error("indexSetND: target rank exceeds 32");
 
     // Auto-grow: expand any axis whose largest assignment index exceeds
-    // current dim, including new trailing axes (rank goes up). Matches
-    // MATLAB: `A(i,j,k,l) = v` creates / extends as needed.
+    // current dim, including new trailing axes (rank goes up). Supports
+    // perDimIdx[i] == nullptr (':').
     {
         const keel::i32 curNd = dims().ndim();
         const keel::i32 newNd = keel::max(nd, curNd);
@@ -2768,6 +3227,13 @@ void Value::indexSetND(const keel::usize *const *perDimIdx,
             need[i] = (i < curNd) ? dims().dim(i) : 1;
         bool grow = false;
         for (keel::i32 i = 0; i < nd; ++i) {
+            if (perDimIdx[i] == nullptr) {
+                if (perDimCount[i] > need[i]) {
+                    need[i] = perDimCount[i];
+                    grow = true;
+                }
+                continue;
+            }
             for (keel::usize k = 0; k < perDimCount[i]; ++k) {
                 if (perDimIdx[i][k] + 1 > need[i]) {
                     need[i] = perDimIdx[i][k] + 1;
@@ -2775,41 +3241,130 @@ void Value::indexSetND(const keel::usize *const *perDimIdx,
                 }
             }
         }
-        if (grow)
-            resizeND(need, newNd, nullptr);
+        if (grow) {
+            keel::usize grownTarget = 1;
+            for (keel::i32 i = 0; i < nd; ++i)
+                grownTarget = checkedMulSize(grownTarget, perDimCount[i]);
+            if (!rhs.isScalar() && grownTarget != rhs.numel())
+                throw numkit::Error(
+                    "Unable to perform assignment because the left and right sides have a different number of elements");
+            resizeND(need, newNd, mr);
+        }
+    }
+
+    keel::usize total = 1;
+    for (keel::i32 i = 0; i < nd; ++i)
+        total = checkedMulSize(total, perDimCount[i]);
+    if (!rhs.isScalar() && total != rhs.numel())
+        throw numkit::Error(
+            "Unable to perform assignment because the left and right sides have a different number of elements");
+    if (total == 0)
+        return;
+
+    if (isLogicalScalar()) {
+        assignInlineLogicalScalar(*this, total, rhs);
+        return;
     }
 
     auto &d = dims();
     keel::usize dstStrides[kMaxNd];
     computeStridesColMajor(d, dstStrides);
     const keel::i32 dstNd = d.ndim();
+    const keel::i32 loopN = keel::min(nd, dstNd);
 
-    keel::usize total = 1;
-    for (keel::i32 i = 0; i < nd; ++i) total *= perDimCount[i];
-    if (total == 0) return;
+    keel::i32 startAxis = 0;
+    const keel::usize contigElems =
+        coalesceLeadingColons(d, perDimIdx, perDimCount, nd, startAxis);
+
+    if (dispatchPrimitiveAssign(type(), [&](auto tag) {
+            using Tag = decltype(tag);
+            using T = typename Tag::Elem;
+
+            if (rhs.isScalar()) {
+                const T sv = Tag::scalarFrom(rhs);
+                T *dst = Tag::mutPtr(*this);
+                if (startAxis > 0) {
+                    forEachOuterSlabOffset(startAxis, nd, loopN, perDimIdx, perDimCount, dstStrides,
+                                           [&](keel::usize off) {
+                                               keel::fill_n(dst + off, contigElems, sv);
+                                           });
+                } else {
+                    const keel::usize *idx0 = perDimIdx[0];
+                    const keel::usize n0 = perDimCount[0];
+                    forEachOuterSlabOffset(1, nd, loopN, perDimIdx, perDimCount, dstStrides,
+                                           [&](keel::usize off) {
+                                               T *dc = dst + off;
+                                               for (keel::usize r = 0; r < n0; ++r)
+                                                   dc[idx0[r]] = sv;
+                                           });
+                }
+                return;
+            }
+
+            Tag::checkSourceType(rhs);
+            T *dst = Tag::mutPtr(*this);
+            if (rhs.type() == Tag::kType) {
+                const T *src = Tag::constPtr(rhs);
+                keel::usize k = 0;
+                if (startAxis > 0) {
+                    const keel::usize slabBytes = contigElems * sizeof(T);
+                    forEachOuterSlabOffset(startAxis, nd, loopN, perDimIdx, perDimCount, dstStrides,
+                                           [&](keel::usize off) {
+                                               keel::mem_copy(dst + off, src + k, slabBytes);
+                                               k += contigElems;
+                                           });
+                } else {
+                    const keel::usize *idx0 = perDimIdx[0];
+                    const keel::usize n0 = perDimCount[0];
+                    forEachOuterSlabOffset(1, nd, loopN, perDimIdx, perDimCount, dstStrides,
+                                           [&](keel::usize off) {
+                                               T *dc = dst + off;
+                                               for (keel::usize r = 0; r < n0; ++r)
+                                                   dc[idx0[r]] = src[k++];
+                                           });
+                }
+            } else {
+                Tag::withConvertedSource(rhs, [&](auto readSrc) {
+                    keel::usize k = 0;
+                    if (startAxis > 0) {
+                        forEachOuterSlabOffset(startAxis, nd, loopN, perDimIdx, perDimCount, dstStrides,
+                                               [&](keel::usize off) {
+                                                   T *dc = dst + off;
+                                                   for (keel::usize r = 0; r < contigElems; ++r)
+                                                       dc[r] = readSrc(k++);
+                                               });
+                    } else {
+                        const keel::usize *idx0 = perDimIdx[0];
+                        const keel::usize n0 = perDimCount[0];
+                        forEachOuterSlabOffset(1, nd, loopN, perDimIdx, perDimCount, dstStrides,
+                                               [&](keel::usize off) {
+                                                   T *dc = dst + off;
+                                                   for (keel::usize r = 0; r < n0; ++r)
+                                                       dc[idx0[r]] = readSrc(k++);
+                                               });
+                    }
+                });
+            }
+        })) {
+        return;
+    }
 
     Dims iter(perDimCount, nd);
     keel::usize coords[kMaxNd] = {0};
-
-    if (val.isScalar()) {
+    if (rhs.isScalar()) {
         do {
             keel::usize off = 0;
-            const keel::i32 loopN = keel::min(nd, dstNd);
             for (keel::i32 i = 0; i < loopN; ++i)
-                off += perDimIdx[i][coords[i]] * dstStrides[i];
-            writeScalar(*this, off, val);
+                off += subIdx(perDimIdx[i], coords[i]) * dstStrides[i];
+            writeScalar(*this, off, rhs);
         } while (incrementCoords(coords, iter));
     } else {
-        if (total != val.numel())
-            throw numkit::Error(
-                "Unable to perform assignment because the left and right sides have a different number of elements");
         keel::usize k = 0;
         do {
             keel::usize off = 0;
-            const keel::i32 loopN = keel::min(nd, dstNd);
             for (keel::i32 i = 0; i < loopN; ++i)
-                off += perDimIdx[i][coords[i]] * dstStrides[i];
-            writeElem(*this, off, val, k++);
+                off += subIdx(perDimIdx[i], coords[i]) * dstStrides[i];
+            writeElem(*this, off, rhs, k++);
         } while (incrementCoords(coords, iter));
     }
 }
@@ -4500,6 +5055,13 @@ void Value::ensureSize(keel::usize idx, keel::Allocator *mr)
         *this = matrix(1, idx + 1, ValueType::DOUBLE, mr);
         if (old != 0.0)
             heap_->buffer->as<keel::f64>()[0] = old;
+        return;
+    }
+    if (isLogicalScalar() && idx > 0) {
+        const bool old = isLogicalTrue();
+        *this = matrix(1, idx + 1, ValueType::LOGICAL, mr);
+        if (old)
+            heap_->buffer->as<keel::u8>()[0] = 1;
         return;
     }
     keel::usize need = idx + 1;

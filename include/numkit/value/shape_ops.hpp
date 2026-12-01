@@ -135,4 +135,118 @@ inline void forEachOuterPage(const Dims &d, Fn &&fn)
     }
 }
 
+// ============================================================
+// coalesceLeadingColons — find the longest contiguous column-major
+// slab prefix when leading subscripts use nullptr to denote ':'.
+// ============================================================
+inline keel::usize coalesceLeadingColons(const Dims &d,
+                                         const keel::usize *const *perDimIdx,
+                                         const keel::usize *perDimCount,
+                                         keel::i32 nd,
+                                         keel::i32 &outStartAxis) noexcept
+{
+    const keel::i32 dNd = d.ndim();
+    keel::i32 startAxis = 0;
+    keel::usize contigElems = 1;
+    while (startAxis < nd && perDimIdx[startAxis] == nullptr
+           && perDimCount[startAxis] == ((startAxis < dNd) ? d.dim(startAxis) : keel::usize{1})) {
+        contigElems *= perDimCount[startAxis];
+        ++startAxis;
+    }
+    if (startAxis < nd && perDimIdx[startAxis] == nullptr) {
+        contigElems *= perDimCount[startAxis];
+        ++startAxis;
+    }
+    outStartAxis = startAxis;
+    return contigElems;
+}
+
+// ============================================================
+// forEachOuterSlabOffset — walk axes [startAxis .. nd-1] in
+// column-major order and pass the linearized base offset in `strides`
+// (summed up to `loopN`) to `fn(offset)`.
+// ============================================================
+template <typename Fn>
+inline void forEachOuterSlabOffset(keel::i32 startAxis,
+                                   keel::i32 nd,
+                                   keel::i32 loopN,
+                                   const keel::usize *const *perDimIdx,
+                                   const keel::usize *perDimCount,
+                                   const keel::usize *strides,
+                                   Fn &&fn)
+{
+    keel::usize coords[Dims::kMaxRank] = {0};
+    auto stepOuter = [&]() noexcept -> bool {
+        for (keel::i32 a = startAxis; a < nd; ++a) {
+            if (++coords[a] < perDimCount[a])
+                return true;
+            coords[a] = 0;
+        }
+        return false;
+    };
+    do {
+        keel::usize off = 0;
+        for (keel::i32 i = startAxis; i < loopN; ++i) {
+            const keel::usize idx = perDimIdx[i] ? perDimIdx[i][coords[i]] : coords[i];
+            off += idx * strides[i];
+        }
+        fn(off);
+    } while (stepOuter());
+}
+
+// ============================================================
+// inferEmptyColonDims — infer target axis extents for ':' axes when
+// assigning into an empty array (`A = []; A(:, ..., k) = rhs`).
+// ============================================================
+inline void inferEmptyColonDims(const Dims &curDims, bool curIsEmpty,
+                                const Dims &rhsDims, bool rhsIsScalar, bool rhsIsEmpty,
+                                const bool *isColon, const keel::usize *nonColonCounts,
+                                keel::i32 nd, keel::usize *need) noexcept
+{
+    if (!curIsEmpty)
+        return;
+    if (rhsIsScalar && !(curDims.rows() == 0 && curDims.cols() == 0 && !rhsIsEmpty))
+        return;
+
+    keel::i32 nColons = 0;
+    keel::usize nonColonProd = 1;
+    for (keel::i32 i = 0; i < nd; ++i) {
+        if (isColon[i])
+            ++nColons;
+        else
+            nonColonProd *= nonColonCounts[i];
+    }
+    if (nColons == 0)
+        return;
+
+    if (nColons == 1 && nonColonProd == 1 && rhsDims.isVector()) {
+        const keel::usize rhsN = rhsDims.numel();
+        for (keel::i32 i = 0; i < nd; ++i)
+            if (isColon[i])
+                need[i] = rhsN;
+        return;
+    }
+    if (nColons == nd) {
+        const keel::i32 rhsNd = rhsDims.ndim();
+        for (keel::i32 i = 0; i < nd; ++i)
+            need[i] = (i < rhsNd) ? rhsDims.dim(i) : 1;
+        return;
+    }
+
+    keel::usize rCursor = 0;
+    keel::i32 colonsLeft = nColons;
+    const keel::usize rhsNd = keel::as<keel::usize>(rhsDims.ndim());
+    for (keel::i32 i = 0; i < nd; ++i) {
+        if (!isColon[i])
+            continue;
+        while (rCursor < rhsNd
+               && rhsDims.dim(keel::as<keel::i32>(rCursor)) == 1
+               && (rhsNd - rCursor) > keel::as<keel::usize>(colonsLeft)) {
+            ++rCursor;
+        }
+        --colonsLeft;
+        need[i] = (rCursor < rhsNd) ? rhsDims.dim(keel::as<keel::i32>(rCursor++)) : 1;
+    }
+}
+
 } // namespace numkit
