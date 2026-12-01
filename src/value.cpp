@@ -2396,6 +2396,19 @@ keel::Array<keel::usize> Value::resolveIndicesUnchecked(const Value &idx,
                 out.push_back(i);
     } else if (idx.isDoubleScalar() || idx.isLogicalScalar()) {
         out.push_back(Value::checkedScalarIndex(idx.toScalar()));
+    } else if (idx.type() == ValueType::DOUBLE) {
+        const keel::usize n = idx.numel();
+        const keel::f64 *ixd = idx.doubleData();
+        out.resize(n);
+        keel::usize *dst = out.data();
+        for (keel::usize i = 0; i < n; ++i) {
+            keel::usize u0 = 0;
+            if (tryIndex0(ixd[i], u0)) [[likely]] {
+                dst[i] = u0;
+            } else {
+                dst[i] = Value::checkedScalarIndex(ixd[i]);
+            }
+        }
     } else {
         // See resolveIndices: integer/single/char index arrays read via the
         // generic elemAsDouble, not the DOUBLE-only doubleData().
@@ -2685,6 +2698,50 @@ inline keel::usize countMaskTrue(const keel::u8 *mask, keel::usize n) noexcept
     return count;
 }
 
+template <typename IdxFn>
+void scatterNonPrimitive1D(Value &dst, keel::usize count, const Value &rhs, IdxFn &&idxAt)
+{
+    if (dst.type() == ValueType::CELL) {
+        if (rhs.isScalar()) {
+            for (keel::usize k = 0; k < count; ++k)
+                dst.cellAt(idxAt(k)) = rhs;
+        } else {
+            for (keel::usize k = 0; k < count; ++k)
+                dst.cellAt(idxAt(k)) = rhs.cellAt(k);
+        }
+        return;
+    }
+
+    if (dst.type() == ValueType::STRING) {
+        if (rhs.isScalar()) {
+            if (rhs.isString()) {
+                const keel::StringRef s = rhs.stringElemRef(0);
+                for (keel::usize k = 0; k < count; ++k)
+                    dst.stringElemSet(idxAt(k), s);
+            } else {
+                const keel::String s = rhs.toString();
+                for (keel::usize k = 0; k < count; ++k)
+                    dst.stringElemSet(idxAt(k), s);
+            }
+        } else if (rhs.isString()) {
+            for (keel::usize k = 0; k < count; ++k)
+                dst.stringElemSet(idxAt(k), rhs.stringElemRef(k));
+        } else {
+            for (keel::usize k = 0; k < count; ++k)
+                writeElem(dst, idxAt(k), rhs, k);
+        }
+        return;
+    }
+
+    if (rhs.isScalar()) {
+        for (keel::usize k = 0; k < count; ++k)
+            writeScalar(dst, idxAt(k), rhs);
+    } else {
+        for (keel::usize k = 0; k < count; ++k)
+            writeElem(dst, idxAt(k), rhs, k);
+    }
+}
+
 } // namespace
 
 void Value::elemSet(keel::usize idx, const Value &val)
@@ -2755,55 +2812,144 @@ void Value::indexSet(const keel::usize *indices, keel::usize count, const Value 
         return;
     }
 
-    if (type() == ValueType::CELL) {
-        if (rhs.isScalar()) {
-            if (indices == nullptr) {
-                for (keel::usize k = 0; k < count; ++k)
-                    cellAt(k) = rhs;
-            } else {
-                for (keel::usize k = 0; k < count; ++k)
-                    cellAt(indices[k]) = rhs;
-            }
-        } else {
-            if (indices == nullptr) {
-                for (keel::usize k = 0; k < count; ++k)
-                    cellAt(k) = rhs.cellAt(k);
-            } else {
-                for (keel::usize k = 0; k < count; ++k)
-                    cellAt(indices[k]) = rhs.cellAt(k);
-            }
+    scatterNonPrimitive1D(*this, count, rhs,
+                          [indices](keel::usize k) noexcept { return subIdx(indices, k); });
+}
+
+void Value::indexSetByDouble(const Value &idx, const Value &val, keel::Allocator *mr)
+{
+    Value idxCopy;
+    const Value &ix = (this == &idx) ? (idxCopy = idx, idxCopy) : idx;
+    Value valCopy;
+    const Value &rhs = (this == &val) ? (valCopy = val, valCopy) : val;
+
+    const keel::usize count = ix.numel();
+    const keel::f64 *ixd = ix.doubleData();
+
+    // Pass 1: validate every 1-based index and find max 0-based offset before mutating *this.
+    keel::usize maxIdx = 0;
+    keel::usize i = 0;
+    for (; i + 4 <= count; i += 4) {
+        const keel::f64 v0 = ixd[i + 0];
+        const keel::f64 v1 = ixd[i + 1];
+        const keel::f64 v2 = ixd[i + 2];
+        const keel::f64 v3 = ixd[i + 3];
+        keel::usize k0 = 0, k1 = 0, k2 = 0, k3 = 0;
+        if (tryIndex0(v0, k0) && tryIndex0(v1, k1) &&
+            tryIndex0(v2, k2) && tryIndex0(v3, k3)) [[likely]] {
+            const keel::usize m01 = (k0 > k1) ? k0 : k1;
+            const keel::usize m23 = (k2 > k3) ? k2 : k3;
+            const keel::usize m = (m01 > m23) ? m01 : m23;
+            if (m > maxIdx) maxIdx = m;
+            continue;
         }
+        k0 = Value::checkedScalarIndex(v0);
+        k1 = Value::checkedScalarIndex(v1);
+        k2 = Value::checkedScalarIndex(v2);
+        k3 = Value::checkedScalarIndex(v3);
+        maxIdx = keel::max(maxIdx, keel::max(keel::max(k0, k1), keel::max(k2, k3)));
+    }
+    for (; i < count; ++i) {
+        keel::usize k = 0;
+        if (!tryIndex0(ixd[i], k)) [[unlikely]]
+            k = Value::checkedScalarIndex(ixd[i]);
+        if (k > maxIdx) maxIdx = k;
+    }
+
+    if (!rhs.isScalar() && count != rhs.numel())
+        throw numkit::Error(
+            "Unable to perform assignment because the left and right sides have a different number of elements");
+    if (count == 0)
+        return;
+
+    if (isEmpty() || maxIdx >= numel())
+        ensureSize(maxIdx, mr);
+
+    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
+        promoteToComplex(mr);
+
+    if (isLogicalScalar()) {
+        assignInlineLogicalScalar(*this, count, rhs);
         return;
     }
 
-    if (type() == ValueType::STRING) {
-        if (rhs.isScalar()) {
-            if (rhs.isString()) {
-                const keel::StringRef s = rhs.stringElemRef(0);
-                for (keel::usize k = 0; k < count; ++k)
-                    stringElemSet(subIdx(indices, k), s);
-            } else {
-                const keel::String s = rhs.toString();
-                for (keel::usize k = 0; k < count; ++k)
-                    stringElemSet(subIdx(indices, k), s);
+    // Pass 2: every ixd[k] is now guaranteed to be an exact integer in [1, numel()].
+    if (dispatchPrimitiveAssign(type(), [&](auto tag) {
+            using Tag = decltype(tag);
+            using T = typename Tag::Elem;
+            if (rhs.isScalar()) {
+                const T sv = Tag::scalarFrom(rhs);
+                T *dst = Tag::mutPtr(*this);
+                keel::usize k = 0;
+                for (; k + 4 <= count; k += 4) {
+                    const keel::usize i0 = keel::as<keel::usize>(ixd[k + 0]) - 1;
+                    const keel::usize i1 = keel::as<keel::usize>(ixd[k + 1]) - 1;
+                    const keel::usize i2 = keel::as<keel::usize>(ixd[k + 2]) - 1;
+                    const keel::usize i3 = keel::as<keel::usize>(ixd[k + 3]) - 1;
+                    dst[i0] = sv;
+                    dst[i1] = sv;
+                    dst[i2] = sv;
+                    dst[i3] = sv;
+                }
+                for (; k < count; ++k)
+                    dst[keel::as<keel::usize>(ixd[k]) - 1] = sv;
+                return;
             }
-        } else if (rhs.isString()) {
-            for (keel::usize k = 0; k < count; ++k)
-                stringElemSet(subIdx(indices, k), rhs.stringElemRef(k));
-        } else {
-            for (keel::usize k = 0; k < count; ++k)
-                writeElem(*this, subIdx(indices, k), rhs, k);
-        }
+            Tag::checkSourceType(rhs);
+            T *dst = Tag::mutPtr(*this);
+            if (rhs.type() == Tag::kType) {
+                const T *src = Tag::constPtr(rhs);
+                keel::usize k = 0;
+                for (; k + 4 <= count; k += 4) {
+                    dst[keel::as<keel::usize>(ixd[k + 0]) - 1] = src[k + 0];
+                    dst[keel::as<keel::usize>(ixd[k + 1]) - 1] = src[k + 1];
+                    dst[keel::as<keel::usize>(ixd[k + 2]) - 1] = src[k + 2];
+                    dst[keel::as<keel::usize>(ixd[k + 3]) - 1] = src[k + 3];
+                }
+                for (; k < count; ++k)
+                    dst[keel::as<keel::usize>(ixd[k]) - 1] = src[k];
+            } else {
+                Tag::withConvertedSource(rhs, [&](auto readSrc) {
+                    for (keel::usize k = 0; k < count; ++k)
+                        dst[keel::as<keel::usize>(ixd[k]) - 1] = readSrc(k);
+                });
+            }
+        })) {
         return;
     }
 
-    if (rhs.isScalar()) {
-        for (keel::usize k = 0; k < count; ++k)
-            writeScalar(*this, subIdx(indices, k), rhs);
-    } else {
-        for (keel::usize k = 0; k < count; ++k)
-            writeElem(*this, subIdx(indices, k), rhs, k);
+    scatterNonPrimitive1D(*this, count, rhs,
+                          [ixd](keel::usize k) noexcept { return keel::as<keel::usize>(ixd[k]) - 1; });
+}
+
+void Value::indexSet1D(const Value &idx, const Value &val, keel::Allocator *mr)
+{
+    if (!val.isStruct() && !isStruct()) {
+        if (idx.isLogical()) {
+            logicalIndexSet(idx.logicalData(), idx.numel(), val, mr);
+            return;
+        }
+        if (idx.type() == ValueType::DOUBLE) {
+            indexSetByDouble(idx, val, mr);
+            return;
+        }
     }
+    if (!idx.isNumeric() && !idx.isChar()) {
+        auto msg = keel::format("Invalid index type: {}", mtypeName(idx.type()));
+        throw numkit::Error(msg.c_str());
+    }
+    auto indices = Value::resolveIndicesUnchecked(idx, mr);
+    if (!val.isScalar() && val.numel() != indices.size())
+        throw numkit::Error(
+            "Unable to perform assignment because the left and right sides have a different number of elements");
+    if (!indices.empty()) {
+        keel::usize maxIdx = 0;
+        for (keel::usize u : indices)
+            maxIdx = keel::max(maxIdx, u);
+        if (isEmpty() || maxIdx >= numel())
+            ensureSize(maxIdx, mr);
+    }
+    indexSet(indices.data(), indices.size(), val);
 }
 
 void Value::logicalIndexSet(const keel::u8 *mask, keel::usize maskLen,

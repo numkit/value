@@ -226,6 +226,8 @@ public:
     // ── Type-preserving indexed assignment ──────────────────
     void elemSet(keel::usize linearIdx, const Value &val);
     void indexSet(const keel::usize *indices, keel::usize count, const Value &val);
+    void indexSet1D(const Value &idx, const Value &val, keel::Allocator *alloc = nullptr);
+    void indexSetByDouble(const Value &idx, const Value &val, keel::Allocator *alloc = nullptr);
     void indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
                     const keel::usize *colIdx, keel::usize ncols,
                     const Value &val);
