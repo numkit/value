@@ -495,6 +495,7 @@ public:
 
     // ── Ultra-fast VM hot-path accessors ─────────────────────
     bool isHeapDouble() const { return isHeap() && heap_->type == ValueType::DOUBLE; }
+    bool isHeapType(ValueType vt) const { return isHeap() && heap_->type == vt; }
 
     const Dims &heapDims() const { return heap_->dims; }
 
