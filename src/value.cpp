@@ -2428,9 +2428,10 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
             selected += counts[c];
         }
 
-        const bool colResult = (dims().cols() == 1 && dims().rows() > 1);
-        const keel::usize rr = colResult ? selected : 1;
-        const keel::usize cc = colResult ? 1 : selected;
+        const bool rowResult = (!dims().is3D() && dims().ndim() <= 2
+                                && dims().rows() == 1 && dims().cols() != 1);
+        const keel::usize rr = rowResult ? 1 : selected;
+        const keel::usize cc = rowResult ? selected : 1;
 
         Value result = (t == ValueType::COMPLEX)
                            ? Value::complexMatrixUninit(rr, cc, mr)
@@ -2460,10 +2461,11 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
     for (keel::usize i = 0; i < n; ++i)
         selected += keel::as<keel::usize>(mask[i] != 0u);
 
-    // Shape: column vector source → column result
-    bool colResult = (dims().cols() == 1 && dims().rows() > 1);
-    keel::usize rr = colResult ? selected : 1;
-    keel::usize cc = colResult ? 1 : selected;
+    // Shape: 1-D row vector source → row result; all matrices/cols/N-D → column result
+    bool rowResult = (!dims().is3D() && dims().ndim() <= 2
+                      && dims().rows() == 1 && dims().cols() != 1);
+    keel::usize rr = rowResult ? 1 : selected;
+    keel::usize cc = rowResult ? selected : 1;
 
     switch (t) {
     case ValueType::DOUBLE: {
