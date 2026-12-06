@@ -2119,22 +2119,70 @@ Value Value::indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
     const char *src = static_cast<const char *>(rawData());
     char *dst = static_cast<char *>(result.rawDataMut());
 
-    // Contiguous page or column-fiber fast paths when all rows are selected
-    if (rowIdx == nullptr && nrows == d.rows()) {
-        if (colIdx == nullptr && ncols == d.cols()) {
-            const keel::usize pageBytes = nrows * ncols * es;
-            for (keel::usize p = 0; p < npages; ++p) {
-                const keel::usize sp = subIdx(pageIdx, p);
-                keel::mem_copy(dst + p * pageBytes, src + d.sub2ind(0, 0, sp) * es, pageBytes);
+    // Contiguous page, column-fiber, or 3-D sub-box fast paths
+    if (isContiguousSubscript(rowIdx, nrows)) {
+        const keel::usize r0 = rowIdx ? rowIdx[0] : 0;
+        const keel::usize colBytes = nrows * es;
+        const keel::usize pageBytes = colBytes * ncols;
+        const keel::usize totalBytes = pageBytes * npages;
+        if (r0 == 0 && nrows == d.rows() && isContiguousSubscript(colIdx, ncols)) {
+            const keel::usize c0 = colIdx ? colIdx[0] : 0;
+            if (c0 == 0 && ncols == d.cols() && isContiguousSubscript(pageIdx, npages)) {
+                const keel::usize p0 = pageIdx ? pageIdx[0] : 0;
+                const char *srcStart = src + d.sub2ind(0, 0, p0) * es;
+                if (totalBytes >= (keel::usize{1} << 20)) {
+                    keel::parallel_for(totalBytes, keel::usize{1} << 19,
+                                       [dst, srcStart](keel::usize s, keel::usize e) noexcept {
+                                           keel::mem_copy(dst + s, srcStart + s, e - s);
+                                       });
+                } else {
+                    keel::mem_copy(dst, srcStart, totalBytes);
+                }
+                return narrowComplex(keel::move(result), mr);
             }
+            if (c0 == 0 && ncols == d.cols()) {
+                if (totalBytes >= (keel::usize{1} << 19) && npages >= 2) {
+                    const keel::usize grain = keel::max<keel::usize>(1, (keel::usize{1} << 18) / pageBytes);
+                    keel::parallel_for(npages, grain,
+                                       [=](keel::usize ps, keel::usize pe) noexcept {
+                                           for (keel::usize p = ps; p < pe; ++p) {
+                                               const keel::usize sp = subIdx(pageIdx, p);
+                                               keel::mem_copy(dst + p * pageBytes,
+                                                              src + d.sub2ind(0, 0, sp) * es,
+                                                              pageBytes);
+                                           }
+                                       });
+                } else {
+                    for (keel::usize p = 0; p < npages; ++p) {
+                        const keel::usize sp = subIdx(pageIdx, p);
+                        keel::mem_copy(dst + p * pageBytes, src + d.sub2ind(0, 0, sp) * es, pageBytes);
+                    }
+                }
+                return narrowComplex(keel::move(result), mr);
+            }
+        }
+        if (totalBytes >= (keel::usize{1} << 19) && npages >= 2) {
+            const keel::usize grain = keel::max<keel::usize>(1, (keel::usize{1} << 18) / pageBytes);
+            keel::parallel_for(npages, grain,
+                               [=](keel::usize ps, keel::usize pe) noexcept {
+                                   for (keel::usize p = ps; p < pe; ++p) {
+                                       const keel::usize sp = subIdx(pageIdx, p);
+                                       for (keel::usize c = 0; c < ncols; ++c) {
+                                           const keel::usize sc = subIdx(colIdx, c);
+                                           keel::mem_copy(dst + (p * ncols + c) * colBytes,
+                                                          src + d.sub2ind(r0, sc, sp) * es,
+                                                          colBytes);
+                                       }
+                                   }
+                               });
         } else {
-            const keel::usize colBytes = nrows * es;
             for (keel::usize p = 0; p < npages; ++p) {
                 const keel::usize sp = subIdx(pageIdx, p);
                 for (keel::usize c = 0; c < ncols; ++c) {
                     const keel::usize sc = subIdx(colIdx, c);
                     keel::mem_copy(dst + (p * ncols + c) * colBytes,
-                                   src + d.sub2ind(0, sc, sp) * es, colBytes);
+                                   src + d.sub2ind(r0, sc, sp) * es,
+                                   colBytes);
                 }
             }
         }
@@ -2190,7 +2238,7 @@ Value Value::indexGetND(const keel::usize *const *perDimIdx,
     Value result;
     if (!isObj) {
         result = isCell ? Value::cellND(perDimCount, outNd, mr)
-                        : Value::matrixND(perDimCount, outNd, t, mr);
+                        : Value::matrixNDUninit(perDimCount, outNd, t, mr);
         result.setSingleComplex(isSingleComplex());
     }
     if (totalOut == 0)
@@ -2264,6 +2312,17 @@ Value Value::indexGetND(const keel::usize *const *perDimIdx,
                                    [&](keel::usize srcOff) {
                                        keel::mem_copy(dst + outIdx * es, src + srcOff * es, slabBytes);
                                        outIdx += contigElems;
+                                   });
+        } else if (isContiguousSubscript(perDimIdx[0], perDimCount[0])) {
+            const keel::usize r0 = perDimIdx[0] ? perDimIdx[0][0] : 0;
+            const keel::usize n0 = perDimCount[0];
+            const keel::usize colBytes = n0 * es;
+            forEachOuterSlabOffset(1, nd, loopN, perDimIdx, perDimCount, srcStrides,
+                                   [&](keel::usize baseOff) {
+                                       keel::mem_copy(dst + outIdx * es,
+                                                      src + (baseOff + r0) * es,
+                                                      colBytes);
+                                       outIdx += n0;
                                    });
         } else {
             const keel::usize *idx0 = perDimIdx[0];
@@ -3470,11 +3529,12 @@ void Value::indexSet3D(const keel::usize *rowIdx, keel::usize nrows,
                     const keel::usize pageElems = nrows * ncols;
                     for (keel::usize p = 0; p < npages; ++p)
                         keel::fill_n(dst + d.sub2ind(0, 0, subIdx(pageIdx, p)), pageElems, sv);
-                } else if (rowIdx == nullptr) {
+                } else if (isContiguousSubscript(rowIdx, nrows)) {
+                    const keel::usize r0 = rowIdx ? rowIdx[0] : 0;
                     for (keel::usize p = 0; p < npages; ++p) {
                         const keel::usize sp = subIdx(pageIdx, p);
                         for (keel::usize c = 0; c < ncols; ++c)
-                            keel::fill_n(dst + d.sub2ind(0, subIdx(colIdx, c), sp), nrows, sv);
+                            keel::fill_n(dst + d.sub2ind(r0, subIdx(colIdx, c), sp), nrows, sv);
                     }
                 } else {
                     for (keel::usize p = 0; p < npages; ++p) {
@@ -3500,13 +3560,33 @@ void Value::indexSet3D(const keel::usize *rowIdx, keel::usize nrows,
                         keel::mem_copy(dst + d.sub2ind(0, 0, subIdx(pageIdx, p)),
                                        src + p * pageElems,
                                        pageElems * sizeof(T));
-                } else if (rowIdx == nullptr) {
-                    for (keel::usize p = 0; p < npages; ++p) {
-                        const keel::usize sp = subIdx(pageIdx, p);
-                        for (keel::usize c = 0; c < ncols; ++c)
-                            keel::mem_copy(dst + d.sub2ind(0, subIdx(colIdx, c), sp),
-                                           src + (p * ncols + c) * nrows,
-                                           nrows * sizeof(T));
+                } else if (isContiguousSubscript(rowIdx, nrows)) {
+                    const keel::usize r0 = rowIdx ? rowIdx[0] : 0;
+                    const keel::usize colBytes = nrows * sizeof(T);
+                    const keel::usize pageBytes = colBytes * ncols;
+                    if (pageBytes * npages >= (keel::usize{1} << 19) && npages >= 2
+                        && isContiguousSubscript(pageIdx, npages)) {
+                        const keel::usize p0 = pageIdx ? pageIdx[0] : 0;
+                        const keel::usize grain = keel::max<keel::usize>(1, (keel::usize{1} << 18) / pageBytes);
+                        keel::parallel_for(npages, grain,
+                                           [=](keel::usize ps, keel::usize pe) noexcept {
+                                               for (keel::usize p = ps; p < pe; ++p) {
+                                                   const keel::usize sp = p0 + p;
+                                                   for (keel::usize c = 0; c < ncols; ++c) {
+                                                       keel::mem_copy(dst + d.sub2ind(r0, subIdx(colIdx, c), sp),
+                                                                      src + (p * ncols + c) * nrows,
+                                                                      colBytes);
+                                                   }
+                                               }
+                                           });
+                    } else {
+                        for (keel::usize p = 0; p < npages; ++p) {
+                            const keel::usize sp = subIdx(pageIdx, p);
+                            for (keel::usize c = 0; c < ncols; ++c)
+                                keel::mem_copy(dst + d.sub2ind(r0, subIdx(colIdx, c), sp),
+                                               src + (p * ncols + c) * nrows,
+                                               colBytes);
+                        }
                     }
                 } else {
                     keel::usize k = 0;
