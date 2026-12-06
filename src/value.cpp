@@ -2989,7 +2989,7 @@ static void writeScalar(Value &dst, keel::usize idx, const Value &val)
         dst.charDataMut()[idx] = doubleToCharSafe(val.toScalar());
         break;
     case ValueType::CELL:
-        dst.cellAt(idx) = val;
+        dst.cellAt(idx) = val.isCell() ? val.cellAt(0) : val;
         break;
     case ValueType::STRING:
         if (val.isString())     dst.stringElemSet(idx, val.stringElemRef(0));
@@ -3197,8 +3197,9 @@ void scatterNonPrimitive1D(Value &dst, keel::usize count, const Value &rhs, IdxF
 {
     if (dst.type() == ValueType::CELL) {
         if (rhs.isScalar()) {
+            const Value &elem = rhs.isCell() ? rhs.cellAt(0) : rhs;
             for (keel::usize k = 0; k < count; ++k)
-                dst.cellAt(idxAt(k)) = rhs;
+                dst.cellAt(idxAt(k)) = elem;
         } else {
             for (keel::usize k = 0; k < count; ++k)
                 dst.cellAt(idxAt(k)) = rhs.cellAt(k);
@@ -3356,6 +3357,8 @@ void Value::indexSetByDouble(const Value &idx, const Value &val, keel::Allocator
     if (count == 0)
         return;
 
+    if ((isUnset() || isDeleted()) && rhs.isCell())
+        *this = Value::cell(0, 0, mr);
     if (isEmpty() || maxIdx >= numel())
         ensureSize(maxIdx, mr);
 
@@ -3428,6 +3431,12 @@ void Value::indexSet1D(const Value &idx, const Value &val, keel::Allocator *mr)
             return;
         }
     }
+    if (idx.type() == ValueType::EMPTY) {
+        if (!val.isScalar() && val.numel() != 0)
+            throw numkit::Error(
+                "Unable to perform assignment because the left and right sides have a different number of elements");
+        return;
+    }
     if (!idx.isNumeric() && !idx.isChar()) {
         auto msg = keel::format("Invalid index type: {}", mtypeName(idx.type()));
         throw numkit::Error(msg.c_str());
@@ -3437,6 +3446,8 @@ void Value::indexSet1D(const Value &idx, const Value &val, keel::Allocator *mr)
         throw numkit::Error(
             "Unable to perform assignment because the left and right sides have a different number of elements");
     if (!indices.empty()) {
+        if ((isUnset() || isDeleted()) && val.isCell())
+            *this = Value::cell(0, 0, mr);
         keel::usize maxIdx = 0;
         for (keel::usize u : indices)
             maxIdx = keel::max(maxIdx, u);
@@ -3469,6 +3480,8 @@ void Value::logicalIndexSet(const keel::u8 *mask, keel::usize maskLen,
                     throw numkit::Error(
                         "Unable to perform assignment because the left and right sides have a different number of elements");
             }
+            if ((isUnset() || isDeleted()) && rhs.isCell())
+                *this = Value::cell(0, 0, mr);
             if (isChar() && rhs.isChar()) {
                 const bool isColVec = (dims().cols() == 1 && dims().rows() > 1);
                 if (isColVec)
