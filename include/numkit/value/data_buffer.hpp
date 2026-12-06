@@ -1,6 +1,7 @@
 // include/numkit/value/data_buffer.hpp
 #pragma once
 
+#include <keel/atomic.h>
 #include <keel/memory.h>
 #include <keel/smart_ptr.h>
 
@@ -49,15 +50,21 @@ class DataBuffer
 {
 public:
     struct ViewTag {};
+    struct SliceTag {};
 
     DataBuffer(keel::usize bytes, keel::Allocator *alloc = nullptr);
     /// Non-owning ctor: wraps `external` for `bytes` bytes. Destructor
     /// will not free; caller manages lifetime.
     DataBuffer(ViewTag, void *external, keel::usize bytes) noexcept;
+    /// COW slice ctor: borrows `[byteOffset, byteOffset + bytes)` from owning root `backing`.
+    DataBuffer(SliceTag, DataBuffer *backing, void *slicePtr, keel::usize bytes,
+               keel::Allocator *alloc) noexcept;
     ~DataBuffer() noexcept;
 
     static DataBuffer *create(keel::usize bytes, keel::Allocator *alloc = nullptr);
     static DataBuffer *createView(void *external, keel::usize bytes);
+    static DataBuffer *createSlice(DataBuffer *parent, keel::usize byteOffset,
+                                   keel::usize bytes, keel::Allocator *alloc = nullptr);
     static void destroy(DataBuffer *buf) noexcept;
 
     DataBuffer(const DataBuffer &) = delete;
@@ -70,16 +77,35 @@ public:
     keel::usize bytes() const noexcept { return bytes_; }
     keel::Allocator *allocator() const noexcept { return alloc_; }
     bool owns() const noexcept { return owns_; }
+    bool isSlice() const noexcept { return backing_.load(keel::MemoryOrder::Acquire) != nullptr; }
+    bool hasActiveSlices() const noexcept
+    {
+        return activeSliceCount_.load(keel::MemoryOrder::Acquire) != 0u;
+    }
+    /// Materialise all active COW slice views into their own owning buffers
+    /// before mutating or freeing this parent buffer in-place.
+    void detachActiveSlices();
 
     void addRef() noexcept;
     bool release() noexcept;
     keel::i32 refCount() const noexcept;
 
 private:
+    void lockSlices() noexcept;
+    void unlockSlices() noexcept;
+    static void releaseStructRef(DataBuffer *buf) noexcept;
+
     void *data_ = nullptr;
     keel::usize bytes_ = 0;
     detail::RefCount refCount_{1};
+    detail::RefCount structRefs_{1};
     keel::Allocator *alloc_ = nullptr;
+    keel::Atomic<DataBuffer *> backing_{nullptr};
+    DataBuffer *prevSlice_ = nullptr;
+    DataBuffer *nextSlice_ = nullptr;
+    DataBuffer *sliceHead_ = nullptr;
+    keel::Atomic<keel::u32> activeSliceCount_{0u};
+    keel::Atomic<keel::u8> sliceLock_{0u};
     bool owns_ = true;
 };
 

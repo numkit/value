@@ -202,9 +202,12 @@ public:
     Value elemAt(keel::usize linearIdx, keel::Allocator *alloc = nullptr) const;
     keel::f64 elemAsDouble(keel::usize idx) const;
     Value indexGet(const keel::usize *indices, keel::usize count, keel::Allocator *alloc = nullptr) const;
-    /// Direct 1D/2D gather using a DOUBLE index array (no temporary Array<usize>, final shape directly).
+    /// Direct 1D/N-D gather using a DOUBLE index array (no temporary Array<usize>, final shape directly).
     Value indexGetByDouble(const Value &idx, keel::Allocator *alloc = nullptr) const;
     Value reshape(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr) const;
+    Value reshapeDims(const Dims &newDims, keel::Allocator *alloc = nullptr) const;
+    /// Zero-copy COW slice view over a contiguous element span `[elemOffset, elemOffset + sliceDims.numel())`.
+    Value makeSliceView(const Dims &sliceDims, keel::usize elemOffset, keel::Allocator *alloc = nullptr) const;
     Value indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
                      const keel::usize *colIdx, keel::usize ncols, keel::Allocator *alloc = nullptr) const;
     Value indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
@@ -520,7 +523,8 @@ public:
     {
         if (heap_->loadRefCount() == 1
             && heap_->buffer && heap_->buffer->owns()
-            && heap_->buffer->refCount() == 1)
+            && heap_->buffer->refCount() == 1
+            && !heap_->buffer->hasActiveSlices())
             return heap_->buffer->as<keel::f64>();
         detach();
         return heap_->buffer->as<keel::f64>();
