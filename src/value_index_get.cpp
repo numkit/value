@@ -1,0 +1,794 @@
+#include "value_internal.hpp"
+
+namespace numkit {
+
+// Shape rule: column vector source → column result; otherwise → row result.
+// CELL: always returns sub-cell (even for count==1), matching MATLAB c(i) semantics.
+Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Allocator *mr) const
+{
+    // For non-CELL scalar result, return a scalar value (narrow a complex
+    // element whose imaginary part is zero — MATLAB: isreal(z(k)) per element).
+    if (count == 1 && type() != ValueType::CELL)
+        return narrowComplex(elemAt(indices[0], mr), mr);
+
+    // Shape: column vector source → column result
+    bool colResult = (dims().cols() == 1 && dims().rows() > 1);
+    keel::usize rr = colResult ? count : 1;
+    keel::usize cc = colResult ? 1 : count;
+
+    ValueType t = type();
+    switch (t) {
+    case ValueType::DOUBLE: {
+        auto result = Value::matrixUninit(rr, cc, ValueType::DOUBLE, mr);
+        keel::f64 *dst = result.doubleDataMut();
+        const keel::f64 *src = doubleData();
+        for (keel::usize i = 0; i < count; ++i)
+            dst[i] = src[indices[i]];
+        return result;
+    }
+    case ValueType::COMPLEX: {
+        auto result = Value::complexMatrixUninit(rr, cc, mr);
+        result.setSingleComplex(isSingleComplex());
+        keel::c64 *dst = result.complexDataMut();
+        const keel::c64 *src = complexData();
+        for (keel::usize i = 0; i < count; ++i)
+            dst[i] = src[indices[i]];
+        return narrowComplex(keel::move(result), mr);   // all-real slice -> real
+    }
+    case ValueType::LOGICAL: {
+        auto result = Value::matrixUninit(rr, cc, ValueType::LOGICAL, mr);
+        keel::u8 *dst = result.logicalDataMut();
+        const keel::u8 *src = logicalData();
+        for (keel::usize i = 0; i < count; ++i)
+            dst[i] = src[indices[i]];
+        return result;
+    }
+    case ValueType::CHAR: {
+        auto result = Value::matrixUninit(1, count, ValueType::CHAR, mr);
+        if (count > 0) {
+            char *dst = result.charDataMut();
+            const char *src = charData();
+            for (keel::usize i = 0; i < count; ++i)
+                dst[i] = src[indices[i]];
+        }
+        return result;
+    }
+    case ValueType::CELL: {
+        auto result = Value::cell(rr, cc, mr);
+        for (keel::usize i = 0; i < count; ++i)
+            result.cellAt(i) = cellAt(indices[i]);
+        return result;
+    }
+    case ValueType::OBJECT:
+        // Object-array slice: gather selected states into the result shape.
+        return objectGather(indices, Dims(rr, cc), mr);
+    case ValueType::STRING: {
+        // String-array slice: copy strings at the requested indices
+        // into a fresh string array of the result shape. See BUGS.md #7.
+        auto result = Value::stringArray(rr, cc, mr);
+        for (keel::usize i = 0; i < count; ++i)
+            result.stringElemSet(i, stringElem(indices[i]));
+        return result;
+    }
+    case ValueType::STRUCT: {
+        auto result = Value::structArray(rr, cc, mr);
+        if (result.heap_->fieldOrder) {
+            if (heap_->fieldOrder && !heap_->fieldOrder->empty()) {
+                *result.heap_->fieldOrder = heap_->fieldOrder->clone(result.heap_->alloc);
+            } else {
+                auto fnms = fieldNamesInOrder();
+                *result.heap_->fieldOrder = fnms.clone(result.heap_->alloc);
+            }
+        }
+        for (keel::usize i = 0; i < count; ++i) {
+            const auto &src = (*heap_->structArray)[indices[i]];
+            (*result.heap_->structArray)[i] = src.clone(result.heap_->alloc);
+        }
+        return result;
+    }
+    // Typed integer / single: raw memcpy per element, same target type.
+    case ValueType::INT8: case ValueType::INT16: case ValueType::INT32: case ValueType::INT64:
+    case ValueType::UINT8: case ValueType::UINT16: case ValueType::UINT32: case ValueType::UINT64:
+    case ValueType::SINGLE: {
+        keel::usize es = elementSize(t);
+        auto result = Value::matrix(rr, cc, t, mr);
+        const char *src = static_cast<const char *>(rawData());
+        char *dst = static_cast<char *>(result.rawDataMut());
+        for (keel::usize i = 0; i < count; ++i)
+            keel::mem_copy(dst + i * es, src + indices[i] * es, es);
+        return result;
+    }
+    default:
+        throw numkit::Error(
+            keel::format_small<96>("indexGet not supported for type '{}'", mtypeName(t)).c_str());
+    }
+}
+
+
+// Direct 1D/N-D gather with DOUBLE index array: avoids temporary Array<usize>,
+// avoids redundant mem_zero, and allocates the final MATLAB shape directly.
+Value Value::indexGetByDouble(const Value &idx, keel::Allocator *mr) const
+{
+    const keel::usize count = idx.numel();
+    const bool mvIsNonScalarVec = !dims().is3D() && dims().ndim() == 2
+        && ((dims().rows() == 1 && dims().cols() > 1)
+            || (dims().cols() == 1 && dims().rows() > 1));
+    const bool ixIsVec = !idx.dims().is3D() && idx.dims().ndim() == 2
+        && (idx.dims().rows() == 1 || idx.dims().cols() == 1);
+
+    auto allocOut = [&](ValueType vt) -> Value {
+        if (!mvIsNonScalarVec || !ixIsVec)
+            return allocMatrixForDimsUninit(idx.dims(), vt, mr);
+        const bool colResult = (dims().cols() == 1 && dims().rows() > 1);
+        return Value::matrixUninit(colResult ? count : 1u, colResult ? 1u : count, vt, mr);
+    };
+
+    const keel::f64 *ixd    = idx.doubleData();
+    const keel::usize limit = numel();
+    const keel::f64 limit_d = keel::as<keel::f64>(limit);
+    auto checkSlow = [limit](keel::f64 v) -> keel::usize {
+        keel::usize ii = Value::checkedScalarIndex(v);
+        if (ii >= limit)
+            throw numkit::Error("Index exceeds array dimensions");
+        return ii;
+    };
+
+    auto gatherRealSpan = [&](auto *dst, const auto *src, keel::usize s, keel::usize e) {
+        keel::usize i = s;
+        for (; i + 4u <= e; i += 4u) {
+            const keel::f64 v0 = ixd[i + 0u];
+            const keel::f64 v1 = ixd[i + 1u];
+            const keel::f64 v2 = ixd[i + 2u];
+            const keel::f64 v3 = ixd[i + 3u];
+            const bool ok0 = (v0 >= 1.0 && v0 <= limit_d);
+            const bool ok1 = (v1 >= 1.0 && v1 <= limit_d);
+            const bool ok2 = (v2 >= 1.0 && v2 <= limit_d);
+            const bool ok3 = (v3 >= 1.0 && v3 <= limit_d);
+            if (ok0 && ok1 && ok2 && ok3) [[likely]] {
+                const keel::usize k0 = keel::as<keel::usize>(v0);
+                const keel::usize k1 = keel::as<keel::usize>(v1);
+                const keel::usize k2 = keel::as<keel::usize>(v2);
+                const keel::usize k3 = keel::as<keel::usize>(v3);
+                if ((keel::as<keel::f64>(k0) == v0) &&
+                    (keel::as<keel::f64>(k1) == v1) &&
+                    (keel::as<keel::f64>(k2) == v2) &&
+                    (keel::as<keel::f64>(k3) == v3)) [[likely]] {
+                    dst[i + 0u] = src[k0 - 1u];
+                    dst[i + 1u] = src[k1 - 1u];
+                    dst[i + 2u] = src[k2 - 1u];
+                    dst[i + 3u] = src[k3 - 1u];
+                    continue;
+                }
+            }
+            dst[i + 0u] = src[checkSlow(v0)];
+            dst[i + 1u] = src[checkSlow(v1)];
+            dst[i + 2u] = src[checkSlow(v2)];
+            dst[i + 3u] = src[checkSlow(v3)];
+        }
+        for (; i < e; ++i) {
+            const keel::f64 v = ixd[i];
+            if (v >= 1.0 && v <= limit_d) [[likely]] {
+                const keel::usize k = keel::as<keel::usize>(v);
+                if (keel::as<keel::f64>(k) == v) [[likely]] {
+                    dst[i] = src[k - 1u];
+                    continue;
+                }
+            }
+            dst[i] = src[checkSlow(v)];
+        }
+    };
+
+    if (type() == ValueType::DOUBLE) {
+        Value result = allocOut(ValueType::DOUBLE);
+        const keel::f64 *src = doubleData();
+        keel::f64 *dst       = result.doubleDataMut();
+        gatherRealSpan(dst, src, 0u, count);
+        return result;
+    }
+    if (type() == ValueType::SINGLE) {
+        Value result = allocOut(ValueType::SINGLE);
+        const keel::f32 *src = singleData();
+        keel::f32 *dst       = result.singleDataMut();
+        gatherRealSpan(dst, src, 0u, count);
+        return result;
+    }
+    if (type() == ValueType::LOGICAL) {
+        Value result = allocOut(ValueType::LOGICAL);
+        const keel::u8 *src = logicalData();
+        keel::u8 *dst       = result.logicalDataMut();
+        gatherRealSpan(dst, src, 0u, count);
+        return result;
+    }
+
+    Value result = allocOut(ValueType::COMPLEX);
+    result.setSingleComplex(isSingleComplex());
+    const keel::c64 *src = complexData();
+    keel::c64 *dst       = result.complexDataMut();
+    bool anyImag = false;
+    keel::usize i = 0u;
+    for (; i + 4u <= count; i += 4u) {
+        const keel::f64 v0 = ixd[i + 0u];
+        const keel::f64 v1 = ixd[i + 1u];
+        const keel::f64 v2 = ixd[i + 2u];
+        const keel::f64 v3 = ixd[i + 3u];
+        const bool ok0 = (v0 >= 1.0 && v0 <= limit_d);
+        const bool ok1 = (v1 >= 1.0 && v1 <= limit_d);
+        const bool ok2 = (v2 >= 1.0 && v2 <= limit_d);
+        const bool ok3 = (v3 >= 1.0 && v3 <= limit_d);
+        if (ok0 && ok1 && ok2 && ok3) [[likely]] {
+            const keel::usize k0 = keel::as<keel::usize>(v0);
+            const keel::usize k1 = keel::as<keel::usize>(v1);
+            const keel::usize k2 = keel::as<keel::usize>(v2);
+            const keel::usize k3 = keel::as<keel::usize>(v3);
+            if ((keel::as<keel::f64>(k0) == v0) &&
+                (keel::as<keel::f64>(k1) == v1) &&
+                (keel::as<keel::f64>(k2) == v2) &&
+                (keel::as<keel::f64>(k3) == v3)) [[likely]] {
+                const keel::c64 c0 = src[k0 - 1u];
+                const keel::c64 c1 = src[k1 - 1u];
+                const keel::c64 c2 = src[k2 - 1u];
+                const keel::c64 c3 = src[k3 - 1u];
+                if (c0.imag() != 0.0 || c1.imag() != 0.0 || c2.imag() != 0.0 || c3.imag() != 0.0)
+                    anyImag = true;
+                dst[i + 0u] = c0;
+                dst[i + 1u] = c1;
+                dst[i + 2u] = c2;
+                dst[i + 3u] = c3;
+                continue;
+            }
+        }
+        const keel::c64 c0 = src[checkSlow(v0)];
+        const keel::c64 c1 = src[checkSlow(v1)];
+        const keel::c64 c2 = src[checkSlow(v2)];
+        const keel::c64 c3 = src[checkSlow(v3)];
+        if (c0.imag() != 0.0 || c1.imag() != 0.0 || c2.imag() != 0.0 || c3.imag() != 0.0)
+            anyImag = true;
+        dst[i + 0u] = c0;
+        dst[i + 1u] = c1;
+        dst[i + 2u] = c2;
+        dst[i + 3u] = c3;
+    }
+    for (; i < count; ++i) {
+        const keel::f64 v = ixd[i];
+        keel::usize pos = 0u;
+        if (v >= 1.0 && v <= limit_d) [[likely]] {
+            const keel::usize k = keel::as<keel::usize>(v);
+            pos = (keel::as<keel::f64>(k) == v) ? (k - 1u) : checkSlow(v);
+        } else {
+            pos = checkSlow(v);
+        }
+        const keel::c64 cval = src[pos];
+        if (cval.imag() != 0.0) anyImag = true;
+        dst[i] = cval;
+    }
+    if (anyImag) return result;
+    if (isSingleComplex()) {
+        Value realRes = allocOut(ValueType::SINGLE);
+        keel::f32 *o = realRes.singleDataMut();
+        for (keel::usize k = 0u; k < count; ++k) o[k] = keel::as<keel::f32>(dst[k].real());
+        return realRes;
+    }
+    Value realRes = allocOut(ValueType::DOUBLE);
+    keel::f64 *o = realRes.doubleDataMut();
+    for (keel::usize k = 0u; k < count; ++k) o[k] = dst[k].real();
+    return realRes;
+}
+
+// 2D slice: extract sub-matrix at given row/col indices (nullptr = full 0..n-1).
+Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
+                          const keel::usize *colIdx, keel::usize ncols,
+                          keel::Allocator *mr) const
+{
+    // Scalar shortcut for non-CELL types
+    if (nrows == 1 && ncols == 1 && type() != ValueType::CELL) {
+        keel::usize idx = dims().sub2ind(subIdx(rowIdx, 0), subIdx(colIdx, 0));
+        return narrowComplex(elemAt(idx, mr), mr);
+    }
+
+    ValueType t = type();
+
+    if (t == ValueType::CELL) {
+        auto &d = dims();
+        auto result = Value::cell(nrows, ncols, mr);
+        for (keel::usize c = 0; c < ncols; ++c)
+            for (keel::usize r = 0; r < nrows; ++r)
+                result.cellAt(c * nrows + r) = cellAt(d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
+        return result;
+    }
+    if (t == ValueType::STRING) {
+        // String 2-D slice: copy strings element-by-element. STRING
+        // elements live in cellData, not a contiguous byte buffer, so the
+        // memcpy fast path doesn't apply. See BUGS.md #7.
+        auto &d = dims();
+        auto result = Value::stringArray(nrows, ncols, mr);
+        for (keel::usize c = 0; c < ncols; ++c)
+            for (keel::usize r = 0; r < nrows; ++r)
+                result.stringElemSet(c * nrows + r,
+                                      stringElem(d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c))));
+        return result;
+    }
+    if (t == ValueType::STRUCT) {
+        auto &d = dims();
+        auto result = Value::structArray(nrows, ncols, mr);
+        if (result.heap_->fieldOrder) {
+            if (heap_->fieldOrder && !heap_->fieldOrder->empty()) {
+                *result.heap_->fieldOrder = heap_->fieldOrder->clone(result.heap_->alloc);
+            } else {
+                auto fnms = fieldNamesInOrder();
+                *result.heap_->fieldOrder = fnms.clone(result.heap_->alloc);
+            }
+        }
+        for (keel::usize c = 0; c < ncols; ++c) {
+            for (keel::usize r = 0; r < nrows; ++r) {
+                const auto &src = (*heap_->structArray)[d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c))];
+                (*result.heap_->structArray)[c * nrows + r] = src.clone(result.heap_->alloc);
+            }
+        }
+        return result;
+    }
+    if (t == ValueType::OBJECT) {
+        auto &d = dims();
+        keel::SmallArray<keel::usize, 32> src(nrows * ncols, mr ? mr : keel::default_allocator());
+        for (keel::usize c = 0; c < ncols; ++c)
+            for (keel::usize r = 0; r < nrows; ++r)
+                src[c * nrows + r] = d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c));
+        return objectGather(src.data(), Dims(nrows, ncols), mr);
+    }
+
+    keel::usize es = elementSize(t);
+    if (es == 0)
+        throw numkit::Error(
+            keel::format_small<96>("indexGet2D not supported for type '{}'", mtypeName(t)).c_str());
+
+    auto &d = dims();
+    const keel::usize srcRows = d.rows();
+    if (nrows == 0 || ncols == 0) {
+        auto empty = Value::matrixUninit(nrows, ncols, t, mr);
+        empty.setSingleComplex(isSingleComplex());
+        return empty;
+    }
+
+    // Zero-copy COW slice view when selecting contiguous full-height columns `A(:, c0:c1)`!
+    if (rowIdx == nullptr && nrows == srcRows && isContiguousSubscript(colIdx, ncols)) {
+        const keel::usize c0 = colIdx ? colIdx[0] : 0u;
+        return makeSliceView(Dims(nrows, ncols), c0 * srcRows, mr);
+    }
+
+    auto result = Value::matrixUninit(nrows, ncols, t, mr);
+    result.setSingleComplex(isSingleComplex());
+
+    const char *src = static_cast<const char *>(rawData());
+    char *dst = static_cast<char *>(result.rawDataMut());
+
+    // Non-contiguous column gather when all rows are selected
+    if (rowIdx == nullptr && nrows == srcRows) {
+        const keel::usize colBytes = nrows * es;
+        const keel::usize totalBytes = colBytes * ncols;
+        if (totalBytes >= (keel::usize{1} << 20) && ncols >= 8) {
+            keel::parallel_for(ncols, keel::usize{8},
+                               [&](keel::usize cs, keel::usize ce) noexcept {
+                                   for (keel::usize c = cs; c < ce; ++c) {
+                                       const keel::usize sc = subIdx(colIdx, c);
+                                       keel::mem_copy(dst + c * colBytes, src + sc * colBytes, colBytes);
+                                   }
+                               });
+        } else {
+            for (keel::usize c = 0; c < ncols; ++c) {
+                const keel::usize sc = subIdx(colIdx, c);
+                keel::mem_copy(dst + c * colBytes, src + sc * colBytes, colBytes);
+            }
+        }
+        return narrowComplex(keel::move(result), mr);
+    }
+
+    // Contiguous row-range fast path (e.g. A(r1:r2, :) or A(r1:r2, c1:c2)) for any POD type
+    if (t != ValueType::COMPLEX && isContiguousSubscript(rowIdx, nrows) && nrows > 1) {
+        const keel::usize r0 = rowIdx ? rowIdx[0] : 0;
+        const keel::usize colBytes = nrows * es;
+        const keel::usize srcStrideBytes = srcRows * es;
+        const char *srcRowBase = src + r0 * es;
+        if (colBytes * ncols >= (keel::usize{1} << 20) && ncols >= 8) {
+            const keel::usize grain = keel::max<keel::usize>(1, (keel::usize{1} << 18) / colBytes);
+            keel::parallel_for(ncols, grain,
+                               [=](keel::usize cs, keel::usize ce) noexcept {
+                                   for (keel::usize c = cs; c < ce; ++c) {
+                                       const keel::usize sc = subIdx(colIdx, c);
+                                       keel::mem_copy(dst + c * colBytes, srcRowBase + sc * srcStrideBytes, colBytes);
+                                   }
+                               });
+        } else {
+            for (keel::usize c = 0; c < ncols; ++c) {
+                const keel::usize sc = subIdx(colIdx, c);
+                keel::mem_copy(dst + c * colBytes, srcRowBase + sc * srcStrideBytes, colBytes);
+            }
+        }
+        return result;
+    }
+
+    // Typed double fast path (avoids per-element memcpy call overhead)
+    if (t == ValueType::DOUBLE) {
+        const keel::f64 *s = doubleData();
+        keel::f64 *out = result.doubleDataMut();
+        if (nrows == 1 && colIdx == nullptr) {
+            const keel::usize r0 = subIdx(rowIdx, 0);
+            const keel::f64 *sr = s + r0;
+            for (keel::usize c = 0; c < ncols; ++c)
+                out[c] = sr[c * srcRows];
+        } else if (nrows * ncols >= 262144 && ncols >= 8) {
+            const keel::usize grain = keel::max<keel::usize>(1, 32768 / keel::max<keel::usize>(nrows, 1));
+            keel::parallel_for(ncols, grain,
+                               [=](keel::usize cs, keel::usize ce) noexcept {
+                                   for (keel::usize c = cs; c < ce; ++c) {
+                                       const keel::f64 *sc = s + subIdx(colIdx, c) * srcRows;
+                                       keel::f64 *dc = out + c * nrows;
+                                       for (keel::usize r = 0; r < nrows; ++r)
+                                           dc[r] = sc[subIdx(rowIdx, r)];
+                                   }
+                               });
+        } else {
+            for (keel::usize c = 0; c < ncols; ++c) {
+                const keel::f64 *sc = s + subIdx(colIdx, c) * srcRows;
+                keel::f64 *dc = out + c * nrows;
+                for (keel::usize r = 0; r < nrows; ++r)
+                    dc[r] = sc[subIdx(rowIdx, r)];
+            }
+        }
+        return result;
+    }
+    if (t == ValueType::COMPLEX) {
+        const keel::c64 *s = complexData();
+        keel::c64 *out = result.complexDataMut();
+        bool anyImag = false;
+        for (keel::usize c = 0; c < ncols; ++c) {
+            const keel::c64 *sc = s + subIdx(colIdx, c) * srcRows;
+            keel::c64 *dc = out + c * nrows;
+            for (keel::usize r = 0; r < nrows; ++r) {
+                keel::c64 v = sc[subIdx(rowIdx, r)];
+                dc[r] = v;
+                if (v.imag() != 0.0)
+                    anyImag = true;
+            }
+        }
+        return anyImag ? result : narrowComplex(keel::move(result), mr);
+    }
+
+    for (keel::usize c = 0; c < ncols; ++c) {
+        const keel::usize sc = subIdx(colIdx, c);
+        for (keel::usize r = 0; r < nrows; ++r)
+            keel::mem_copy(dst + (c * nrows + r) * es,
+                           src + d.sub2ind(subIdx(rowIdx, r), sc) * es, es);
+    }
+    return narrowComplex(keel::move(result), mr);   // all-real complex slice -> real
+}
+
+// 3D slice: extract sub-array at given row/col/page indices (nullptr = full 0..n-1).
+Value Value::indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
+                          const keel::usize *colIdx, keel::usize ncols,
+                          const keel::usize *pageIdx, keel::usize npages,
+                          keel::Allocator *mr) const
+{
+    // Scalar shortcut for non-CELL types
+    if (nrows == 1 && ncols == 1 && npages == 1 && type() != ValueType::CELL) {
+        keel::usize idx = dims().sub2ind(subIdx(rowIdx, 0), subIdx(colIdx, 0), subIdx(pageIdx, 0));
+        return narrowComplex(elemAt(idx, mr), mr);
+    }
+
+    ValueType t = type();
+
+    // MATLAB convention: trailing singleton dims are stripped from a
+    // slice (`A(:,:,k)` is 2-D, not [m,n,1]). Middle singletons stay
+    // (`A(:,k,:)` is [m,1,p]). Arrays are always ≥ 2-D, so we never
+    // strip below 2.
+    const bool squeezePage = (npages == 1);
+
+    if (t == ValueType::CELL) {
+        auto &d = dims();
+        auto result = squeezePage ? Value::cell(nrows, ncols, mr)
+                                  : Value::cell3D(nrows, ncols, npages, mr);
+        Dims rd(nrows, ncols, npages);
+        for (keel::usize p = 0; p < npages; ++p)
+            for (keel::usize c = 0; c < ncols; ++c)
+                for (keel::usize r = 0; r < nrows; ++r)
+                    result.cellAt(rd.sub2ind(r, c, p)) =
+                        cellAt(d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)));
+        return result;
+    }
+    if (t == ValueType::OBJECT) {
+        auto &d = dims();
+        Dims rd(nrows, ncols, npages);
+        keel::SmallArray<keel::usize, 32> src(nrows * ncols * npages, mr ? mr : keel::default_allocator());
+        for (keel::usize p = 0; p < npages; ++p)
+            for (keel::usize c = 0; c < ncols; ++c)
+                for (keel::usize r = 0; r < nrows; ++r)
+                    src[rd.sub2ind(r, c, p)] =
+                        d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p));
+        Dims resD = squeezePage ? Dims(nrows, ncols) : Dims(nrows, ncols, npages);
+        return objectGather(src.data(), resD, mr);
+    }
+
+    keel::usize es = elementSize(t);
+    if (es == 0)
+        throw numkit::Error(
+            keel::format_small<96>("indexGet3D not supported for type '{}'", mtypeName(t)).c_str());
+
+    auto &d = dims();
+    if (nrows == 0 || ncols == 0 || npages == 0) {
+        auto empty = squeezePage ? Value::matrixUninit(nrows, ncols, t, mr)
+                                 : Value::matrix3dUninit(nrows, ncols, npages, t, mr);
+        empty.setSingleComplex(isSingleComplex());
+        return empty;
+    }
+
+    // Zero-copy COW slice views for contiguous 3-D sub-slabs:
+    //  * `A(:, :, p0:p1)` / `A(:, :, p)` (contiguous full pages)
+    //  * `A(:, c0:c1, p)` / `A(:, tx, rx)` (contiguous columns within one page!)
+    if (rowIdx == nullptr && nrows == d.rows() && isContiguousSubscript(colIdx, ncols)) {
+        const keel::usize c0 = colIdx ? colIdx[0] : 0u;
+        if (c0 == 0u && ncols == d.cols() && isContiguousSubscript(pageIdx, npages)) {
+            const keel::usize p0 = pageIdx ? pageIdx[0] : 0u;
+            const Dims sd = squeezePage ? Dims(nrows, ncols) : Dims(nrows, ncols, npages);
+            return makeSliceView(sd, d.sub2ind(0u, 0u, p0), mr);
+        }
+        if (npages == 1u) {
+            const keel::usize p0 = pageIdx ? pageIdx[0] : 0u;
+            return makeSliceView(Dims(nrows, ncols), d.sub2ind(0u, c0, p0), mr);
+        }
+    }
+
+    auto result = squeezePage ? Value::matrixUninit(nrows, ncols, t, mr)
+                              : Value::matrix3dUninit(nrows, ncols, npages, t, mr);
+    result.setSingleComplex(isSingleComplex());
+
+    const char *src = static_cast<const char *>(rawData());
+    char *dst = static_cast<char *>(result.rawDataMut());
+
+    // Contiguous page, column-fiber, or 3-D sub-box fast paths
+    if (isContiguousSubscript(rowIdx, nrows)) {
+        const keel::usize r0 = rowIdx ? rowIdx[0] : 0;
+        const keel::usize colBytes = nrows * es;
+        const keel::usize pageBytes = colBytes * ncols;
+        const keel::usize totalBytes = pageBytes * npages;
+        if (r0 == 0 && nrows == d.rows() && isContiguousSubscript(colIdx, ncols)) {
+            const keel::usize c0 = colIdx ? colIdx[0] : 0;
+            if (c0 == 0 && ncols == d.cols() && isContiguousSubscript(pageIdx, npages)) {
+                const keel::usize p0 = pageIdx ? pageIdx[0] : 0;
+                const char *srcStart = src + d.sub2ind(0, 0, p0) * es;
+                if (totalBytes >= (keel::usize{1} << 20)) {
+                    keel::parallel_for(totalBytes, keel::usize{1} << 19,
+                                       [dst, srcStart](keel::usize s, keel::usize e) noexcept {
+                                           keel::mem_copy(dst + s, srcStart + s, e - s);
+                                       });
+                } else {
+                    keel::mem_copy(dst, srcStart, totalBytes);
+                }
+                return narrowComplex(keel::move(result), mr);
+            }
+            if (c0 == 0 && ncols == d.cols()) {
+                if (totalBytes >= (keel::usize{1} << 19) && npages >= 2) {
+                    const keel::usize grain = keel::max<keel::usize>(1, (keel::usize{1} << 18) / pageBytes);
+                    keel::parallel_for(npages, grain,
+                                       [=](keel::usize ps, keel::usize pe) noexcept {
+                                           for (keel::usize p = ps; p < pe; ++p) {
+                                               const keel::usize sp = subIdx(pageIdx, p);
+                                               keel::mem_copy(dst + p * pageBytes,
+                                                              src + d.sub2ind(0, 0, sp) * es,
+                                                              pageBytes);
+                                           }
+                                       });
+                } else {
+                    for (keel::usize p = 0; p < npages; ++p) {
+                        const keel::usize sp = subIdx(pageIdx, p);
+                        keel::mem_copy(dst + p * pageBytes, src + d.sub2ind(0, 0, sp) * es, pageBytes);
+                    }
+                }
+                return narrowComplex(keel::move(result), mr);
+            }
+        }
+        if (totalBytes >= (keel::usize{1} << 19) && npages >= 2) {
+            const keel::usize grain = keel::max<keel::usize>(1, (keel::usize{1} << 18) / pageBytes);
+            keel::parallel_for(npages, grain,
+                               [=](keel::usize ps, keel::usize pe) noexcept {
+                                   for (keel::usize p = ps; p < pe; ++p) {
+                                       const keel::usize sp = subIdx(pageIdx, p);
+                                       for (keel::usize c = 0; c < ncols; ++c) {
+                                           const keel::usize sc = subIdx(colIdx, c);
+                                           keel::mem_copy(dst + (p * ncols + c) * colBytes,
+                                                          src + d.sub2ind(r0, sc, sp) * es,
+                                                          colBytes);
+                                       }
+                                   }
+                               });
+        } else {
+            for (keel::usize p = 0; p < npages; ++p) {
+                const keel::usize sp = subIdx(pageIdx, p);
+                for (keel::usize c = 0; c < ncols; ++c) {
+                    const keel::usize sc = subIdx(colIdx, c);
+                    keel::mem_copy(dst + (p * ncols + c) * colBytes,
+                                   src + d.sub2ind(r0, sc, sp) * es,
+                                   colBytes);
+                }
+            }
+        }
+        return narrowComplex(keel::move(result), mr);
+    }
+
+    Dims rd(nrows, ncols, npages);
+    for (keel::usize p = 0; p < npages; ++p) {
+        const keel::usize sp = subIdx(pageIdx, p);
+        for (keel::usize c = 0; c < ncols; ++c) {
+            const keel::usize sc = subIdx(colIdx, c);
+            for (keel::usize r = 0; r < nrows; ++r)
+                keel::mem_copy(dst + rd.sub2ind(r, c, p) * es,
+                               src + d.sub2ind(subIdx(rowIdx, r), sc, sp) * es, es);
+        }
+    }
+    return narrowComplex(keel::move(result), mr);   // all-real complex slice -> real
+}
+
+// ND slice: extract sub-tensor at given per-dim indices.
+Value Value::indexGetND(const keel::usize *const *perDimIdx,
+                          const keel::usize *perDimCount,
+                          keel::i32 nd,
+                          keel::Allocator *mr) const
+{
+    if (nd <= 0) return Value();
+    if (nd == 1) return indexGet(perDimIdx[0], perDimCount[0], mr);
+    if (nd == 2)
+        return indexGet2D(perDimIdx[0], perDimCount[0],
+                          perDimIdx[1], perDimCount[1], mr);
+    if (nd == 3)
+        return indexGet3D(perDimIdx[0], perDimCount[0],
+                          perDimIdx[1], perDimCount[1],
+                          perDimIdx[2], perDimCount[2], mr);
+
+    ValueType t = type();
+    const bool isCell = (t == ValueType::CELL);
+    const bool isObj = (t == ValueType::OBJECT);
+    keel::usize es = (isCell || isObj) ? 0 : elementSize(t);
+    if (!isCell && !isObj && es == 0)
+        throw numkit::Error(
+            keel::format_small<96>("indexGetND not supported for type '{}'", mtypeName(t)).c_str());
+
+    // Build output shape from perDimCount; trailing zero-extent dims
+    // produce an empty tensor. MATLAB convention: trailing singleton
+    // dims are stripped from a slice (so `A(:,:,k,1)` on a 4-D array
+    // squeezes to 2-D). Middle singletons stay (`A(:,k,:)` is [m,1,p]).
+    // Arrays are always ≥ 2-D, so we never strip below 2.
+    keel::usize totalOut = 1;
+    for (keel::i32 i = 0; i < nd; ++i) totalOut *= perDimCount[i];
+    keel::i32 outNd = nd;
+    while (outNd > 2 && perDimCount[outNd - 1] == 1) --outNd;
+    if (totalOut == 0) {
+        if (isObj)
+            return objectGather(nullptr, Dims(perDimCount, outNd), mr);
+        Value empty = isCell ? Value::cellND(perDimCount, outNd, mr)
+                             : Value::matrixNDUninit(perDimCount, outNd, t, mr);
+        empty.setSingleComplex(isSingleComplex());
+        return empty;
+    }
+
+    // Source strides (column-major) for the existing tensor's actual rank.
+    auto &srcDims = dims();
+    constexpr keel::i32 kMaxNd = Dims::kMaxRank;
+    keel::usize srcStrides[kMaxNd];
+    if (srcDims.ndim() > kMaxNd)
+        throw numkit::Error("indexGetND: source rank exceeds 32");
+    computeStridesColMajor(srcDims, srcStrides);
+    const keel::i32 srcNd = srcDims.ndim();
+
+    // Bounds check: for any dim i picked from perDimIdx[i], idx < srcDims.dim(i).
+    // For dims i beyond the source's actual ndim, the source is implicitly
+    // extended with trailing singletons — only idx == 0 is valid.
+    for (keel::i32 i = 0; i < nd; ++i) {
+        const keel::usize lim = (i < srcNd) ? srcDims.dim(i) : 1;
+        if (perDimIdx[i] == nullptr) {
+            if (perDimCount[i] > lim)
+                throw numkit::Error(
+                    keel::format_small<128>(
+                        "Index exceeds array dimensions (dim {}: {} > {})",
+                        i + 1, perDimCount[i], lim).c_str());
+            continue;
+        }
+        for (keel::usize k = 0; k < perDimCount[i]; ++k)
+            if (perDimIdx[i][k] >= lim)
+                throw numkit::Error(
+                    keel::format_small<128>(
+                        "Index exceeds array dimensions (dim {}: {} > {})",
+                        i + 1, perDimIdx[i][k] + 1, lim).c_str());
+    }
+
+    const keel::i32 loopN = keel::min(nd, srcNd);
+    // Zero-copy COW slice view for 4D+ contiguous leading-colon slabs (e.g. `A(:,:,:,k)` or `A(:,:,c0:c1,k)`).
+    if (!isObj && !isCell) {
+        keel::i32 startAx = 0;
+        (void)coalesceLeadingColons(srcDims, perDimIdx, perDimCount, nd, startAx);
+        if (startAx > 0) {
+            bool singleContigSpan = isContiguousSubscript(perDimIdx[startAx], perDimCount[startAx]);
+            for (keel::i32 ax = startAx + 1; ax < nd && singleContigSpan; ++ax) {
+                if (perDimCount[ax] != 1u)
+                    singleContigSpan = false;
+            }
+            if (singleContigSpan) {
+                keel::usize elemOff = 0u;
+                for (keel::i32 ax = startAx; ax < loopN; ++ax)
+                    elemOff += subIdx(perDimIdx[ax], 0u) * srcStrides[ax];
+                return makeSliceView(Dims(perDimCount, outNd), elemOff, mr);
+            }
+        }
+    }
+
+    Value result;
+    if (!isObj) {
+        result = isCell ? Value::cellND(perDimCount, outNd, mr)
+                        : Value::matrixNDUninit(perDimCount, outNd, t, mr);
+        result.setSingleComplex(isSingleComplex());
+    }
+
+    Dims outIter(perDimCount, nd);
+    keel::usize coords[kMaxNd] = {0};
+    keel::usize outIdx = 0;
+    if (isObj) {
+        // Object N-D slice: collect source linear offsets, then gather with
+        // the per-element value/handle rule into the output-shaped array.
+        keel::SmallArray<keel::usize, 32> src(totalOut, mr ? mr : keel::default_allocator());
+        do {
+            keel::usize srcOff = 0;
+            for (keel::i32 i = 0; i < loopN; ++i)
+                srcOff += subIdx(perDimIdx[i], coords[i]) * srcStrides[i];
+            src[outIdx++] = srcOff;
+        } while (incrementCoords(coords, outIter));
+        return objectGather(src.data(), Dims(perDimCount, outNd), mr);
+    }
+    if (isCell) {
+        do {
+            keel::usize srcOff = 0;
+            for (keel::i32 i = 0; i < loopN; ++i)
+                srcOff += subIdx(perDimIdx[i], coords[i]) * srcStrides[i];
+            result.cellAt(outIdx) = cellAt(srcOff);
+            ++outIdx;
+        } while (incrementCoords(coords, outIter));
+    } else {
+        const char *src = static_cast<const char *>(rawData());
+        char *dst = static_cast<char *>(result.rawDataMut());
+
+        keel::i32 startAxis = 0;
+        const keel::usize contigElems =
+            coalesceLeadingColons(srcDims, perDimIdx, perDimCount, nd, startAxis);
+
+        if (startAxis > 0) {
+            const keel::usize slabBytes = contigElems * es;
+            forEachOuterSlabOffset(startAxis, nd, loopN, perDimIdx, perDimCount, srcStrides,
+                                   [&](keel::usize srcOff) {
+                                       keel::mem_copy(dst + outIdx * es, src + srcOff * es, slabBytes);
+                                       outIdx += contigElems;
+                                   });
+        } else if (isContiguousSubscript(perDimIdx[0], perDimCount[0])) {
+            const keel::usize r0 = perDimIdx[0] ? perDimIdx[0][0] : 0;
+            const keel::usize n0 = perDimCount[0];
+            const keel::usize colBytes = n0 * es;
+            forEachOuterSlabOffset(1, nd, loopN, perDimIdx, perDimCount, srcStrides,
+                                   [&](keel::usize baseOff) {
+                                       keel::mem_copy(dst + outIdx * es,
+                                                      src + (baseOff + r0) * es,
+                                                      colBytes);
+                                       outIdx += n0;
+                                   });
+        } else {
+            const keel::usize *idx0 = perDimIdx[0];
+            const keel::usize n0 = perDimCount[0];
+            forEachOuterSlabOffset(1, nd, loopN, perDimIdx, perDimCount, srcStrides,
+                                   [&](keel::usize baseOff) {
+                                       const char *srcCol = src + baseOff * es;
+                                       for (keel::usize r = 0; r < n0; ++r) {
+                                           keel::mem_copy(dst + outIdx * es, srcCol + idx0[r] * es, es);
+                                           ++outIdx;
+                                       }
+                                   });
+        }
+    }
+
+    return narrowComplex(keel::move(result), mr);   // all-real complex slice -> real
+}
+
+
+} // namespace numkit

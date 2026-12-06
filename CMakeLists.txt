@@ -39,7 +39,17 @@ add_library(numkit_value STATIC
     src/data_buffer.cpp
     src/dims.cpp
     src/heap_object.cpp
-    src/value.cpp
+    src/value_access.cpp
+    src/value_concat.cpp
+    src/value_containers.cpp
+    src/value_core.cpp
+    src/value_format.cpp
+    src/value_index_get.cpp
+    src/value_index_mask.cpp
+    src/value_index_set.cpp
+    src/value_index_set_nd.cpp
+    src/value_object.cpp
+    src/value_shape.cpp
     src/value_type.cpp
 )
 
