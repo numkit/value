@@ -123,11 +123,11 @@ void Value::detach()
 {
     if (!isHeap())
         return;
-    // Views (non-owning buffers wrapped via Value::view) must clone
-    // unconditionally — refcount alone doesn't capture the "external
-    // memory we promised not to write" invariant.
-    const bool isView = heap_->buffer && !heap_->buffer->owns();
-    if (!isView && heap_->loadRefCount() <= 1)
+    // Views (non-owning buffers wrapped via Value::view) and reshaped values
+    // sharing a DataBuffer (buffer->refCount() > 1) must clone unconditionally.
+    const bool isSharedOrView =
+        heap_->buffer && (!heap_->buffer->owns() || heap_->buffer->refCount() > 1);
+    if (!isSharedOrView && heap_->loadRefCount() <= 1)
         return;
     HeapObject *c = heap_->clone();
     releaseHeap();
@@ -194,6 +194,33 @@ Value Value::logicalScalar(bool v, keel::Allocator *)
     m.heap_ = v ? logicalTrueTag() : logicalFalseTag();
     return m;
 }
+static inline void zeroBufferFast(void *ptr, keel::usize bytes) noexcept
+{
+    if (bytes >= (keel::usize{1} << 20)) {
+        char *dst = static_cast<char *>(ptr);
+        keel::parallel_for(bytes, keel::usize{1} << 19,
+                           [dst](keel::usize s, keel::usize e) noexcept {
+                               keel::mem_zero(dst + s, e - s);
+                           });
+    } else {
+        keel::mem_zero(ptr, bytes);
+    }
+}
+
+static inline bool isContiguousSubscript(const keel::usize *idx, keel::usize count) noexcept
+{
+    if (idx == nullptr || count <= 1)
+        return true;
+    const keel::usize base = idx[0];
+    if (idx[count - 1] != base + (count - 1))
+        return false;
+    for (keel::usize i = 1; i < count; ++i) {
+        if (idx[i] != base + i)
+            return false;
+    }
+    return true;
+}
+
 Value Value::matrix(keel::usize rows, keel::usize cols, ValueType t, keel::Allocator *mr)
 {
     if (rows == 1 && cols == 1 && t == ValueType::DOUBLE)
@@ -206,7 +233,7 @@ Value Value::matrix(keel::usize rows, keel::usize cols, ValueType t, keel::Alloc
     h->dims = {rows, cols};
     if (bytes > 0) {
         h->buffer = DataBuffer::create(bytes, h->alloc);
-        keel::mem_zero(h->buffer->data(), bytes);
+        zeroBufferFast(h->buffer->data(), bytes);
     }
     m.heap_ = h.release();
     return m;
@@ -236,7 +263,7 @@ Value Value::matrix3d(keel::usize rows, keel::usize cols, keel::usize pages, Val
     h->dims = {rows, cols, pages};
     if (bytes > 0) {
         h->buffer = DataBuffer::create(bytes, h->alloc);
-        keel::mem_zero(h->buffer->data(), bytes);
+        zeroBufferFast(h->buffer->data(), bytes);
     }
     m.heap_ = h.release();
     return m;
@@ -274,7 +301,7 @@ Value Value::matrixND(const keel::usize *dims, keel::i32 nd, ValueType t, keel::
     h->dims = keel::move(newDims);
     if (bytes > 0) {
         h->buffer = DataBuffer::create(bytes, h->alloc);
-        keel::mem_zero(h->buffer->data(), bytes);
+        zeroBufferFast(h->buffer->data(), bytes);
     }
     m.heap_ = h.release();
     return m;
@@ -1548,12 +1575,16 @@ Value Value::elemAt(keel::usize idx, keel::Allocator *mr) const
 // 1D slice: extract elements at given linear indices.
 Value Value::reshape(keel::usize rows, keel::usize cols, keel::Allocator *mr) const
 {
-    if (rows * cols != numel())
+    if (checkedMulSize(rows, cols) != numel())
         throw numkit::Error("reshape: number of elements must not change");
     if (numel() == 1)
         return *this;  // 1x1 reshape is a no-op (matrix(1,1,DOUBLE) is inline, no buffer)
     if (isObject())
         return objectReshape(Dims(rows, cols), mr);
+    if (dims().ndim() == 2 && dims().rows() == rows && dims().cols() == cols
+        && (!mr || (isHeap() && heap_->alloc == mr))) {
+        return *this;
+    }
     if (type() == ValueType::STRUCT) {
         Value r = Value::structArray(rows, cols, mr);
         if (heap_->fieldOrder && r.heap_->fieldOrder)
@@ -1571,6 +1602,18 @@ Value Value::reshape(keel::usize rows, keel::usize cols, keel::Allocator *mr) co
         auto &dst = r.cellDataVec();
         for (keel::usize i = 0; i < src.size() && i < dst.size(); ++i)
             dst[i] = src[i];
+        return r;
+    }
+    if (isHeap() && heap_->buffer && heap_->buffer->owns()
+        && (!mr || heap_->buffer->allocator() == mr)) {
+        Value r;
+        HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
+        h->type = type();
+        h->dims = {rows, cols};
+        h->isSingleComplex = isSingleComplex();
+        h->buffer = heap_->buffer;
+        h->buffer->addRef();
+        r.heap_ = h.release();
         return r;
     }
     Value r = Value::matrixUninit(rows, cols, type(), mr);  // numel>1 -> heap-backed
@@ -1906,16 +1949,58 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
 
     // Contiguous full-matrix or column-slice fast path when all rows are selected
     if (rowIdx == nullptr && nrows == srcRows) {
-        if (colIdx == nullptr && ncols == (srcRows > 0 ? d.numel() / srcRows : d.cols())) {
-            keel::mem_copy(dst, src, nrows * ncols * es);
+        const keel::usize colBytes = nrows * es;
+        const keel::usize totalBytes = colBytes * ncols;
+        if (isContiguousSubscript(colIdx, ncols)) {
+            const keel::usize c0 = colIdx ? colIdx[0] : 0;
+            const char *srcStart = src + d.sub2ind(0, c0) * es;
+            if (totalBytes >= (keel::usize{1} << 20)) {
+                keel::parallel_for(totalBytes, keel::usize{1} << 19,
+                                   [dst, srcStart](keel::usize s, keel::usize e) noexcept {
+                                       keel::mem_copy(dst + s, srcStart + s, e - s);
+                                   });
+            } else {
+                keel::mem_copy(dst, srcStart, totalBytes);
+            }
+        } else if (totalBytes >= (keel::usize{1} << 20) && ncols >= 8) {
+            keel::parallel_for(ncols, keel::usize{8},
+                               [&](keel::usize cs, keel::usize ce) noexcept {
+                                   for (keel::usize c = cs; c < ce; ++c) {
+                                       const keel::usize sc = subIdx(colIdx, c);
+                                       keel::mem_copy(dst + c * colBytes, src + d.sub2ind(0, sc) * es, colBytes);
+                                   }
+                               });
         } else {
-            const keel::usize colBytes = nrows * es;
             for (keel::usize c = 0; c < ncols; ++c) {
                 const keel::usize sc = subIdx(colIdx, c);
                 keel::mem_copy(dst + c * colBytes, src + d.sub2ind(0, sc) * es, colBytes);
             }
         }
         return narrowComplex(keel::move(result), mr);
+    }
+
+    // Contiguous row-range fast path (e.g. A(r1:r2, :) or A(r1:r2, c1:c2)) for any POD type
+    if (t != ValueType::COMPLEX && isContiguousSubscript(rowIdx, nrows) && nrows > 1) {
+        const keel::usize r0 = rowIdx ? rowIdx[0] : 0;
+        const keel::usize colBytes = nrows * es;
+        const keel::usize srcStrideBytes = srcRows * es;
+        const char *srcRowBase = src + r0 * es;
+        if (colBytes * ncols >= (keel::usize{1} << 20) && ncols >= 8) {
+            const keel::usize grain = keel::max<keel::usize>(1, (keel::usize{1} << 18) / colBytes);
+            keel::parallel_for(ncols, grain,
+                               [=](keel::usize cs, keel::usize ce) noexcept {
+                                   for (keel::usize c = cs; c < ce; ++c) {
+                                       const keel::usize sc = subIdx(colIdx, c);
+                                       keel::mem_copy(dst + c * colBytes, srcRowBase + sc * srcStrideBytes, colBytes);
+                                   }
+                               });
+        } else {
+            for (keel::usize c = 0; c < ncols; ++c) {
+                const keel::usize sc = subIdx(colIdx, c);
+                keel::mem_copy(dst + c * colBytes, srcRowBase + sc * srcStrideBytes, colBytes);
+            }
+        }
+        return result;
     }
 
     // Typed double fast path (avoids per-element memcpy call overhead)
@@ -1927,6 +2012,17 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
             const keel::f64 *sr = s + r0;
             for (keel::usize c = 0; c < ncols; ++c)
                 out[c] = sr[c * srcRows];
+        } else if (nrows * ncols >= 262144 && ncols >= 8) {
+            const keel::usize grain = keel::max<keel::usize>(1, 32768 / keel::max<keel::usize>(nrows, 1));
+            keel::parallel_for(ncols, grain,
+                               [=](keel::usize cs, keel::usize ce) noexcept {
+                                   for (keel::usize c = cs; c < ce; ++c) {
+                                       const keel::f64 *sc = s + subIdx(colIdx, c) * srcRows;
+                                       keel::f64 *dc = out + c * nrows;
+                                       for (keel::usize r = 0; r < nrows; ++r)
+                                           dc[r] = sc[subIdx(rowIdx, r)];
+                                   }
+                               });
         } else {
             for (keel::usize c = 0; c < ncols; ++c) {
                 const keel::f64 *sc = s + subIdx(colIdx, c) * srcRows;
@@ -3246,12 +3342,55 @@ void Value::indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
             if (rhs.type() == Tag::kType) {
                 const T *src = Tag::constPtr(rhs);
                 if (rowIdx == nullptr && nrows == dstRows && colIdx == nullptr && ncols == dstCols) {
-                    keel::mem_copy(dst, src, total * sizeof(T));
-                } else if (rowIdx == nullptr) {
+                    const keel::usize totalBytes = total * sizeof(T);
+                    if (totalBytes >= (keel::usize{1} << 20)) {
+                        keel::parallel_for(totalBytes, keel::usize{1} << 19,
+                                           [dst, src](keel::usize s, keel::usize e) noexcept {
+                                               keel::mem_copy(reinterpret_cast<char *>(dst) + s,
+                                                              reinterpret_cast<const char *>(src) + s,
+                                                              e - s);
+                                           });
+                    } else {
+                        keel::mem_copy(dst, src, totalBytes);
+                    }
+                } else if (nrows == 1 && colIdx == nullptr) {
+                    const keel::usize r0 = subIdx(rowIdx, 0);
+                    T *dr = dst + r0;
                     for (keel::usize c = 0; c < ncols; ++c)
-                        keel::mem_copy(dst + subIdx(colIdx, c) * dstRows,
-                                       src + c * nrows,
-                                       nrows * sizeof(T));
+                        dr[c * dstRows] = src[c];
+                } else if (isContiguousSubscript(rowIdx, nrows)) {
+                    const keel::usize r0 = rowIdx ? rowIdx[0] : 0;
+                    const keel::usize colBytes = nrows * sizeof(T);
+                    if (colBytes * ncols >= (keel::usize{1} << 20)
+                        && ncols >= 8
+                        && isContiguousSubscript(colIdx, ncols)) {
+                        const keel::usize c0 = colIdx ? colIdx[0] : 0;
+                        if (r0 == 0 && nrows == dstRows) {
+                            const keel::usize totalBytes = colBytes * ncols;
+                            char *dstStart = reinterpret_cast<char *>(dst + c0 * dstRows);
+                            const char *srcBytes = reinterpret_cast<const char *>(src);
+                            keel::parallel_for(totalBytes, keel::usize{1} << 19,
+                                               [dstStart, srcBytes](keel::usize s, keel::usize e) noexcept {
+                                                   keel::mem_copy(dstStart + s, srcBytes + s, e - s);
+                                               });
+                        } else {
+                            const keel::usize grain = keel::max<keel::usize>(1, (keel::usize{1} << 18) / colBytes);
+                            keel::parallel_for(ncols, grain,
+                                               [=](keel::usize cs, keel::usize ce) noexcept {
+                                                   for (keel::usize c = cs; c < ce; ++c) {
+                                                       keel::mem_copy(dst + (c0 + c) * dstRows + r0,
+                                                                      src + c * nrows,
+                                                                      colBytes);
+                                                   }
+                                               });
+                        }
+                    } else {
+                        for (keel::usize c = 0; c < ncols; ++c) {
+                            keel::mem_copy(dst + subIdx(colIdx, c) * dstRows + r0,
+                                           src + c * nrows,
+                                           colBytes);
+                        }
+                    }
                 } else {
                     keel::usize k = 0;
                     for (keel::usize c = 0; c < ncols; ++c) {
