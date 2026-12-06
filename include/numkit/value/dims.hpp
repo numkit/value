@@ -2,6 +2,7 @@
 #pragma once
 
 #include <numkit/value/index.hpp>
+#include <keel/string.h>
 
 namespace numkit {
 
@@ -84,6 +85,9 @@ struct Dims
 
     bool operator==(const Dims &o) const noexcept;
     bool operator!=(const Dims &o) const noexcept { return !(*this == o); }
+
+    /// Render shape as "2x3" or "2x3x4".
+    keel::String toString(keel::Allocator *alloc = nullptr) const;
 
 private:
     void setND(const keel::usize *dims, keel::i32 nd);

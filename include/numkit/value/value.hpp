@@ -2,6 +2,7 @@
 
 #include <numkit/value/heap_object.hpp>
 
+#include <keel/arena.h>
 #include <keel/complex.h>
 #include <keel/md_ref.h>
 #include <keel/ref.h>
@@ -169,6 +170,40 @@ public:
                                 keel::i32 nd,
                                 ValueType t = ValueType::DOUBLE,
                                 keel::Allocator *alloc = nullptr);
+    static Value forDims(const Dims &d,
+                         ValueType t = ValueType::DOUBLE,
+                         keel::Allocator *alloc = nullptr);
+    static Value forDimsUninit(const Dims &d,
+                               ValueType t = ValueType::DOUBLE,
+                               keel::Allocator *alloc = nullptr);
+
+    template <class T>
+        requires detail::is_native_value_elem_v<T>
+    static Value fromRow(keel::ArrayRef<T> src, keel::Allocator *alloc = nullptr)
+    {
+        constexpr ValueType vt = detail::value_type_for<T>::type;
+        const keel::usize n = src.size();
+        if (n == 0u) return matrix(1u, 0u, vt, alloc);
+        Value out = matrixUninit(1u, n, vt, alloc);
+        keel::mem_copy(out.rawDataMut(), src.data(), n * sizeof(T));
+        return out;
+    }
+
+    template <class T>
+        requires detail::is_native_value_elem_v<T>
+    static Value fromCol(keel::ArrayRef<T> src, keel::Allocator *alloc = nullptr)
+    {
+        constexpr ValueType vt = detail::value_type_for<T>::type;
+        const keel::usize n = src.size();
+        if (n == 0u) return matrix(0u, 1u, vt, alloc);
+        Value out = matrixUninit(n, 1u, vt, alloc);
+        keel::mem_copy(out.rawDataMut(), src.data(), n * sizeof(T));
+        return out;
+    }
+
+    static Value fromIndices0Based(keel::ArrayRef<keel::usize> idx,
+                                   bool asRow = false,
+                                   keel::Allocator *alloc = nullptr);
     static Value fromString(keel::StringRef s, keel::Allocator *alloc = nullptr);
     static Value cell(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
     static Value cell3D(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *alloc = nullptr);
@@ -388,6 +423,23 @@ public:
     template <class T, keel::usize Rank>
         requires detail::is_native_value_elem_v<T> && (Rank >= 1)
     keel::MutMdRef<T, Rank, keel::LayoutLeft> asMutMdRef();
+
+    // ── Bulk coercion & zero-copy/arena-backed typed views ───
+    keel::String shapeString(keel::Allocator *alloc = nullptr) const { return dims().toString(alloc); }
+    void copyAsDouble(keel::f64 *dst) const;
+    void copyAsDouble(keel::MutArrayRef<keel::f64> dst) const { copyAsDouble(dst.data()); }
+    void copyAsComplex(keel::c64 *dst) const;
+    void copyAsComplex(keel::MutArrayRef<keel::c64> dst) const { copyAsComplex(dst.data()); }
+    keel::ArrayRef<keel::f64> viewDouble(keel::ArenaTemp &scratch) const;
+    keel::ArrayRef<keel::c64> viewComplex(keel::ArenaTemp &scratch) const;
+    keel::MatRef<keel::f64> viewMatDouble(keel::ArenaTemp &scratch) const
+    {
+        return keel::MatRef<keel::f64>(viewDouble(scratch), dims().rows(), dims().cols());
+    }
+    keel::MatRef<keel::c64> viewMatComplex(keel::ArenaTemp &scratch) const
+    {
+        return keel::MatRef<keel::c64>(viewComplex(scratch), dims().rows(), dims().cols());
+    }
 
     // ── Const indexing (column-major) ────────────────────────
     keel::f64 operator()(keel::usize i) const;

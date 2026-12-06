@@ -565,5 +565,159 @@ keel::String Value::charRow(keel::usize r, keel::Allocator *alloc) const
     return s;
 }
 
+Value Value::forDims(const Dims &d, ValueType t, keel::Allocator *alloc)
+{
+    const keel::i32 nd = d.ndim();
+    if (nd >= 4) {
+        keel::usize buf[Dims::kMaxRank];
+        for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
+        return matrixND(buf, nd, t, alloc);
+    }
+    if (d.is3D()) return matrix3d(d.rows(), d.cols(), d.pages(), t, alloc);
+    return matrix(d.rows(), d.cols(), t, alloc);
+}
+
+Value Value::forDimsUninit(const Dims &d, ValueType t, keel::Allocator *alloc)
+{
+    const keel::i32 nd = d.ndim();
+    if (nd >= 4) {
+        keel::usize buf[Dims::kMaxRank];
+        for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
+        return matrixNDUninit(buf, nd, t, alloc);
+    }
+    if (d.is3D()) return matrix3dUninit(d.rows(), d.cols(), d.pages(), t, alloc);
+    return matrixUninit(d.rows(), d.cols(), t, alloc);
+}
+
+Value Value::fromIndices0Based(keel::ArrayRef<keel::usize> idx, bool asRow, keel::Allocator *alloc)
+{
+    const keel::usize n = idx.size();
+    const keel::usize r = asRow ? 1u : n;
+    const keel::usize c = asRow ? n : 1u;
+    if (n == 0u) return matrix(r, c, ValueType::DOUBLE, alloc);
+    Value out = matrixUninit(r, c, ValueType::DOUBLE, alloc);
+    keel::f64 *dst = out.doubleDataMut();
+    const keel::usize *src = idx.data();
+    for (keel::usize i = 0u; i < n; ++i)
+        dst[i] = keel::as<keel::f64>(src[i] + 1u);
+    return out;
+}
+
+void Value::copyAsDouble(keel::f64 *dst) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return;
+    switch (type()) {
+    case ValueType::DOUBLE:
+        keel::copy_n(doubleData(), n, dst);
+        return;
+    case ValueType::SINGLE: {
+        const keel::f32 *s = singleData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i]);
+        return;
+    }
+    case ValueType::LOGICAL: {
+        const keel::u8 *s = logicalData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = (s[i] != 0u) ? 1.0 : 0.0;
+        return;
+    }
+    case ValueType::CHAR: {
+        const char *s = charData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(keel::as<keel::u8>(s[i]));
+        return;
+    }
+    case ValueType::COMPLEX: {
+        const keel::c64 *s = complexData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = s[i].real();
+        return;
+    }
+    case ValueType::INT8: {
+        const keel::i8 *s = int8Data();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i]);
+        return;
+    }
+    case ValueType::INT16: {
+        const keel::i16 *s = int16Data();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i]);
+        return;
+    }
+    case ValueType::INT32: {
+        const keel::i32 *s = int32Data();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i]);
+        return;
+    }
+    case ValueType::INT64: {
+        const keel::i64 *s = int64Data();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i]);
+        return;
+    }
+    case ValueType::UINT8: {
+        const keel::u8 *s = uint8Data();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i]);
+        return;
+    }
+    case ValueType::UINT16: {
+        const keel::u16 *s = uint16Data();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i]);
+        return;
+    }
+    case ValueType::UINT32: {
+        const keel::u32 *s = uint32Data();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i]);
+        return;
+    }
+    case ValueType::UINT64: {
+        const keel::u64 *s = uint64Data();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i]);
+        return;
+    }
+    default:
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = elemAsDouble(i);
+        return;
+    }
+}
+
+void Value::copyAsComplex(keel::c64 *dst) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return;
+    if (type() == ValueType::COMPLEX) {
+        keel::copy_n(complexData(), n, dst);
+        return;
+    }
+    if (type() == ValueType::DOUBLE) {
+        const keel::f64 *s = doubleData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::c64(s[i], 0.0);
+        return;
+    }
+    if (type() == ValueType::SINGLE) {
+        const keel::f32 *s = singleData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::c64(keel::as<keel::f64>(s[i]), 0.0);
+        return;
+    }
+    for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::c64(elemAsDouble(i), 0.0);
+}
+
+keel::ArrayRef<keel::f64> Value::viewDouble(keel::ArenaTemp &scratch) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return {};
+    if (type() == ValueType::DOUBLE)
+        return keel::ArrayRef<keel::f64>(doubleData(), n);
+    auto buf = scratch.alloc_slice<keel::f64>(n);
+    copyAsDouble(buf.data());
+    return buf.as_ref();
+}
+
+keel::ArrayRef<keel::c64> Value::viewComplex(keel::ArenaTemp &scratch) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return {};
+    if (type() == ValueType::COMPLEX)
+        return keel::ArrayRef<keel::c64>(complexData(), n);
+    auto buf = scratch.alloc_slice<keel::c64>(n);
+    copyAsComplex(buf.data());
+    return buf.as_ref();
+}
 
 } // namespace numkit

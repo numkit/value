@@ -140,4 +140,14 @@ bool Dims::operator==(const Dims &o) const noexcept
     return true;
 }
 
+keel::String Dims::toString(keel::Allocator *alloc) const
+{
+    keel::String s(alloc);
+    keel::format_into(s, "{}", dim(0));
+    const keel::i32 n = keel::as<keel::i32>(nd_);
+    for (keel::i32 k = 1; k < n; ++k)
+        keel::format_into(s, "x{}", dim(k));
+    return s;
+}
+
 } // namespace numkit
