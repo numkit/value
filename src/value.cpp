@@ -11,6 +11,7 @@
 #include <keel/number.h>
 #include <keel/small_array.h>
 #include <keel/string.h>
+#include <keel/thread_pool.h>
 
 
 namespace numkit {
@@ -2185,6 +2186,54 @@ Value Value::indexGetND(const keel::usize *const *perDimIdx,
     return narrowComplex(keel::move(result), mr);   // all-real complex slice -> real
 }
 
+namespace {
+
+template <typename T>
+void gatherMaskedRange(const T *src, const keel::u8 *mask, T *dst, keel::usize s, keel::usize e) noexcept
+{
+    keel::usize k = 0;
+    for (keel::usize i = s; i < e; ++i) {
+        if (mask[i])
+            dst[k++] = src[i];
+    }
+}
+
+void gatherMaskedBytes(const char *src, const keel::u8 *mask, char *dst,
+                       keel::usize s, keel::usize e, keel::usize es) noexcept
+{
+    switch (es) {
+    case 8:
+        gatherMaskedRange(reinterpret_cast<const keel::u64 *>(src), mask,
+                          reinterpret_cast<keel::u64 *>(dst), s, e);
+        break;
+    case 4:
+        gatherMaskedRange(reinterpret_cast<const keel::u32 *>(src), mask,
+                          reinterpret_cast<keel::u32 *>(dst), s, e);
+        break;
+    case 2:
+        gatherMaskedRange(reinterpret_cast<const keel::u16 *>(src), mask,
+                          reinterpret_cast<keel::u16 *>(dst), s, e);
+        break;
+    case 1:
+        gatherMaskedRange(reinterpret_cast<const keel::u8 *>(src), mask,
+                          reinterpret_cast<keel::u8 *>(dst), s, e);
+        break;
+    case 16:
+        gatherMaskedRange(reinterpret_cast<const keel::c64 *>(src), mask,
+                          reinterpret_cast<keel::c64 *>(dst), s, e);
+        break;
+    default: {
+        keel::usize k = 0;
+        for (keel::usize i = s; i < e; ++i)
+            if (mask[i])
+                keel::mem_copy(dst + k++ * es, src + i * es, es);
+        break;
+    }
+    }
+}
+
+} // namespace
+
 // Logical indexing: extract elements where mask is true → row vector of same type.
 Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Allocator *mr) const
 {
@@ -2192,59 +2241,99 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
     for (keel::usize i = numel(); i < maskLen; ++i)
         if (mask[i])
             throw numkit::Error("Index exceeds the number of array elements");
-    keel::usize n = keel::min(maskLen, numel());
+    const keel::usize n = keel::min(maskLen, numel());
+
+    const ValueType t = type();
+    const bool isPod = (t == ValueType::DOUBLE || t == ValueType::COMPLEX ||
+                        t == ValueType::LOGICAL || t == ValueType::CHAR ||
+                        t == ValueType::SINGLE || isIntegerType(t));
+
+    // Parallel two-pass count + typed uninitialized gather for large POD arrays.
+    if (isPod && n >= 65536u) {
+        constexpr keel::usize kMaxChunks = 64u;
+        const keel::usize chunkSize = (n + kMaxChunks - 1u) / kMaxChunks;
+        const keel::usize nChunks   = (n + chunkSize - 1u) / chunkSize;
+        keel::usize counts[kMaxChunks]{};
+        keel::usize offsets[kMaxChunks]{};
+
+        keel::parallel_for(nChunks, 2u, [&](keel::usize c0, keel::usize c1) {
+            for (keel::usize c = c0; c < c1; ++c) {
+                const keel::usize s = c * chunkSize;
+                const keel::usize e = keel::min(n, s + chunkSize);
+                keel::usize cnt = 0;
+                for (keel::usize i = s; i < e; ++i)
+                    cnt += keel::as<keel::usize>(mask[i] != 0u);
+                counts[c] = cnt;
+            }
+        }, 8u);
+
+        keel::usize selected = 0;
+        for (keel::usize c = 0; c < nChunks; ++c) {
+            offsets[c] = selected;
+            selected += counts[c];
+        }
+
+        const bool colResult = (dims().cols() == 1 && dims().rows() > 1);
+        const keel::usize rr = colResult ? selected : 1;
+        const keel::usize cc = colResult ? 1 : selected;
+
+        Value result = (t == ValueType::COMPLEX)
+                           ? Value::complexMatrixUninit(rr, cc, mr)
+                           : Value::matrixUninit(rr, cc, t, mr);
+        if (t == ValueType::COMPLEX)
+            result.setSingleComplex(isSingleComplex());
+        if (selected == 0)
+            return result;
+
+        const keel::usize es = elementSize(t);
+        const char *src = static_cast<const char *>(rawData());
+        char *dst       = static_cast<char *>(result.rawDataMut());
+
+        keel::parallel_for(nChunks, 2u, [&](keel::usize c0, keel::usize c1) {
+            for (keel::usize c = c0; c < c1; ++c) {
+                if (counts[c] == 0) continue;
+                const keel::usize s = c * chunkSize;
+                const keel::usize e = keel::min(n, s + chunkSize);
+                gatherMaskedBytes(src, mask, dst + offsets[c] * es, s, e, es);
+            }
+        }, 8u);
+        return result;
+    }
+
     // Count selected elements
     keel::usize selected = 0;
     for (keel::usize i = 0; i < n; ++i)
-        if (mask[i])
-            selected++;
+        selected += keel::as<keel::usize>(mask[i] != 0u);
 
     // Shape: column vector source → column result
     bool colResult = (dims().cols() == 1 && dims().rows() > 1);
     keel::usize rr = colResult ? selected : 1;
     keel::usize cc = colResult ? 1 : selected;
 
-    ValueType t = type();
     switch (t) {
     case ValueType::DOUBLE: {
-        auto result = Value::matrix(rr, cc, ValueType::DOUBLE, mr);
-        keel::f64 *dst = result.doubleDataMut();
-        const keel::f64 *src = doubleData();
-        keel::usize k = 0;
-        for (keel::usize i = 0; i < n; ++i)
-            if (mask[i])
-                dst[k++] = src[i];
+        auto result = Value::matrixUninit(rr, cc, ValueType::DOUBLE, mr);
+        if (selected > 0)
+            gatherMaskedRange(doubleData(), mask, result.doubleDataMut(), 0, n);
         return result;
     }
     case ValueType::COMPLEX: {
-        auto result = Value::complexMatrix(rr, cc, mr);
+        auto result = Value::complexMatrixUninit(rr, cc, mr);
         result.setSingleComplex(isSingleComplex());
-        keel::c64 *dst = result.complexDataMut();
-        const keel::c64 *src = complexData();
-        keel::usize k = 0;
-        for (keel::usize i = 0; i < n; ++i)
-            if (mask[i])
-                dst[k++] = src[i];
+        if (selected > 0)
+            gatherMaskedRange(complexData(), mask, result.complexDataMut(), 0, n);
         return result;
     }
     case ValueType::LOGICAL: {
-        auto result = Value::matrix(rr, cc, ValueType::LOGICAL, mr);
-        keel::u8 *dst = result.logicalDataMut();
-        const keel::u8 *src = logicalData();
-        keel::usize k = 0;
-        for (keel::usize i = 0; i < n; ++i)
-            if (mask[i])
-                dst[k++] = src[i];
+        auto result = Value::matrixUninit(rr, cc, ValueType::LOGICAL, mr);
+        if (selected > 0)
+            gatherMaskedRange(logicalData(), mask, result.logicalDataMut(), 0, n);
         return result;
     }
     case ValueType::CHAR: {
-        auto result = Value::matrix(rr, cc, ValueType::CHAR, mr);
-        char *dst = result.charDataMut();
-        const char *src = charData();
-        keel::usize k = 0;
-        for (keel::usize i = 0; i < n; ++i)
-            if (mask[i])
-                dst[k++] = src[i];
+        auto result = Value::matrixUninit(rr, cc, ValueType::CHAR, mr);
+        if (selected > 0)
+            gatherMaskedRange(charData(), mask, result.charDataMut(), 0, n);
         return result;
     }
     case ValueType::CELL: {
@@ -2295,13 +2384,10 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
     case ValueType::UINT8: case ValueType::UINT16: case ValueType::UINT32: case ValueType::UINT64:
     case ValueType::SINGLE: {
         keel::usize es = elementSize(t);
-        auto result = Value::matrix(rr, cc, t, mr);
-        const char *src = static_cast<const char *>(rawData());
-        char *dst = static_cast<char *>(result.rawDataMut());
-        keel::usize k = 0;
-        for (keel::usize i = 0; i < n; ++i)
-            if (mask[i])
-                keel::mem_copy(dst + k++ * es, src + i * es, es);
+        auto result = Value::matrixUninit(rr, cc, t, mr);
+        if (selected > 0)
+            gatherMaskedBytes(static_cast<const char *>(rawData()), mask,
+                              static_cast<char *>(result.rawDataMut()), 0, n, es);
         return result;
     }
     default:
