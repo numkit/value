@@ -150,4 +150,77 @@ keel::String Dims::toString(keel::Allocator *alloc) const
     return s;
 }
 
+keel::i32 Dims::firstNonSingletonDim() const noexcept
+{
+    const keel::i32 n = ndim();
+    for (keel::i32 k = 0; k < n; ++k) {
+        if (dim(k) > 1u) return k + 1;
+    }
+    return 1;
+}
+
+keel::usize Dims::firstNonSingletonExtent() const noexcept
+{
+    const keel::i32 n = ndim();
+    for (keel::i32 k = 0; k < n; ++k) {
+        if (dim(k) != 1u) return dim(k);
+    }
+    return numel();
+}
+
+keel::usize Dims::trailingProduct(keel::i32 fromDim0Based) const noexcept
+{
+    const keel::i32 start = keel::max<keel::i32>(0, fromDim0Based);
+    const keel::i32 n = ndim();
+    keel::usize p = 1u;
+    for (keel::i32 k = start; k < n; ++k) {
+        p *= dim(k);
+    }
+    return p;
+}
+
+void Dims::toPaddedArray(keel::MutArrayRef<keel::usize> dst, keel::usize pad) const noexcept
+{
+    const keel::i32 n = ndim();
+    for (keel::usize i = 0u; i < dst.size(); ++i) {
+        const keel::i32 idx = keel::as<keel::i32>(i);
+        dst[i] = (idx < n) ? dim(idx) : pad;
+    }
+}
+
+Dims Dims::withDim(keel::i32 dim0Based, keel::usize newExtent) const
+{
+    const keel::i32 rank = keel::max<keel::i32>(dim0Based + 1, ndim());
+    if (rank < 1 || rank > kMaxRank)
+        throw numkit::Error("Dimensions exceed maximum supported rank");
+    keel::usize buf[kMaxRank];
+    toPaddedArray(keel::MutArrayRef<keel::usize>(buf, keel::as<keel::usize>(rank)), 1u);
+    buf[dim0Based] = newExtent;
+    return Dims(buf, rank);
+}
+
+Dims Dims::withLeadingDims(keel::ArrayRef<keel::usize> prefix) const
+{
+    const keel::i32 prefN = keel::as<keel::i32>(prefix.size());
+    const keel::i32 rank = keel::max<keel::i32>(ndim(), prefN);
+    if (rank < 1 || rank > kMaxRank)
+        throw numkit::Error("Dimensions exceed maximum supported rank");
+    keel::usize buf[kMaxRank];
+    toPaddedArray(keel::MutArrayRef<keel::usize>(buf, keel::as<keel::usize>(rank)), 1u);
+    for (keel::usize i = 0u; i < prefix.size(); ++i) {
+        buf[i] = prefix[i];
+    }
+    return Dims(buf, rank);
+}
+
+Dims Dims::replaceLeading2(keel::usize d0, keel::usize d1) const
+{
+    const keel::i32 rank = keel::max<keel::i32>(2, ndim());
+    keel::usize buf[kMaxRank];
+    toPaddedArray(keel::MutArrayRef<keel::usize>(buf, keel::as<keel::usize>(rank)), 1u);
+    buf[0] = d0;
+    buf[1] = d1;
+    return Dims(buf, rank);
+}
+
 } // namespace numkit

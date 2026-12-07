@@ -102,4 +102,68 @@ inline void hostCallbackTrampoline(void (*fnPtr)(),
     invokeHostCallback(reinterpret_cast<numkit_host_fn>(fnPtr), userData, args, nargout, outs);
 }
 
+template <typename InvokeFn>
+inline keel::i32 runDispatch(const numkit_val *const *args,
+                             keel::usize nargs,
+                             keel::usize nargout,
+                             numkit_val **outs,
+                             numkit_error *err,
+                             const char *domainName,
+                             InvokeFn &&doInvoke) noexcept
+{
+    clearError(err);
+    try {
+        if (nargout > 0u && !outs) {
+            setError(err, 1, "outs array must be non-null when nargout > 0");
+            return 1;
+        }
+        for (keel::usize i = 0u; i < nargout; ++i) {
+            outs[i] = nullptr;
+        }
+
+        Value inStack[8];
+        keel::Array<Value> inHeap;
+        Value *inPtr = inStack;
+        if (nargs > 8u) {
+            inHeap.resize(nargs);
+            inPtr = inHeap.data();
+        }
+        for (keel::usize i = 0u; i < nargs; ++i) {
+            inPtr[i] = (args && args[i]) ? unboxValue(args[i]) : Value::Empty;
+        }
+
+        const keel::usize outSlots = (nargout == 0u) ? 1u : nargout;
+        Value outStack[4];
+        keel::Array<Value> outHeap;
+        Value *outPtr = outStack;
+        if (outSlots > 4u) {
+            outHeap.resize(outSlots);
+            outPtr = outHeap.data();
+        }
+
+        doInvoke(keel::ArrayRef<Value>(inPtr, nargs), nargout,
+                 keel::MutArrayRef<Value>(outPtr, outSlots));
+
+        keel::usize boxed = 0u;
+        try {
+            for (; boxed < nargout; ++boxed) {
+                outs[boxed] = boxValue(keel::move(outPtr[boxed]));
+            }
+        } catch (...) {
+            for (keel::usize j = 0u; j < boxed; ++j) {
+                numkit_val_release(outs[j]);
+                outs[j] = nullptr;
+            }
+            throw;
+        }
+        return 0;
+    } catch (const keel::Exception &ex) {
+        setError(err, 1, ex.what());
+        return 1;
+    } catch (...) {
+        setError(err, 1, domainName ? domainName : "Unknown C++ exception in numkit");
+        return 1;
+    }
+}
+
 } // namespace numkit::c_abi

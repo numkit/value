@@ -89,6 +89,15 @@ struct Dims
     /// Render shape as "2x3" or "2x3x4".
     keel::String toString(keel::Allocator *alloc = nullptr) const;
 
+    [[nodiscard]] keel::i32 firstNonSingletonDim() const noexcept;
+    [[nodiscard]] keel::usize firstNonSingletonExtent() const noexcept;
+    [[nodiscard]] keel::usize trailingProduct(keel::i32 fromDim0Based) const noexcept;
+    void toPaddedArray(keel::MutArrayRef<keel::usize> dst,
+                       keel::usize pad = 1u) const noexcept;
+    [[nodiscard]] Dims withDim(keel::i32 dim0Based, keel::usize newExtent) const;
+    [[nodiscard]] Dims withLeadingDims(keel::ArrayRef<keel::usize> prefix) const;
+    [[nodiscard]] Dims replaceLeading2(keel::usize d0, keel::usize d1) const;
+
 private:
     void setND(const keel::usize *dims, keel::i32 nd);
     void freeHeap() noexcept;

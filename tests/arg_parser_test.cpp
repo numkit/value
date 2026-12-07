@@ -436,5 +436,80 @@ TEST(ArgParserTest, SlotParserOptionalSizeRealAndStrictNonEmpty)
                  Error);
 }
 
+TEST(ValueHelpersTest, DimsAndStructAndArgcheckHelpers)
+{
+    using numkit::Dims;
+    using numkit::Value;
+    using numkit::argcheck::PrefixMatchStatus;
+
+    auto *mr = keel::default_allocator();
+    const Dims d(1u, 3u, 4u);
+    EXPECT_EQ(d.firstNonSingletonDim(), 2);
+    EXPECT_EQ(d.firstNonSingletonExtent(), 3u);
+    EXPECT_EQ(d.trailingProduct(1), 12u);
+
+    keel::usize padded[4]{};
+    d.toPaddedArray(keel::MutArrayRef<keel::usize>(padded, 4u), 1u);
+    EXPECT_EQ(padded[0], 1u);
+    EXPECT_EQ(padded[1], 3u);
+    EXPECT_EQ(padded[2], 4u);
+    EXPECT_EQ(padded[3], 1u);
+
+    const Dims dWith = d.withDim(3, 5u);
+    EXPECT_EQ(dWith.ndim(), 4);
+    EXPECT_EQ(dWith.dim(3), 5u);
+
+    const keel::usize prefix[2] = {2u, 6u};
+    const Dims dPref = d.withLeadingDims(keel::ArrayRef<keel::usize>(prefix, 2u));
+    EXPECT_EQ(dPref.dim(0), 2u);
+    EXPECT_EQ(dPref.dim(1), 6u);
+    EXPECT_EQ(dPref.dim(2), 4u);
+
+    const Dims dRep2 = d.replaceLeading2(7u, 8u);
+    EXPECT_EQ(dRep2.dim(0), 7u);
+    EXPECT_EQ(dRep2.dim(1), 8u);
+    EXPECT_EQ(dRep2.dim(2), 4u);
+
+    const char *const kFields[] = {"AbsTol", "MaxStep", "RelTol"};
+    Value s = Value::structureWithFields(keel::ArrayRef<const char *const>(kFields, 3u), Value::Empty, mr);
+    EXPECT_NE(s.tryField("MaxStep"), nullptr);
+    EXPECT_EQ(s.tryField("maxstep"), nullptr);
+    s.field("RelTol") = Value::scalar(1e-5, mr);
+    const Value *tolPtr = s.tryFieldIgnoreCase("reltol");
+    ASSERT_NE(tolPtr, nullptr);
+    EXPECT_DOUBLE_EQ(tolPtr->toScalar(), 1e-5);
+
+    Value patch = Value::structure(mr);
+    patch.field("MaxStep") = Value::scalar(0.25, mr);
+    patch.field("ExtraIgnored") = Value::scalar(99.0, mr);
+    s.mergeStructFields(patch, keel::ArrayRef<const char *const>(kFields, 3u), false);
+    EXPECT_DOUBLE_EQ(s.field("MaxStep").toScalar(), 0.25);
+    EXPECT_EQ(s.tryField("ExtraIgnored"), nullptr);
+
+    keel::usize idx = 99u, sec = 99u;
+    EXPECT_EQ(numkit::argcheck::resolvePrefixChoice(
+                  "maxs", keel::ArrayRef<const char *const>(kFields, 3u), idx, &sec),
+              PrefixMatchStatus::ExactOrUnique);
+    EXPECT_EQ(idx, 1u);
+
+    const char *const kAmb[] = {"MaxFunEvals", "MaxIter"};
+    EXPECT_EQ(numkit::argcheck::resolvePrefixChoice(
+                  "max", keel::ArrayRef<const char *const>(kAmb, 2u), idx, &sec),
+              PrefixMatchStatus::Ambiguous);
+    EXPECT_EQ(idx, 0u);
+    EXPECT_EQ(sec, 1u);
+
+    keel::Array<keel::usize> szOut;
+    Value szMat = Value::matrix(1u, 3u, numkit::ValueType::DOUBLE, mr);
+    szMat.doubleDataMut()[0] = 4.0;
+    szMat.doubleDataMut()[1] = 2.0;
+    szMat.doubleDataMut()[2] = 8.0;
+    numkit::argcheck::extractPositiveSizeVector(szMat, "fftn", "numkit:fftn:badSize", szOut, mr);
+    ASSERT_EQ(szOut.size(), 3u);
+    EXPECT_EQ(szOut[0], 4u);
+    EXPECT_EQ(szOut[1], 2u);
+    EXPECT_EQ(szOut[2], 8u);
+}
+
 } // namespace
 

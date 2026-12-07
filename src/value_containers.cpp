@@ -436,5 +436,74 @@ keel::Array<keel::String> Value::fieldNamesInOrder(keel::Allocator *alloc) const
     return out;
 }
 
+const Value *Value::tryField(keel::StringRef name) const noexcept
+{
+    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray ||
+        heap_->structArray->size() != 1u) {
+        return nullptr;
+    }
+    return (*heap_->structArray)[0].get(name);
+}
+
+const Value *Value::tryFieldIgnoreCase(keel::StringRef name) const noexcept
+{
+    if (const Value *exact = tryField(name)) {
+        return exact;
+    }
+    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray ||
+        heap_->structArray->size() != 1u) {
+        return nullptr;
+    }
+    const auto &m = (*heap_->structArray)[0];
+    if (heap_->fieldOrder) {
+        for (const auto &k : *heap_->fieldOrder) {
+            if (k.as_ref().equals_ignore_ascii_case(name)) {
+                return m.get(k);
+            }
+        }
+    }
+    for (const auto &entry : m) {
+        if (entry.key.as_ref().equals_ignore_ascii_case(name)) {
+            return &entry.value;
+        }
+    }
+    return nullptr;
+}
+
+void Value::mergeStructFields(const Value &src, bool skipEmpty)
+{
+    if (!src.isStruct()) return;
+    const auto names = src.fieldNamesInOrder();
+    for (keel::usize i = 0u; i < names.size(); ++i) {
+        const Value &v = src.field(names[i]);
+        if (!skipEmpty || !v.isEmpty()) {
+            field(names[i]) = v;
+        }
+    }
+}
+
+void Value::mergeStructFields(const Value &src, keel::ArrayRef<const char *const> allowedNames,
+                              bool skipEmpty)
+{
+    if (!src.isStruct()) return;
+    for (keel::usize i = 0u; i < allowedNames.size(); ++i) {
+        const char *name = allowedNames[i];
+        if (const Value *vp = src.tryField(name)) {
+            if (!skipEmpty || !vp->isEmpty()) {
+                field(name) = *vp;
+            }
+        }
+    }
+}
+
+Value Value::structureWithFields(keel::ArrayRef<const char *const> names, const Value &fill,
+                                 keel::Allocator *alloc)
+{
+    Value s = Value::structure(alloc);
+    for (keel::usize i = 0u; i < names.size(); ++i) {
+        s.field(names[i]) = fill;
+    }
+    return s;
+}
 
 } // namespace numkit

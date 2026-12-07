@@ -421,6 +421,84 @@ inline keel::i32 matchStringChoice(const Value &name,
     return hit;
 }
 
+enum class PrefixMatchStatus : keel::u8 {
+    ExactOrUnique = 0,
+    NoMatch,
+    Ambiguous,
+};
+
+template <typename Str = keel::StringRef>
+    requires keel::IsConvertible<const Str &, keel::StringRef>
+inline PrefixMatchStatus resolvePrefixChoice(keel::StringRef query,
+                                             keel::ArrayRef<Str> choices,
+                                             keel::usize &outIdx,
+                                             keel::usize *secondIdx = nullptr) noexcept
+{
+    for (keel::usize i = 0u; i < choices.size(); ++i) {
+        if (keel::StringRef(choices[i]).equals_ignore_ascii_case(query)) {
+            outIdx = i;
+            return PrefixMatchStatus::ExactOrUnique;
+        }
+    }
+    bool found = false;
+    keel::usize hit = 0u;
+    for (keel::usize i = 0u; i < choices.size(); ++i) {
+        const keel::StringRef cand(choices[i]);
+        if (cand.size() >= query.size() &&
+            cand.substr(0, query.size()).equals_ignore_ascii_case(query)) {
+            if (found) {
+                outIdx = hit;
+                if (secondIdx) *secondIdx = i;
+                return PrefixMatchStatus::Ambiguous;
+            }
+            hit = i;
+            found = true;
+        }
+    }
+    if (!found) return PrefixMatchStatus::NoMatch;
+    outIdx = hit;
+    return PrefixMatchStatus::ExactOrUnique;
+}
+
+template <typename Str = keel::StringRef>
+    requires keel::IsConvertible<const Str &, keel::StringRef>
+inline keel::Optional<keel::usize> resolveExactChoice(keel::StringRef query,
+                                                      keel::ArrayRef<Str> choices) noexcept
+{
+    for (keel::usize i = 0u; i < choices.size(); ++i) {
+        if (keel::StringRef(choices[i]).equals_ignore_ascii_case(query)) {
+            return i;
+        }
+    }
+    return keel::kNullOpt;
+}
+
+inline void extractPositiveSizeVector(const Value &v,
+                                      keel::StringRef fn,
+                                      keel::StringRef errId,
+                                      keel::Array<keel::usize> &dst,
+                                      keel::Allocator *mr = nullptr)
+{
+    if (!v.isNumeric() && !v.isLogical()) {
+        detail::fail(keel::format_small<192>(
+                         "{}: size vector entries must be numeric or logical (got {}).",
+                         fn, mtypeName(v.type())),
+                     fn, errId);
+    }
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const keel::ArrayRef<keel::f64> sv = v.viewDouble(scratch);
+    dst.resize_uninit(sv.size());
+    for (keel::usize i = 0u; i < sv.size(); ++i) {
+        const keel::f64 d = sv[i];
+        if (!keel::is_finite(d) || d <= 0.0 || d != keel::floor(d)) {
+            detail::fail(keel::format_small<192>(
+                             "{}: size entries must be positive integers", fn),
+                         fn, errId);
+        }
+        dst[i] = keel::as<keel::usize>(d);
+    }
+}
+
 // ============================================================
 // Class-set gates — the accepted-array-class contract.
 // ============================================================

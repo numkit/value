@@ -617,6 +617,13 @@ public:
     void setFieldAll(keel::StringRef name, const Value &v);
     void removeField(keel::StringRef name);
     keel::Array<keel::String> fieldNamesInOrder(keel::Allocator *alloc = nullptr) const;
+    [[nodiscard]] const Value *tryField(keel::StringRef name) const noexcept;
+    [[nodiscard]] const Value *tryFieldIgnoreCase(keel::StringRef name) const noexcept;
+    void mergeStructFields(const Value &src, bool skipEmpty = false);
+    void mergeStructFields(const Value &src, keel::ArrayRef<const char *const> allowedNames,
+                           bool skipEmpty = false);
+    static Value structureWithFields(keel::ArrayRef<const char *const> names, const Value &fill,
+                                     keel::Allocator *alloc = nullptr);
 
     bool isStructArray() const;
     keel::HashMap<keel::String, Value> &structArrayElem(keel::usize i);
