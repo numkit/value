@@ -1167,9 +1167,9 @@ public:
 
     template <typename Target>
     bool optionalInt(Target &target, keel::StringRef argName,
-                     keel::StringRef overrideTag = {})
+                     keel::StringRef overrideTag = {}, bool allowEmpty = true)
     {
-        const Value *v = consumeIfPresent(true);
+        const Value *v = consumeIfPresent(allowEmpty);
         if (!v)
             return false;
         optInt(target, argName).tag(overrideTag).apply(*v, argPos(m_pos - 1u), m_fn);
@@ -1178,9 +1178,9 @@ public:
 
     template <typename Target>
     bool optionalInt(Target &target, keel::StringRef argName, keel::f64 minVal,
-                     keel::StringRef overrideTag = {})
+                     keel::StringRef overrideTag = {}, bool allowEmpty = true)
     {
-        const Value *v = consumeIfPresent(true);
+        const Value *v = consumeIfPresent(allowEmpty);
         if (!v)
             return false;
         optInt(target, argName, minVal).tag(overrideTag).apply(*v, argPos(m_pos - 1u), m_fn);
@@ -1189,12 +1189,69 @@ public:
 
     template <typename Target>
     bool optionalInt(Target &target, keel::StringRef argName, keel::f64 minVal, keel::f64 maxVal,
-                     keel::StringRef overrideTag = {})
+                     keel::StringRef overrideTag = {}, bool allowEmpty = true)
     {
-        const Value *v = consumeIfPresent(true);
+        const Value *v = consumeIfPresent(allowEmpty);
         if (!v)
             return false;
         optInt(target, argName, minVal, maxVal).tag(overrideTag).apply(*v, argPos(m_pos - 1u), m_fn);
+        return true;
+    }
+
+    template <typename Target>
+    bool optionalSize(Target &target, keel::StringRef argName,
+                      keel::StringRef overrideTag = {}, bool allowEmpty = true)
+    {
+        const Value *v = consumeIfPresent(allowEmpty);
+        if (!v)
+            return false;
+        optSize(target, argName).tag(overrideTag).apply(*v, argPos(m_pos - 1u), m_fn);
+        return true;
+    }
+
+    template <typename Target>
+    bool optionalSize(Target &target, keel::StringRef argName, keel::f64 minVal,
+                      keel::StringRef overrideTag = {}, bool allowEmpty = true)
+    {
+        const Value *v = consumeIfPresent(allowEmpty);
+        if (!v)
+            return false;
+        optSize(target, argName, minVal).tag(overrideTag).apply(*v, argPos(m_pos - 1u), m_fn);
+        return true;
+    }
+
+    template <typename Target>
+    bool optionalSize(Target &target, keel::StringRef argName, keel::f64 minVal, keel::f64 maxVal,
+                      keel::StringRef overrideTag = {}, bool allowEmpty = true)
+    {
+        const Value *v = consumeIfPresent(allowEmpty);
+        if (!v)
+            return false;
+        optSize(target, argName, minVal, maxVal).tag(overrideTag).apply(*v, argPos(m_pos - 1u), m_fn);
+        return true;
+    }
+
+    template <typename Target>
+    bool optionalReal(Target &target, keel::StringRef argName,
+                      keel::StringRef overrideTag = {}, bool allowEmpty = true)
+    {
+        const Value *v = consumeIfPresent(allowEmpty);
+        if (!v)
+            return false;
+        optReal(target, argName).tag(overrideTag).apply(*v, argPos(m_pos - 1u), m_fn);
+        return true;
+    }
+
+    template <typename Target>
+    bool optionalReal(Target &target, keel::StringRef argName, keel::f64 minVal, keel::f64 maxVal,
+                      bool minInclusive = true, bool maxInclusive = true,
+                      keel::StringRef overrideTag = {}, bool allowEmpty = true)
+    {
+        const Value *v = consumeIfPresent(allowEmpty);
+        if (!v)
+            return false;
+        optReal(target, argName, minVal, maxVal, minInclusive, maxInclusive)
+            .tag(overrideTag).apply(*v, argPos(m_pos - 1u), m_fn);
         return true;
     }
 

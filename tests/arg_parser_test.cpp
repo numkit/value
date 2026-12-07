@@ -398,5 +398,43 @@ TEST(ArgParserTest, ArgParserTrailingEnumAndExpectEnd)
     EXPECT_THROW(pBad.expectEnd(), Error);
 }
 
+TEST(ArgParserTest, SlotParserOptionalSizeRealAndStrictNonEmpty)
+{
+    using numkit::argcheck::SlotParser;
+    auto *mr = keel::default_allocator();
+
+    const Value unset;
+    const Value empty = Value::matrix(0u, 0u, numkit::ValueType::DOUBLE, mr);
+    const Value tpqnV = Value::scalar(480.0, mr);
+    const Value tempoV = Value::scalar(128.5, mr);
+
+    keel::u16 tpqn = 120u;
+    keel::f64 tempo = 60.0;
+    SlotParser s("midiwrite", 3u, tpqnV, tempoV);
+    EXPECT_TRUE(s.optionalSize(tpqn, "tpqn", 1.0, 65535.0, "tpqn", true));
+    EXPECT_TRUE(s.optionalReal(tempo, "tempo", 0.0, keel::Limits<keel::f64>::infinity(),
+                               false, false, "tempo", true));
+    EXPECT_EQ(tpqn, 480u);
+    EXPECT_DOUBLE_EQ(tempo, 128.5);
+    s.expectEnd();
+
+    // Omitted Value() uses default, while explicit [] rejects when allowEmpty = false.
+    keel::i32 nc = 13;
+    SlotParser sOmit("mfcc", 3u, unset);
+    EXPECT_FALSE(sOmit.optionalInt(nc, "numCoeffs", 2.0, "BadN", false));
+    EXPECT_EQ(nc, 13);
+
+    SlotParser sStrict("mfcc", 3u, empty);
+    EXPECT_THROW(sStrict.optionalInt(nc, "numCoeffs", 2.0, "BadN", false), Error);
+
+    // Non-positive exclusive bound rejected by optionalReal.
+    const Value zeroTempo = Value::scalar(0.0, mr);
+    SlotParser sBadTempo("midiwrite", 3u, empty, zeroTempo);
+    EXPECT_FALSE(sBadTempo.optionalSize(tpqn, "tpqn", 1.0, 65535.0, "tpqn", true));
+    EXPECT_THROW(sBadTempo.optionalReal(tempo, "tempo", 0.0, keel::Limits<keel::f64>::infinity(),
+                                        false, false, "tempo", true),
+                 Error);
+}
+
 } // namespace
 
