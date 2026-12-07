@@ -390,6 +390,8 @@ public:
     keel::c64 toComplex() const;
     keel::c64 complexElem(keel::usize i) const;
     keel::c64 complexElem(keel::usize r, keel::usize c) const;
+    /// Coercing complex element read: returns complexData()[i] if COMPLEX, else real value + 0i.
+    keel::c64 elemAsComplex(keel::usize i) const;
 
     // ── Mutable typed access (calls detach for COW) ──────────
     keel::f64 *doubleDataMut();
@@ -428,8 +430,11 @@ public:
     keel::String shapeString(keel::Allocator *alloc = nullptr) const { return dims().toString(alloc); }
     void copyAsDouble(keel::f64 *dst) const;
     void copyAsDouble(keel::MutArrayRef<keel::f64> dst) const { copyAsDouble(dst.data()); }
+    void copyAsSingle(keel::MutArrayRef<keel::f32> dst) const;
     void copyAsComplex(keel::c64 *dst) const;
     void copyAsComplex(keel::MutArrayRef<keel::c64> dst) const { copyAsComplex(dst.data()); }
+    void copyAsLogicalBytes(keel::MutArrayRef<keel::u8> dst) const;
+    void copyAsInt32(keel::MutArrayRef<keel::i32> dst) const;
     keel::ArrayRef<keel::f64> viewDouble(keel::ArenaTemp &scratch) const;
     keel::ArrayRef<keel::c64> viewComplex(keel::ArenaTemp &scratch) const;
     keel::MatRef<keel::f64> viewMatDouble(keel::ArenaTemp &scratch) const
@@ -439,6 +444,78 @@ public:
     keel::MatRef<keel::c64> viewMatComplex(keel::ArenaTemp &scratch) const
     {
         return keel::MatRef<keel::c64>(viewComplex(scratch), dims().rows(), dims().cols());
+    }
+
+    /// Construct a Value of shape `d` and class `target` by converting contiguous elements from `src`.
+    template <class Src>
+    static Value fromBuffer(const Dims &d, keel::ArrayRef<Src> src, ValueType target,
+                            keel::Allocator *alloc = nullptr)
+    {
+        const keel::usize n = d.numel();
+        if (n == 0u) return forDims(d, target, alloc);
+        Value out = forDimsUninit(d, target, alloc);
+        const Src *s = src.data();
+        switch (target) {
+        case ValueType::DOUBLE: {
+            keel::f64 *od = out.doubleDataMut();
+            if constexpr (keel::IsSame<Src, keel::f64>) keel::mem_copy(od, s, n * sizeof(keel::f64));
+            else if constexpr (keel::IsSame<Src, keel::c64>) { for (keel::usize i = 0u; i < n; ++i) od[i] = s[i].real(); }
+            else { for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::f64>(s[i]); }
+            break;
+        }
+        case ValueType::SINGLE: {
+            keel::f32 *od = out.singleDataMut();
+            if constexpr (keel::IsSame<Src, keel::f32>) keel::mem_copy(od, s, n * sizeof(keel::f32));
+            else if constexpr (keel::IsSame<Src, keel::c64>) { for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::f32>(s[i].real()); }
+            else { for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::f32>(s[i]); }
+            break;
+        }
+        case ValueType::LOGICAL: {
+            keel::u8 *od = out.logicalDataMut();
+            if constexpr (keel::IsSame<Src, keel::c64>) { for (keel::usize i = 0u; i < n; ++i) od[i] = (s[i].real() != 0.0 || s[i].imag() != 0.0) ? 1u : 0u; }
+            else { for (keel::usize i = 0u; i < n; ++i) od[i] = (s[i] != Src{0}) ? 1u : 0u; }
+            break;
+        }
+        case ValueType::COMPLEX: {
+            keel::c64 *od = out.complexDataMut();
+            if constexpr (keel::IsSame<Src, keel::c64>) keel::mem_copy(od, s, n * sizeof(keel::c64));
+            else { for (keel::usize i = 0u; i < n; ++i) od[i] = keel::c64(keel::as<keel::f64>(s[i]), 0.0); }
+            break;
+        }
+        case ValueType::UINT8: {
+            keel::u8 *od = out.uint8DataMut();
+            if constexpr (keel::IsSame<Src, keel::u8>) keel::mem_copy(od, s, n);
+            else if constexpr (!keel::IsSame<Src, keel::c64>) { for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::u8>(s[i]); }
+            break;
+        }
+        case ValueType::UINT16: {
+            keel::u16 *od = out.uint16DataMut();
+            if constexpr (keel::IsSame<Src, keel::u16>) keel::mem_copy(od, s, n * sizeof(keel::u16));
+            else if constexpr (!keel::IsSame<Src, keel::c64>) { for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::u16>(s[i]); }
+            break;
+        }
+        case ValueType::UINT32: {
+            keel::u32 *od = out.uint32DataMut();
+            if constexpr (keel::IsSame<Src, keel::u32>) keel::mem_copy(od, s, n * sizeof(keel::u32));
+            else if constexpr (!keel::IsSame<Src, keel::c64>) { for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::u32>(s[i]); }
+            break;
+        }
+        case ValueType::INT16: {
+            keel::i16 *od = out.int16DataMut();
+            if constexpr (keel::IsSame<Src, keel::i16>) keel::mem_copy(od, s, n * sizeof(keel::i16));
+            else if constexpr (!keel::IsSame<Src, keel::c64>) { for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::i16>(s[i]); }
+            break;
+        }
+        case ValueType::INT32: {
+            keel::i32 *od = out.int32DataMut();
+            if constexpr (keel::IsSame<Src, keel::i32>) keel::mem_copy(od, s, n * sizeof(keel::i32));
+            else if constexpr (!keel::IsSame<Src, keel::c64>) { for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::i32>(s[i]); }
+            break;
+        }
+        default:
+            break;
+        }
+        return out;
     }
 
     // ── Const indexing (column-major) ────────────────────────

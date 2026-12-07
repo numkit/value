@@ -407,6 +407,11 @@ keel::c64 Value::complexElem(keel::usize r, keel::usize c) const
 {
     return complexData()[dims().sub2indChecked(r, c)];
 }
+keel::c64 Value::elemAsComplex(keel::usize i) const
+{
+    if (type() == ValueType::COMPLEX) return complexElem(i);
+    return keel::c64(elemAsDouble(i), 0.0);
+}
 
 keel::f64 *Value::doubleDataMut()
 {
@@ -695,7 +700,57 @@ void Value::copyAsComplex(keel::c64 *dst) const
         for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::c64(keel::as<keel::f64>(s[i]), 0.0);
         return;
     }
-    for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::c64(elemAsDouble(i), 0.0);
+    auto scratch = keel::get_scratch();
+    const auto dv = viewDouble(scratch);
+    for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::c64(dv[i], 0.0);
+}
+
+void Value::copyAsSingle(keel::MutArrayRef<keel::f32> dst) const
+{
+    const keel::usize n = keel::min(numel(), dst.size());
+    if (n == 0u) return;
+    keel::f32 *od = dst.data();
+    if (type() == ValueType::SINGLE) {
+        keel::copy_n(singleData(), n, od);
+        return;
+    }
+    auto scratch = keel::get_scratch();
+    const auto dv = viewDouble(scratch);
+    for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::f32>(dv[i]);
+}
+
+void Value::copyAsLogicalBytes(keel::MutArrayRef<keel::u8> dst) const
+{
+    const keel::usize n = keel::min(numel(), dst.size());
+    if (n == 0u) return;
+    keel::u8 *od = dst.data();
+    if (type() == ValueType::LOGICAL) {
+        const keel::u8 *s = logicalData();
+        for (keel::usize i = 0u; i < n; ++i) od[i] = (s[i] != 0u) ? 1u : 0u;
+        return;
+    }
+    if (type() == ValueType::UINT8) {
+        const keel::u8 *s = uint8Data();
+        for (keel::usize i = 0u; i < n; ++i) od[i] = (s[i] != 0u) ? 1u : 0u;
+        return;
+    }
+    auto scratch = keel::get_scratch();
+    const auto dv = viewDouble(scratch);
+    for (keel::usize i = 0u; i < n; ++i) od[i] = (dv[i] != 0.0) ? 1u : 0u;
+}
+
+void Value::copyAsInt32(keel::MutArrayRef<keel::i32> dst) const
+{
+    const keel::usize n = keel::min(numel(), dst.size());
+    if (n == 0u) return;
+    keel::i32 *od = dst.data();
+    if (type() == ValueType::INT32) {
+        keel::copy_n(int32Data(), n, od);
+        return;
+    }
+    auto scratch = keel::get_scratch();
+    const auto dv = viewDouble(scratch);
+    for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::i32>(dv[i]);
 }
 
 keel::ArrayRef<keel::f64> Value::viewDouble(keel::ArenaTemp &scratch) const

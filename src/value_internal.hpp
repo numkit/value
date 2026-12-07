@@ -76,7 +76,7 @@ inline keel::c64 readElemAsComplex(const Value &v, keel::usize idx)
     case ValueType::SINGLE:
     case ValueType::INT8: case ValueType::INT16: case ValueType::INT32: case ValueType::INT64:
     case ValueType::UINT8: case ValueType::UINT16: case ValueType::UINT32: case ValueType::UINT64:
-        return keel::c64(v.elemAsDouble(idx), 0.0);
+        return v.elemAsComplex(idx);
     default:
         throw numkit::Error(
             keel::format_small<96>("Cannot read element as complex from type '{}'",
