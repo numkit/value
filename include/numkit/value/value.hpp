@@ -724,6 +724,14 @@ public:
                                             keel::Allocator *alloc,
                                             keel::FunctionRef<Value(keel::usize r, keel::usize c)> fn);
 
+    /// Visit each element `0 .. numel() - 1` of a cell array in flat column-major order.
+    void forEachCell(keel::FunctionRef<void(keel::usize idx, const Value &elem)> fn) const;
+
+    /// Populate `outs[0 .. min(outs.size(), count) - 1]` by invoking `fn(idx)`.
+    static void fillOutputs(keel::MutArrayRef<Value> outs,
+                            keel::usize count,
+                            keel::FunctionRef<Value(keel::usize idx)> fn);
+
     /// Select specified 0-based rows across all columns of a 2-D array.
     [[nodiscard]] Value indexRows(const keel::usize *rowIds,
                                   keel::usize rowCount,

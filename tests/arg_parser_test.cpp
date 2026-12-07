@@ -845,6 +845,20 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     EXPECT_DOUBLE_EQ(dOuts[0].toScalar(), 4.0);
     EXPECT_DOUBLE_EQ(dOuts[1].toScalar(), 7.0);
     EXPECT_DOUBLE_EQ(dOuts[2].toScalar(), 1.0);
+
+    // forEachCell
+    keel::f64 sumCells = 0.0;
+    grid.forEachCell([&](keel::usize /*idx*/, const Value &elem) { sumCells += elem.toScalar(); });
+    EXPECT_DOUBLE_EQ(sumCells, 36.0);
+    EXPECT_THROW(mat.forEachCell([&](keel::usize, const Value &) {}), Error);
+
+    // fillOutputs
+    Value fnOuts[2];
+    Value::fillOutputs(keel::MutArrayRef<Value>(fnOuts, 2u), 4u, [&](keel::usize idx) {
+        return Value::scalar(keel::as<keel::f64>(idx * 3u + 1u), mr);
+    });
+    EXPECT_DOUBLE_EQ(fnOuts[0].toScalar(), 1.0);
+    EXPECT_DOUBLE_EQ(fnOuts[1].toScalar(), 4.0);
 }
 
 } // namespace

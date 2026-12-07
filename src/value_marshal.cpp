@@ -388,6 +388,23 @@ Value Value::cellFromGrid(keel::usize rows, keel::usize cols, keel::Allocator *a
     return out;
 }
 
+void Value::forEachCell(keel::FunctionRef<void(keel::usize idx, const Value &elem)> fn) const
+{
+    if (!isCell())
+        throw numkit::Error("Value::forEachCell: expected a cell array");
+    const keel::usize n = numel();
+    for (keel::usize i = 0u; i < n; ++i)
+        fn(i, cellAt(i));
+}
+
+void Value::fillOutputs(keel::MutArrayRef<Value> outs, keel::usize count,
+                        keel::FunctionRef<Value(keel::usize idx)> fn)
+{
+    const keel::usize n = keel::min(outs.size(), count);
+    for (keel::usize i = 0u; i < n; ++i)
+        outs[i] = fn(i);
+}
+
 Value Value::indexRows(const keel::usize *rowIds, keel::usize rowCount, keel::Allocator *alloc) const
 {
     const keel::usize cols = dims().cols();
