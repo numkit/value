@@ -77,6 +77,15 @@ inline void checkNargin(keel::usize actual, keel::usize minArgs, keel::usize max
                      fn, keel::format_small<96>("numkit:{}:maxnargin", fn));
 }
 
+inline void checkNargout(keel::usize actual, keel::usize maxOuts, keel::StringRef fn)
+{
+    if (actual > maxOuts)
+        detail::fail(keel::format_small<192>(
+                         "{}: too many output arguments — at most {} supported (got {}).",
+                         fn, maxOuts, actual),
+                     fn, keel::format_small<96>("numkit:{}:tooManyOutputs", fn));
+}
+
 // ============================================================
 // Array-creation size inputs (zeros/ones/eye/true/false/inf/nan/
 // rand/randn/randi/strings).

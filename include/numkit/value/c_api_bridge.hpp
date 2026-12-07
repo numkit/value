@@ -91,4 +91,15 @@ inline void invokeHostCallback(numkit_host_fn fn,
     }
 }
 
+template <typename Ctx>
+inline void hostCallbackTrampoline(void (*fnPtr)(),
+                                   void *userData,
+                                   keel::ArrayRef<Value> args,
+                                   keel::usize nargout,
+                                   keel::MutArrayRef<Value> outs,
+                                   Ctx & /*ctx*/)
+{
+    invokeHostCallback(reinterpret_cast<numkit_host_fn>(fnPtr), userData, args, nargout, outs);
+}
+
 } // namespace numkit::c_abi
