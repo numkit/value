@@ -492,7 +492,15 @@ public:
     [[nodiscard]] bool tryCopyBits01(keel::MutArrayRef<keel::u8> dst) const;
     [[nodiscard]] bool tryCopyPositiveU64(keel::MutArrayRef<keel::u64> dst) const;
     keel::ArrayRef<keel::f64> viewDouble(keel::ArenaTemp &scratch) const;
+    keel::ArrayRef<keel::f32> viewSingle(keel::ArenaTemp &scratch) const;
     keel::ArrayRef<keel::c64> viewComplex(keel::ArenaTemp &scratch) const;
+    keel::ArrayRef<keel::u8>  viewLogicalBytes(keel::ArenaTemp &scratch) const;
+    keel::ArrayRef<keel::i32> viewInt32(keel::ArenaTemp &scratch) const;
+    [[nodiscard]] keel::Array<keel::f64> toDoubleArray(keel::Allocator *alloc = nullptr) const;
+    [[nodiscard]] keel::Array<keel::f32> toSingleArray(keel::Allocator *alloc = nullptr) const;
+    [[nodiscard]] keel::Array<keel::c64> toComplexArray(keel::Allocator *alloc = nullptr) const;
+    [[nodiscard]] keel::Array<keel::u8>  toLogicalArray(keel::Allocator *alloc = nullptr) const;
+    [[nodiscard]] keel::Array<keel::i32> toInt32Array(keel::Allocator *alloc = nullptr) const;
     keel::MatRef<keel::f64> viewMatDouble(keel::ArenaTemp &scratch) const
     {
         return keel::MatRef<keel::f64>(viewDouble(scratch), dims().rows(), dims().cols());

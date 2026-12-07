@@ -109,4 +109,81 @@ bool Value::tryCopyPositiveU64(keel::MutArrayRef<keel::u64> dst) const
     });
 }
 
+keel::ArrayRef<keel::f32> Value::viewSingle(keel::ArenaTemp &scratch) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return {};
+    if (type() == ValueType::SINGLE)
+        return keel::ArrayRef<keel::f32>(singleData(), n);
+    auto buf = scratch.alloc_slice<keel::f32>(n);
+    copyAsSingle(buf);
+    return buf.as_ref();
+}
+
+keel::ArrayRef<keel::u8> Value::viewLogicalBytes(keel::ArenaTemp &scratch) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return {};
+    if (type() == ValueType::LOGICAL) {
+        const keel::u8 *s = logicalData();
+        bool binary = true;
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (s[i] > 1u) {
+                binary = false;
+                break;
+            }
+        }
+        if (binary) return keel::ArrayRef<keel::u8>(s, n);
+    }
+    auto buf = scratch.alloc_slice<keel::u8>(n);
+    copyAsLogicalBytes(buf);
+    return buf.as_ref();
+}
+
+keel::ArrayRef<keel::i32> Value::viewInt32(keel::ArenaTemp &scratch) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return {};
+    if (type() == ValueType::INT32)
+        return keel::ArrayRef<keel::i32>(int32Data(), n);
+    auto buf = scratch.alloc_slice<keel::i32>(n);
+    copyAsInt32(buf);
+    return buf.as_ref();
+}
+
+keel::Array<keel::f64> Value::toDoubleArray(keel::Allocator *alloc) const
+{
+    auto out = keel::Array<keel::f64>::uninit(numel(), alloc);
+    copyAsDouble(out.as_mut_ref());
+    return out;
+}
+
+keel::Array<keel::f32> Value::toSingleArray(keel::Allocator *alloc) const
+{
+    auto out = keel::Array<keel::f32>::uninit(numel(), alloc);
+    copyAsSingle(out.as_mut_ref());
+    return out;
+}
+
+keel::Array<keel::c64> Value::toComplexArray(keel::Allocator *alloc) const
+{
+    auto out = keel::Array<keel::c64>::uninit(numel(), alloc);
+    copyAsComplex(out.as_mut_ref());
+    return out;
+}
+
+keel::Array<keel::u8> Value::toLogicalArray(keel::Allocator *alloc) const
+{
+    auto out = keel::Array<keel::u8>::uninit(numel(), alloc);
+    copyAsLogicalBytes(out.as_mut_ref());
+    return out;
+}
+
+keel::Array<keel::i32> Value::toInt32Array(keel::Allocator *alloc) const
+{
+    auto out = keel::Array<keel::i32>::uninit(numel(), alloc);
+    copyAsInt32(out.as_mut_ref());
+    return out;
+}
+
 } // namespace numkit
