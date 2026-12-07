@@ -581,6 +581,92 @@ public:
         return out;
     }
 
+    /// Construct an identity / ones-diagonal `rows x cols` matrix of class `t`.
+    [[nodiscard]] static Value eye(keel::usize rows,
+                                   keel::usize cols,
+                                   ValueType t = ValueType::DOUBLE,
+                                   keel::Allocator *alloc = nullptr);
+    [[nodiscard]] static Value eye(keel::usize n,
+                                   ValueType t = ValueType::DOUBLE,
+                                   keel::Allocator *alloc = nullptr)
+    {
+        return eye(n, n, t, alloc);
+    }
+
+    /// Construct a `rows x cols` diagonal matrix from `diag` converting entries into `target`.
+    template <class Src>
+    [[nodiscard]] static Value fromDiag(keel::ArrayRef<Src> diag,
+                                        keel::usize rows,
+                                        keel::usize cols,
+                                        ValueType target,
+                                        keel::Allocator *alloc = nullptr)
+    {
+        using CleanSrc = keel::RemoveCvRef<Src>;
+        const keel::usize k = keel::min(diag.size(), keel::min(rows, cols));
+        if (k == 0u) return matrix(rows, cols, target, alloc);
+        const Src *s = diag.data();
+        if (rows == 1u && cols == 1u) {
+            if (target == ValueType::DOUBLE)
+                return scalar(detail::convertBufferElem<keel::f64>(s[0]), alloc);
+            if (target == ValueType::LOGICAL) {
+                if constexpr (keel::IsSame<CleanSrc, keel::c64>)
+                    return logicalScalar(s[0].real() != 0.0 || s[0].imag() != 0.0, alloc);
+                else
+                    return logicalScalar(s[0] != CleanSrc{0}, alloc);
+            }
+        }
+        Value out = matrix(rows, cols, target, alloc);
+        auto fillDiag = [&]<class Dst>(Dst *od) {
+            for (keel::usize i = 0u; i < k; ++i)
+                od[i + i * rows] = detail::convertBufferElem<Dst>(s[i]);
+        };
+        switch (target) {
+        case ValueType::DOUBLE:  fillDiag(out.doubleDataMut()); break;
+        case ValueType::SINGLE:  fillDiag(out.singleDataMut()); break;
+        case ValueType::COMPLEX: fillDiag(out.complexDataMut()); break;
+        case ValueType::LOGICAL: {
+            keel::u8 *od = out.logicalDataMut();
+            for (keel::usize i = 0u; i < k; ++i) {
+                if constexpr (keel::IsSame<CleanSrc, keel::c64>)
+                    od[i + i * rows] = (s[i].real() != 0.0 || s[i].imag() != 0.0) ? 1u : 0u;
+                else
+                    od[i + i * rows] = (s[i] != CleanSrc{0}) ? 1u : 0u;
+            }
+            break;
+        }
+        case ValueType::INT8:   fillDiag(out.int8DataMut()); break;
+        case ValueType::INT16:  fillDiag(out.int16DataMut()); break;
+        case ValueType::INT32:  fillDiag(out.int32DataMut()); break;
+        case ValueType::INT64:  fillDiag(out.int64DataMut()); break;
+        case ValueType::UINT8:  fillDiag(out.uint8DataMut()); break;
+        case ValueType::UINT16: fillDiag(out.uint16DataMut()); break;
+        case ValueType::UINT32: fillDiag(out.uint32DataMut()); break;
+        case ValueType::UINT64: fillDiag(out.uint64DataMut()); break;
+        case ValueType::CHAR:   fillDiag(out.charDataMut()); break;
+        default:
+            break;
+        }
+        return out;
+    }
+
+    template <class T>
+        requires detail::is_native_value_elem_v<T>
+    [[nodiscard]] static Value fromDiag(keel::ArrayRef<T> diag,
+                                        keel::usize rows,
+                                        keel::usize cols,
+                                        keel::Allocator *alloc = nullptr)
+    {
+        return fromDiag(diag, rows, cols, detail::value_type_for<T>::type, alloc);
+    }
+
+    template <class T>
+        requires detail::is_native_value_elem_v<T>
+    [[nodiscard]] static Value fromDiag(keel::ArrayRef<T> diag,
+                                        keel::Allocator *alloc = nullptr)
+    {
+        return fromDiag(diag, diag.size(), diag.size(), detail::value_type_for<T>::type, alloc);
+    }
+
     /// Construct a 1-D row (`asRow=true`) or column (`asRow=false`) Value from contiguous `src`.
     template <class Src>
     static Value fromVector(keel::ArrayRef<Src> src,
@@ -591,6 +677,42 @@ public:
         const keel::usize n = src.size();
         return fromBuffer(Dims(asRow ? 1u : n, asRow ? n : 1u), src, target, alloc);
     }
+
+    /// Construct a `rows x cols` DOUBLE diagonal matrix from `diag` (missing entries zeroed).
+    [[nodiscard]] static Value fromDiagRect(keel::ArrayRef<keel::f64> diag,
+                                            keel::usize rows,
+                                            keel::usize cols,
+                                            keel::Allocator *alloc = nullptr)
+    {
+        return fromDiag(diag, rows, cols, ValueType::DOUBLE, alloc);
+    }
+
+    /// Extract the top-left `rows x cols` block of a 2-D matrix (preserving type).
+    [[nodiscard]] Value sliceBlock(keel::usize rows,
+                                   keel::usize cols,
+                                   keel::Allocator *alloc = nullptr) const;
+
+    /// Convert real/double `src` into `targetType` with rounding and integer saturation, preserving `dims()`.
+    [[nodiscard]] static Value convertSaturateRound(const Value &src,
+                                                    ValueType targetType,
+                                                    keel::Allocator *alloc = nullptr);
+
+    /// Construct a 1-based permutation vector (`asMatrix=false`) or matrix (`asMatrix=true`) from 0-based `perm`.
+    [[nodiscard]] static Value fromPerm0(keel::ArrayRef<keel::usize> perm,
+                                         bool asMatrix,
+                                         bool singleMatrix = false,
+                                         keel::Allocator *alloc = nullptr);
+
+    /// Convert an `n x n` permutation matrix into a `1 x n` 1-based DOUBLE row vector.
+    [[nodiscard]] Value permMatrixToRowVec1(keel::Allocator *alloc = nullptr) const;
+
+    /// Extract the main diagonal of a 2-D matrix as a `min(m, n) x 1` column vector (preserving type).
+    [[nodiscard]] Value diagCol(keel::Allocator *alloc = nullptr) const;
+
+    /// Copy contiguous columns `[firstCol, firstCol + numCols)` of a 2-D matrix (preserving type).
+    [[nodiscard]] Value sliceCols(keel::usize firstCol,
+                                  keel::usize numCols,
+                                  keel::Allocator *alloc = nullptr) const;
 
     /// Allocate `Dst` output matching `src.dims()`, zeroing empties without invoking `fn(dst, n)`.
     template <class Dst, class Fn>

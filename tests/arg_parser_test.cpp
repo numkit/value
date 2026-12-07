@@ -711,5 +711,99 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
     EXPECT_TRUE(Value::transformByElemWidth(Value::Empty, mr, reverseWidth).isEmpty());
 }
 
+TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
+{
+    using numkit::Dims;
+    using numkit::ValueType;
+    auto *mr = keel::default_allocator();
+
+    // eye
+    Value id0 = Value::eye(0u, 0u, ValueType::DOUBLE, mr);
+    EXPECT_TRUE(id0.isEmpty());
+    Value id1d = Value::eye(1u, ValueType::DOUBLE, mr);
+    EXPECT_DOUBLE_EQ(id1d.toScalar(), 1.0);
+    Value id1b = Value::eye(1u, ValueType::LOGICAL, mr);
+    EXPECT_TRUE(id1b.toBool());
+    Value id32 = Value::eye(2u, 3u, ValueType::SINGLE, mr);
+    EXPECT_EQ(id32.type(), ValueType::SINGLE);
+    EXPECT_FLOAT_EQ(id32.singleData()[0], 1.0f);
+    EXPECT_FLOAT_EQ(id32.singleData()[3], 1.0f);
+    EXPECT_FLOAT_EQ(id32.singleData()[4], 0.0f);
+
+    // fromDiag
+    const keel::f64 dvals[] = {2.0, 5.0};
+    Value dmat = Value::fromDiag(keel::ArrayRef<keel::f64>(dvals, 2u), 2u, 3u, ValueType::COMPLEX, mr);
+    EXPECT_EQ(dmat.type(), ValueType::COMPLEX);
+    EXPECT_EQ(dmat.dims().rows(), 2u);
+    EXPECT_EQ(dmat.dims().cols(), 3u);
+    EXPECT_EQ(dmat.complexData()[0], keel::c64(2.0, 0.0));
+    EXPECT_EQ(dmat.complexData()[3], keel::c64(5.0, 0.0));
+    EXPECT_EQ(dmat.complexData()[5], keel::c64(0.0, 0.0));
+    Value dsq = Value::fromDiag(keel::ArrayRef<keel::f64>(dvals, 2u), mr);
+    EXPECT_DOUBLE_EQ(dsq.doubleData()[0], 2.0);
+    EXPECT_DOUBLE_EQ(dsq.doubleData()[3], 5.0);
+
+    // diagCol
+    Value m23 = Value::matrix(2u, 3u, ValueType::COMPLEX, mr);
+    m23.setSingleComplex(true);
+    m23.complexDataMut()[0] = keel::c64(1.0, 2.0);
+    m23.complexDataMut()[3] = keel::c64(4.0, -1.0);
+    Value dc = m23.diagCol(mr);
+    EXPECT_EQ(dc.type(), ValueType::COMPLEX);
+    EXPECT_TRUE(dc.isSingleComplex());
+    EXPECT_EQ(dc.dims().rows(), 2u);
+    EXPECT_EQ(dc.dims().cols(), 1u);
+    EXPECT_EQ(dc.complexData()[0], keel::c64(1.0, 2.0));
+    EXPECT_EQ(dc.complexData()[1], keel::c64(4.0, -1.0));
+    EXPECT_TRUE(Value::matrix(0u, 3u, ValueType::DOUBLE, mr).diagCol(mr).dims() == Dims(keel::usize(0), keel::usize(1)));
+
+    // sliceCols
+    Value sc = m23.sliceCols(1u, 2u, mr);
+    EXPECT_EQ(sc.type(), ValueType::COMPLEX);
+    EXPECT_TRUE(sc.isSingleComplex());
+    EXPECT_EQ(sc.dims().rows(), 2u);
+    EXPECT_EQ(sc.dims().cols(), 2u);
+    EXPECT_EQ(sc.complexData()[1], keel::c64(4.0, -1.0));
+    EXPECT_THROW((void)m23.sliceCols(2u, 2u, mr), Error);
+
+    // fromDiagRect & sliceBlock
+    Value rectD = Value::fromDiagRect(keel::ArrayRef<keel::f64>(dvals, 2u), 3u, 4u, mr);
+    EXPECT_EQ(rectD.dims().rows(), 3u);
+    EXPECT_EQ(rectD.dims().cols(), 4u);
+    EXPECT_DOUBLE_EQ(rectD.doubleData()[0], 2.0);
+    EXPECT_DOUBLE_EQ(rectD.doubleData()[4], 5.0);
+    Value blk = rectD.sliceBlock(2u, 2u, mr);
+    EXPECT_EQ(blk.dims().rows(), 2u);
+    EXPECT_EQ(blk.dims().cols(), 2u);
+    EXPECT_DOUBLE_EQ(blk.doubleData()[0], 2.0);
+    EXPECT_DOUBLE_EQ(blk.doubleData()[3], 5.0);
+
+    // convertSaturateRound
+    const keel::f64 srcVals[] = {-200.6, 42.4, 300.2};
+    Value srcD = Value::fromVector(keel::ArrayRef<keel::f64>(srcVals, 3u), true, ValueType::DOUBLE, mr);
+    Value satI8 = Value::convertSaturateRound(srcD, ValueType::INT8, mr);
+    EXPECT_EQ(satI8.type(), ValueType::INT8);
+    EXPECT_EQ(satI8.int8Data()[0], -128);
+    EXPECT_EQ(satI8.int8Data()[1], 42);
+    EXPECT_EQ(satI8.int8Data()[2], 127);
+
+    // fromPerm0 & permMatrixToRowVec1
+    const keel::usize perm0[] = {2u, 0u, 1u};
+    Value pvec = Value::fromPerm0(keel::ArrayRef<keel::usize>(perm0, 3u), false, false, mr);
+    EXPECT_EQ(pvec.dims().rows(), 1u);
+    EXPECT_EQ(pvec.dims().cols(), 3u);
+    EXPECT_DOUBLE_EQ(pvec.doubleData()[0], 3.0);
+    EXPECT_DOUBLE_EQ(pvec.doubleData()[1], 1.0);
+    EXPECT_DOUBLE_EQ(pvec.doubleData()[2], 2.0);
+    Value pmat = Value::fromPerm0(keel::ArrayRef<keel::usize>(perm0, 3u), true, false, mr);
+    EXPECT_DOUBLE_EQ(pmat.doubleData()[2], 1.0);
+    EXPECT_DOUBLE_EQ(pmat.doubleData()[3], 1.0);
+    EXPECT_DOUBLE_EQ(pmat.doubleData()[7], 1.0);
+    Value pback = pmat.permMatrixToRowVec1(mr);
+    EXPECT_DOUBLE_EQ(pback.doubleData()[0], 2.0);
+    EXPECT_DOUBLE_EQ(pback.doubleData()[1], 3.0);
+    EXPECT_DOUBLE_EQ(pback.doubleData()[2], 1.0);
+}
+
 } // namespace
 
