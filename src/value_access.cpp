@@ -594,18 +594,22 @@ Value Value::forDimsUninit(const Dims &d, ValueType t, keel::Allocator *alloc)
     return matrixUninit(d.rows(), d.cols(), t, alloc);
 }
 
-Value Value::fromIndices0Based(keel::ArrayRef<keel::usize> idx, bool asRow, keel::Allocator *alloc)
+Value Value::fromIndices0Based(const Dims &d, keel::ArrayRef<keel::usize> idx, keel::Allocator *alloc)
 {
-    const keel::usize n = idx.size();
-    const keel::usize r = asRow ? 1u : n;
-    const keel::usize c = asRow ? n : 1u;
-    if (n == 0u) return matrix(r, c, ValueType::DOUBLE, alloc);
-    Value out = matrixUninit(r, c, ValueType::DOUBLE, alloc);
+    const keel::usize n = d.numel();
+    if (n == 0u) return forDims(d, ValueType::DOUBLE, alloc);
+    Value out = forDimsUninit(d, ValueType::DOUBLE, alloc);
     keel::f64 *dst = out.doubleDataMut();
     const keel::usize *src = idx.data();
     for (keel::usize i = 0u; i < n; ++i)
-        dst[i] = keel::as<keel::f64>(src[i] + 1u);
+        dst[i] = keel::index_0_to_1_f64(src[i]);
     return out;
+}
+
+Value Value::fromIndices0Based(keel::ArrayRef<keel::usize> idx, bool asRow, keel::Allocator *alloc)
+{
+    const keel::usize n = idx.size();
+    return fromIndices0Based(Dims(asRow ? 1u : n, asRow ? n : 1u), idx, alloc);
 }
 
 void Value::copyAsDouble(keel::f64 *dst) const

@@ -48,6 +48,7 @@ add_library(numkit_value STATIC
     src/value_index_mask.cpp
     src/value_index_set.cpp
     src/value_index_set_nd.cpp
+    src/value_marshal.cpp
     src/value_object.cpp
     src/value_shape.cpp
     src/value_type.cpp
