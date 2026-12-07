@@ -223,6 +223,28 @@ public:
     static Value forDimsUninit(const Dims &d,
                                ValueType t = ValueType::DOUBLE,
                                keel::Allocator *alloc = nullptr);
+    static Value like(const Value &proto, ValueType t, keel::Allocator *alloc = nullptr)
+    {
+        return forDims(proto.dims(), t, alloc);
+    }
+    static Value likeUninit(const Value &proto, ValueType t, keel::Allocator *alloc = nullptr)
+    {
+        return forDimsUninit(proto.dims(), t, alloc);
+    }
+    static Value like(const Value &proto, keel::Allocator *alloc = nullptr)
+    {
+        Value out = forDims(proto.dims(), proto.type(), alloc);
+        if (proto.isComplex() && proto.isSingleComplex())
+            out.setSingleComplex(true);
+        return out;
+    }
+    static Value likeUninit(const Value &proto, keel::Allocator *alloc = nullptr)
+    {
+        Value out = forDimsUninit(proto.dims(), proto.type(), alloc);
+        if (proto.isComplex() && proto.isSingleComplex())
+            out.setSingleComplex(true);
+        return out;
+    }
 
     template <class T>
         requires detail::is_native_value_elem_v<T>
@@ -570,6 +592,25 @@ public:
         return fromBuffer(Dims(asRow ? 1u : n, asRow ? n : 1u), src, target, alloc);
     }
 
+    /// Allocate `Dst` output matching `src.dims()`, zeroing empties without invoking `fn(dst, n)`.
+    template <class Dst, class Fn>
+        requires detail::is_native_value_elem_v<Dst>
+    static Value transformTo(const Value &src, keel::Allocator *alloc, Fn &&fn);
+
+    /// Transform `src` into an output of the same element type `T` via `fn(srcPtr, dstPtr, n)`.
+    template <class T, class Fn>
+        requires detail::is_native_value_elem_v<T>
+    static Value transformSameType(const Value &src, keel::Allocator *alloc, Fn &&fn);
+
+    /// Dispatch any real numeric `src` (DOUBLE, SINGLE, INT8..UINT64) to `fn(srcPtr, dstPtr, n)`.
+    template <class Fn>
+    static bool tryTransformSameRealNumeric(const Value &src, Value &out,
+                                            keel::Allocator *alloc, Fn &&fn);
+
+    /// Width-dispatched POD layout transform (`u8`/`u16`/`u32`/`u64`/`c64`), preserving type and single-complex flag.
+    template <class Fn>
+    static Value transformByElemWidth(const Value &src, keel::Allocator *alloc, Fn &&fn);
+
     // ── Const indexing (column-major) ────────────────────────
     keel::f64 operator()(keel::usize i) const;
     keel::f64 operator()(keel::usize r, keel::usize c) const;
@@ -833,6 +874,72 @@ inline T *Value::typedDataMutPtr()
     else if constexpr (keel::IsSame<T, keel::u32>) return uint32DataMut();
     else if constexpr (keel::IsSame<T, keel::u64>) return uint64DataMut();
     else if constexpr (keel::IsSame<T, keel::c64>) return complexDataMut();
+}
+
+template <class Dst, class Fn>
+    requires detail::is_native_value_elem_v<Dst>
+inline Value Value::transformTo(const Value &src, keel::Allocator *alloc, Fn &&fn)
+{
+    constexpr ValueType vt = detail::value_type_for<Dst>::type;
+    const keel::usize n = src.numel();
+    if (n == 0u) return like(src, vt, alloc);
+    Value out = likeUninit(src, vt, alloc);
+    fn(out.typedDataMutPtr<Dst>(), n);
+    return out;
+}
+
+template <class T, class Fn>
+    requires detail::is_native_value_elem_v<T>
+inline Value Value::transformSameType(const Value &src, keel::Allocator *alloc, Fn &&fn)
+{
+    constexpr ValueType vt = detail::value_type_for<T>::type;
+    const keel::usize n = src.numel();
+    if (n == 0u) return like(src, vt, alloc);
+    Value out = likeUninit(src, vt, alloc);
+    fn(src.typedDataPtr<T>(), out.typedDataMutPtr<T>(), n);
+    return out;
+}
+
+template <class Fn>
+inline bool Value::tryTransformSameRealNumeric(const Value &src, Value &out,
+                                               keel::Allocator *alloc, Fn &&fn)
+{
+    switch (src.type()) {
+    case ValueType::DOUBLE: out = transformSameType<keel::f64>(src, alloc, fn); return true;
+    case ValueType::SINGLE: out = transformSameType<keel::f32>(src, alloc, fn); return true;
+    case ValueType::INT8:   out = transformSameType<keel::i8>(src, alloc, fn);  return true;
+    case ValueType::INT16:  out = transformSameType<keel::i16>(src, alloc, fn); return true;
+    case ValueType::INT32:  out = transformSameType<keel::i32>(src, alloc, fn); return true;
+    case ValueType::INT64:  out = transformSameType<keel::i64>(src, alloc, fn); return true;
+    case ValueType::UINT8:  out = transformSameType<keel::u8>(src, alloc, fn);  return true;
+    case ValueType::UINT16: out = transformSameType<keel::u16>(src, alloc, fn); return true;
+    case ValueType::UINT32: out = transformSameType<keel::u32>(src, alloc, fn); return true;
+    case ValueType::UINT64: out = transformSameType<keel::u64>(src, alloc, fn); return true;
+    default:                return false;
+    }
+}
+
+template <class Fn>
+inline Value Value::transformByElemWidth(const Value &src, keel::Allocator *alloc, Fn &&fn)
+{
+    const keel::usize es = elementSize(src.type());
+    if (es == 0u) return src;
+    const keel::usize n = src.numel();
+    if (n == 0u) return like(src, alloc);
+    Value out = likeUninit(src, alloc);
+    auto run = [&]<class Elem>(Elem) {
+        fn(keel::ArrayRef<Elem>(static_cast<const Elem *>(src.rawData()), n),
+           keel::MutArrayRef<Elem>(static_cast<Elem *>(out.rawDataMut()), n));
+    };
+    switch (es) {
+    case 1u:  run(keel::u8{});  break;
+    case 2u:  run(keel::u16{}); break;
+    case 4u:  run(keel::u32{}); break;
+    case 8u:  run(keel::u64{}); break;
+    case 16u: run(keel::c64{}); break;
+    default:  return src;
+    }
+    return out;
 }
 
 template <class T>

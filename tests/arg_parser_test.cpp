@@ -592,5 +592,124 @@ TEST(ValueHelpersTest, DeclarativeRequireEngineAndScalarExtractors)
     EXPECT_THROW(requireStruct(Value::scalar(1.0, mr), "odeget", "options", 1), Error);
 }
 
+TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
+{
+    using numkit::Dims;
+    using numkit::Value;
+    using numkit::ValueType;
+
+    auto *mr = keel::default_allocator();
+
+    // Value::like / Value::likeUninit preserve 3D dims and isSingleComplex()
+    Value scxProto = Value::matrix3d(2u, 1u, 2u, ValueType::COMPLEX, mr);
+    scxProto.setSingleComplex(true);
+    Value scxLike = Value::like(scxProto, mr);
+    EXPECT_EQ(scxLike.dims(), scxProto.dims());
+    EXPECT_EQ(scxLike.type(), ValueType::COMPLEX);
+    EXPECT_TRUE(scxLike.isSingleComplex());
+    Value scxUninit = Value::likeUninit(scxProto, mr);
+    EXPECT_EQ(scxUninit.dims(), scxProto.dims());
+    EXPECT_TRUE(scxUninit.isSingleComplex());
+
+    // Value::transformTo skips callback on empties and fills non-empty buffers
+    bool called = false;
+    Value emptyC = Value::matrix(0u, 3u, ValueType::CHAR, mr);
+    Value emptyOut = Value::transformTo<keel::f64>(emptyC, mr, [&](keel::f64 *, keel::usize) {
+        called = true;
+    });
+    EXPECT_FALSE(called);
+    EXPECT_TRUE(emptyOut.dims() == Dims(keel::usize(0), keel::usize(3)));
+    EXPECT_EQ(emptyOut.type(), ValueType::DOUBLE);
+
+    Value charSrc = Value::fromString("AB", mr);
+    Value charDoubles = Value::transformTo<keel::f64>(charSrc, mr, [&](keel::f64 *dst, keel::usize n) {
+        ASSERT_EQ(n, 2u);
+        dst[0] = keel::as<keel::f64>(charSrc.charData()[0]);
+        dst[1] = keel::as<keel::f64>(charSrc.charData()[1]);
+    });
+    EXPECT_DOUBLE_EQ(charDoubles.doubleData()[0], 65.0);
+    EXPECT_DOUBLE_EQ(charDoubles.doubleData()[1], 66.0);
+
+    // Value::tryTransformSameRealNumeric covers DOUBLE, SINGLE, INT8..UINT64
+    auto addTwo = [](const auto *src, auto *dst, keel::usize n) {
+        using ElemT = keel::RemoveConst<keel::RemovePointer<decltype(src)>>;
+        for (keel::usize i = 0u; i < n; ++i)
+            dst[i] = src[i] + ElemT{2};
+    };
+    const ValueType realTypes[] = {
+        ValueType::DOUBLE, ValueType::SINGLE,
+        ValueType::INT8,   ValueType::INT16,  ValueType::INT32,  ValueType::INT64,
+        ValueType::UINT8,  ValueType::UINT16, ValueType::UINT32, ValueType::UINT64,
+    };
+    const keel::f64 vals[2] = {1.0, 3.0};
+    for (ValueType vt : realTypes) {
+        Value in = Value::fromVector(keel::ArrayRef<keel::f64>(vals, 2u), false, vt, mr);
+        Value out;
+        EXPECT_TRUE(Value::tryTransformSameRealNumeric(in, out, mr, addTwo));
+        EXPECT_EQ(out.type(), vt);
+        EXPECT_EQ(out.dims(), in.dims());
+        EXPECT_DOUBLE_EQ(out.elemAsDouble(0u), 3.0);
+        EXPECT_DOUBLE_EQ(out.elemAsDouble(1u), 5.0);
+    }
+
+    Value emptyI32 = Value::matrix(0u, 2u, ValueType::INT32, mr);
+    Value emptyI32Out;
+    bool emptyCalled = false;
+    EXPECT_TRUE(Value::tryTransformSameRealNumeric(
+        emptyI32, emptyI32Out, mr,
+        [&](const auto *, auto *, keel::usize) { emptyCalled = true; }));
+    EXPECT_FALSE(emptyCalled);
+    EXPECT_EQ(emptyI32Out.type(), ValueType::INT32);
+    EXPECT_TRUE(emptyI32Out.dims() == Dims(keel::usize(0), keel::usize(2)));
+
+    Value unused;
+    EXPECT_FALSE(Value::tryTransformSameRealNumeric(Value::complexScalar(1.0, 1.0, mr), unused, mr, addTwo));
+    EXPECT_FALSE(Value::tryTransformSameRealNumeric(Value::logicalScalar(true, mr), unused, mr, addTwo));
+    EXPECT_FALSE(Value::tryTransformSameRealNumeric(Value::structure(mr), unused, mr, addTwo));
+
+    // Value::transformByElemWidth across 1/2/4/8/16-byte elements + EMPTY
+    auto reverseWidth = []<class Elem>(keel::ArrayRef<Elem> src, keel::MutArrayRef<Elem> dst) {
+        for (keel::usize i = 0u; i < src.size(); ++i)
+            dst[i] = src[src.size() - 1u - i];
+    };
+    const ValueType widthTypes[] = {
+        ValueType::CHAR, ValueType::UINT16, ValueType::SINGLE, ValueType::DOUBLE, ValueType::COMPLEX
+    };
+    for (ValueType vt : widthTypes) {
+        Value in = Value::matrix(1u, 3u, vt, mr);
+        if (vt == ValueType::COMPLEX) {
+            in.setSingleComplex(true);
+            in.complexDataMut()[0] = keel::c64(10.0, 1.0);
+            in.complexDataMut()[2] = keel::c64(30.0, 3.0);
+        } else if (vt == ValueType::CHAR) {
+            in.charDataMut()[0] = 'x';
+            in.charDataMut()[2] = 'z';
+        } else if (vt == ValueType::UINT16) {
+            in.uint16DataMut()[0] = 10u;
+            in.uint16DataMut()[2] = 30u;
+        } else if (vt == ValueType::SINGLE) {
+            in.singleDataMut()[0] = 10.0f;
+            in.singleDataMut()[2] = 30.0f;
+        } else {
+            in.doubleDataMut()[0] = 10.0;
+            in.doubleDataMut()[2] = 30.0;
+        }
+        Value out = Value::transformByElemWidth(in, mr, reverseWidth);
+        EXPECT_EQ(out.type(), vt);
+        if (vt == ValueType::COMPLEX) {
+            EXPECT_TRUE(out.isSingleComplex());
+            EXPECT_EQ(out.complexData()[0], keel::c64(30.0, 3.0));
+            EXPECT_EQ(out.complexData()[2], keel::c64(10.0, 1.0));
+        } else if (vt == ValueType::CHAR) {
+            EXPECT_EQ(out.charData()[0], 'z');
+            EXPECT_EQ(out.charData()[2], 'x');
+        } else {
+            EXPECT_DOUBLE_EQ(out.elemAsDouble(0u), 30.0);
+            EXPECT_DOUBLE_EQ(out.elemAsDouble(2u), 10.0);
+        }
+    }
+    EXPECT_TRUE(Value::transformByElemWidth(Value::Empty, mr, reverseWidth).isEmpty());
+}
+
 } // namespace
 
