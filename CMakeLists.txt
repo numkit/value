@@ -36,6 +36,7 @@ if(NOT TARGET keel::keel)
 endif()
 
 add_library(numkit_value STATIC
+    src/argcheck.cpp
     src/data_buffer.cpp
     src/dims.cpp
     src/heap_object.cpp

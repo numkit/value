@@ -511,5 +511,86 @@ TEST(ValueHelpersTest, DimsAndStructAndArgcheckHelpers)
     EXPECT_EQ(szOut[2], 8u);
 }
 
+TEST(ValueHelpersTest, DeclarativeRequireEngineAndScalarExtractors)
+{
+    using namespace numkit::argcheck;
+    using numkit::Error;
+    using numkit::Value;
+    using numkit::ValueType;
+
+    auto *mr = keel::default_allocator();
+
+    // toComplexScalar: real, complex, int/logical scalar, rejects non-scalar/struct
+    EXPECT_EQ(Value::scalar(3.5, mr).toComplexScalar(), keel::c64(3.5, 0.0));
+    EXPECT_EQ(Value::complexScalar(1.0, -2.5, mr).toComplexScalar(), keel::c64(1.0, -2.5));
+    EXPECT_EQ(Value::logicalScalar(true, mr).toComplexScalar(), keel::c64(1.0, 0.0));
+    Value cxMat = Value::complexMatrix(2u, 2u, mr);
+    EXPECT_THROW(cxMat.toComplexScalar(), Error);
+    EXPECT_THROW(Value::structure(mr).toComplexScalar(), Error);
+
+    // isNonEmptyVector
+    Value vecRow = Value::matrix(1u, 3u, ValueType::DOUBLE, mr);
+    Value mat2 = Value::matrix(2u, 2u, ValueType::DOUBLE, mr);
+    Value emptyRow = Value::matrix(1u, 0u, ValueType::DOUBLE, mr);
+    EXPECT_TRUE(vecRow.isNonEmptyVector());
+    EXPECT_FALSE(mat2.isNonEmptyVector());
+    EXPECT_FALSE(emptyRow.isNonEmptyVector());
+
+    // require: class gates & real/complex voice tags
+    Value cpxScalar = Value::complexScalar(2.0, 1.0, mr);
+    requireFloat(cpxScalar, "fn", "x", 1);
+    EXPECT_THROW(requireRealFloat(cpxScalar, "fn", "x", 1), Error);
+    ArgVoice stubV;
+    try {
+        require(cpxScalar, "fn", "x", 1, kRealFloat, Attr::ComplexUnsupported, stubV);
+        FAIL();
+    } catch (const Error &e) {
+        EXPECT_STREQ(e.identifier().c_str(), "numkit:fn:complexUnsupported");
+    }
+
+    // geometry gates
+    Value colVec = Value::matrix(3u, 1u, ValueType::SINGLE, mr);
+    requireRealFloat(colVec, "fn", "w", 1, Attr::Nonempty | Attr::Column | Attr::Finite);
+    EXPECT_THROW(require(vecRow, "fn", "w", 1, kFloat, Attr::Column), Error);
+    EXPECT_THROW(require(colVec, "fn", "w", 1, kFloat, Attr::Row), Error);
+    EXPECT_THROW(require(colVec, "fn", "w", 1, kFloat, Attr::Square), Error);
+    require(mat2, "fn", "A", 1, kFloat, Attr::Matrix2D | Attr::Square);
+    require2DMatrix(mat2, "fn", "A", 1);
+    Value v3d = Value::matrix3d(2u, 2u, 2u, ValueType::DOUBLE, mr);
+    EXPECT_THROW(require2DMatrix(v3d, "fn", "A", 1), Error);
+
+    // O(1) integer fast paths + NaN/Inf ordering with Nonnegative | Finite
+    Value u8Mat = Value::matrix(2u, 2u, ValueType::UINT8, mr);
+    requireNumeric(u8Mat, "fn", "u", 1, Attr::Nonnegative | Attr::Finite | Attr::NonNan | Attr::Integer);
+    Value nanNegTest = Value::matrix(1u, 2u, ValueType::DOUBLE, mr);
+    nanNegTest.doubleDataMut()[0] = 1.0;
+    nanNegTest.doubleDataMut()[1] = keel::Limits<keel::f64>::quiet_nan();
+    ArgVoice vFlux;
+    vFlux.negative = "mustBeNonnegative";
+    vFlux.notFinite = "mustBeFinite";
+    try {
+        require(nanNegTest, "spectralFlux", "f", 2, kNumericLogical, Attr::Nonnegative | Attr::Finite, vFlux);
+        FAIL();
+    } catch (const Error &e) {
+        EXPECT_STREQ(e.identifier().c_str(), "numkit:spectralFlux:mustBeNonnegative");
+    }
+    nanNegTest.doubleDataMut()[1] = keel::Limits<keel::f64>::infinity();
+    try {
+        require(nanNegTest, "spectralFlux", "f", 2, kNumericLogical, Attr::Nonnegative | Attr::Finite, vFlux);
+        FAIL();
+    } catch (const Error &e) {
+        EXPECT_STREQ(e.identifier().c_str(), "numkit:spectralFlux:mustBeFinite");
+    }
+
+    // expectedComplex & expectedTextScalar & requireStruct
+    EXPECT_EQ(expectedComplex(cpxScalar, 3, "W", "czt", "wNotScalar"), keel::c64(2.0, 1.0));
+    EXPECT_THROW(expectedComplex(vecRow, 3, "W", "czt", "wNotScalar"), Error);
+    EXPECT_EQ(expectedTextScalar(Value::fromString("abc", mr), 2, "name", "odeget"), "abc");
+    EXPECT_EQ(expectedTextScalar(Value::stringScalar("xyz", mr), 2, "name", "odeget"), "xyz");
+    EXPECT_THROW(expectedTextScalar(Value::scalar(1.0, mr), 2, "name", "odeget"), Error);
+    requireStruct(Value::structure(mr), "odeget", "options", 1);
+    EXPECT_THROW(requireStruct(Value::scalar(1.0, mr), "odeget", "options", 1), Error);
+}
+
 } // namespace
 

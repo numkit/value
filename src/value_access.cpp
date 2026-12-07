@@ -216,6 +216,18 @@ keel::f64 Value::toScalar() const
     throw numkit::Error(
         keel::format_small<96>("Cannot convert {} to scalar", mtypeName(type())).c_str());
 }
+keel::c64 Value::toComplexScalar() const
+{
+    if (heap_ == nullptr)
+        return keel::c64(scalar_, 0.0);
+    if (heap_ == logicalTrueTag())
+        return keel::c64(1.0, 0.0);
+    if (heap_ == logicalFalseTag())
+        return keel::c64(0.0, 0.0);
+    if (isHeap() && heap_->type == ValueType::COMPLEX && heap_->dims.isScalar() && heap_->buffer)
+        return *heap_->buffer->as<keel::c64>();
+    return keel::c64(toScalar(), 0.0);
+}
 bool Value::toBool() const
 {
     // MATLAB: a NaN in a conditional ("if"/"while"/logical()) is an error,

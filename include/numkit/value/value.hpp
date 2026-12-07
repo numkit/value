@@ -368,6 +368,7 @@ public:
     keel::usize numel() const;
     bool isScalar() const;
     bool isEmpty() const;
+    bool isNonEmptyVector() const noexcept { return numel() > 0u && dims().isVector(); }
     bool isNumeric() const;
 
     bool isUnset() const { return heap_ == emptyTag(); }
@@ -418,6 +419,7 @@ public:
     const keel::u8  *logicalData() const;
     const char      *charData() const;
     keel::f64 toScalar() const;
+    keel::c64 toComplexScalar() const;
     bool toBool() const;
     keel::StringRef asStringRef() const;
     keel::String toString(keel::Allocator *alloc = nullptr) const;
