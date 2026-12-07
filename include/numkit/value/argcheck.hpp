@@ -541,3 +541,5 @@ void forEachNvPair(keel::ArrayRef<Value> in, keel::usize start,
 }
 
 } // namespace numkit::argcheck
+
+#include <numkit/value/arg_parser.hpp>

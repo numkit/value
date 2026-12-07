@@ -1,0 +1,402 @@
+#include <gtest/gtest.h>
+
+#include <keel/core.h>
+#include <keel/memory.h>
+#include <keel/optional.h>
+#include <keel/ref.h>
+#include <keel/string.h>
+
+#include <numkit/value/argcheck.hpp>
+#include <numkit/value/error.hpp>
+#include <numkit/value/value.hpp>
+
+namespace {
+
+using numkit::Error;
+using numkit::Value;
+using numkit::argcheck::ArgParser;
+using numkit::argcheck::EnumChoice;
+using numkit::argcheck::isTextScalar;
+using numkit::argcheck::optBool;
+using numkit::argcheck::optCustom;
+using numkit::argcheck::optEnum;
+using numkit::argcheck::optFlag;
+using numkit::argcheck::optInt;
+using numkit::argcheck::optPair;
+using numkit::argcheck::optReal;
+using numkit::argcheck::optSize;
+using numkit::argcheck::optString;
+using numkit::argcheck::optValue;
+
+enum class Mode {
+    Fast,
+    Accurate,
+    Balanced,
+};
+
+constexpr EnumChoice<Mode> kModes[] = {
+    {"fast", Mode::Fast},
+    {"accurate", Mode::Accurate},
+    {"balanced", Mode::Balanced},
+};
+
+TEST(ArgParserTest, TextScalarPredicate)
+{
+    auto *mr = keel::default_allocator();
+    EXPECT_TRUE(isTextScalar(Value::fromString("abc", mr)));
+    EXPECT_TRUE(isTextScalar(Value::fromString("", mr)));
+    EXPECT_TRUE(isTextScalar(Value::stringScalar("abc", mr)));
+
+    Value mat2d = Value::matrix(2u, 3u, numkit::ValueType::CHAR, mr);
+    EXPECT_FALSE(isTextScalar(mat2d));
+
+    Value emptyStr = Value::stringArray(0u, 0u, mr);
+    EXPECT_FALSE(isTextScalar(emptyStr));
+
+    Value arrStr = Value::stringArray(1u, 2u, mr);
+    EXPECT_FALSE(isTextScalar(arrStr));
+
+    EXPECT_FALSE(isTextScalar(Value::scalar(1.0, mr)));
+    EXPECT_FALSE(isTextScalar(Value::structure(mr)));
+}
+
+TEST(ArgParserTest, OptIntAndSizeValidation)
+{
+    auto *mr = keel::default_allocator();
+    keel::i32 n = 13;
+    keel::usize len = 64u;
+    bool seenN = false;
+
+    Value args[] = {
+        Value::fromString("NumCoeffs", mr), Value::scalar(20.0, mr),
+        Value::stringScalar("FFTLength", mr), Value::scalar(256.0, mr),
+    };
+    ArgParser p(args, "testFn", 2u);
+    p.parse(
+        optInt(n, "NumCoeffs", 2.0, 50.0).track(seenN).tag("BadN"),
+        optSize(len, "FFTLength", 1.0)
+    );
+    EXPECT_EQ(n, 20);
+    EXPECT_EQ(len, 256u);
+    EXPECT_TRUE(seenN);
+
+    Value badRange[] = {Value::fromString("NumCoeffs", mr), Value::scalar(1.0, mr)};
+    ArgParser pBadRange(badRange, "testFn", 2u);
+    try {
+        pBadRange.parse(optInt(n, "NumCoeffs", 2.0).tag("BadN"));
+        FAIL() << "Expected Error";
+    } catch (const Error &e) {
+        EXPECT_STREQ(e.identifier().c_str(), "numkit:testFn:BadN");
+    }
+
+    Value badInt[] = {Value::fromString("NumCoeffs", mr), Value::scalar(2.5, mr)};
+    ArgParser pBadInt(badInt, "testFn", 2u);
+    EXPECT_THROW(pBadInt.parse(optInt(n, "NumCoeffs", 2.0)), Error);
+
+    Value badNeg[] = {Value::fromString("FFTLength", mr), Value::scalar(-4.0, mr)};
+    ArgParser pBadNeg(badNeg, "testFn", 2u);
+    EXPECT_THROW(pBadNeg.parse(optSize(len, "FFTLength", 1.0)), Error);
+}
+
+TEST(ArgParserTest, OptRealExclusiveAndNonFinite)
+{
+    auto *mr = keel::default_allocator();
+    keel::f64 thresh = 0.5;
+    keel::Optional<keel::f64> gain;
+
+    Value args[] = {
+        Value::fromString("Threshold", mr), Value::scalar(0.0, mr),
+        Value::fromString("Gain", mr), Value::scalar(1.5, mr),
+    };
+    ArgParser p(args, "testFn", 2u);
+    p.parse(
+        optReal(thresh, "Threshold", 0.0, 1.0, true, false),
+        optReal(gain, "Gain").minBound(0.0, false)
+    );
+    EXPECT_DOUBLE_EQ(thresh, 0.0);
+    ASSERT_TRUE(gain.has_value());
+    EXPECT_DOUBLE_EQ(*gain, 1.5);
+
+    Value eqHi[] = {Value::fromString("Threshold", mr), Value::scalar(1.0, mr)};
+    ArgParser pHi(eqHi, "testFn", 2u);
+    EXPECT_THROW(pHi.parse(optReal(thresh, "Threshold", 0.0, 1.0, true, false)), Error);
+
+    Value infVal[] = {
+        Value::fromString("Gain", mr),
+        Value::scalar(keel::Limits<keel::f64>::infinity(), mr),
+    };
+    ArgParser pInf(infVal, "testFn", 2u);
+    EXPECT_THROW(pInf.parse(optReal(gain, "Gain")), Error);
+}
+
+TEST(ArgParserTest, OptBoolStringValueAndFlag)
+{
+    auto *mr = keel::default_allocator();
+    bool flag = false;
+    bool normalize = false;
+    keel::String title;
+    keel::Optional<Value> win;
+
+    Value w = Value::matrix(4u, 1u, numkit::ValueType::DOUBLE, mr);
+    Value args[] = {
+        Value::fromString("Verbose", mr),
+        Value::fromString("Normalize", mr), Value::logicalScalar(true, mr),
+        Value::fromString("Title", mr), Value::stringScalar("hello", mr),
+        Value::fromString("Window", mr), w,
+    };
+    ArgParser p(args, "testFn", 2u);
+    p.parse(
+        optFlag(flag, "Verbose"),
+        optBool(normalize, "Normalize"),
+        optString(title, "Title"),
+        optValue(win, "Window")
+    );
+    EXPECT_TRUE(flag);
+    EXPECT_TRUE(normalize);
+    EXPECT_STREQ(title.c_str(), "hello");
+    ASSERT_TRUE(win.has_value());
+    EXPECT_EQ(win->numel(), 4u);
+
+    Value badBool[] = {Value::fromString("Normalize", mr), Value::scalar(2.0, mr)};
+    ArgParser pBadBool(badBool, "testFn", 2u);
+    EXPECT_THROW(pBadBool.parse(optBool(normalize, "Normalize")), Error);
+
+    Value badStr[] = {Value::fromString("Title", mr), Value::scalar(123.0, mr)};
+    ArgParser pBadStr(badStr, "testFn", 2u);
+    EXPECT_THROW(pBadStr.parse(optString(title, "Title")), Error);
+}
+
+TEST(ArgParserTest, OptEnumPrefixAliasAndExact)
+{
+    auto *mr = keel::default_allocator();
+    keel::Optional<Mode> mode;
+    bool seen = false;
+
+    Value args[] = {Value::fromString("m", mr), Value::fromString("acc", mr)};
+    ArgParser p(args, "testFn", 2u);
+    p.parse(optEnum(mode, "Method", kModes).alias("m").track(seen));
+    ASSERT_TRUE(mode.has_value());
+    EXPECT_EQ(*mode, Mode::Accurate);
+    EXPECT_TRUE(seen);
+
+    Value noPrefixVal[] = {Value::fromString("Method", mr), Value::fromString("acc", mr)};
+    ArgParser pNoPre(noPrefixVal, "testFn", 2u);
+    EXPECT_THROW(pNoPre.parse(optEnum(mode, "Method", kModes).allowValuePrefix(false)), Error);
+}
+
+TEST(ArgParserTest, OptPairAndCustom)
+{
+    auto *mr = keel::default_allocator();
+    keel::f64 lo = 50.0;
+    keel::f64 hi = 400.0;
+    keel::i32 norm = 2;
+
+    Value range = Value::matrix(1u, 2u, numkit::ValueType::DOUBLE, mr);
+    range.doubleDataMut()[0] = 80.0;
+    range.doubleDataMut()[1] = 250.0;
+
+    Value args[] = {
+        Value::fromString("Range", mr), range,
+        Value::fromString("NormType", mr), Value::scalar(1.0, mr),
+    };
+    ArgParser p(args, "testFn", 2u);
+    p.parse(
+        optPair(lo, hi, "Range").positive().ordered(),
+        optCustom("NormType", [&](const Value &v, keel::i32 pos, keel::StringRef fn) {
+            const keel::f64 d = numkit::argcheck::expectedReal(v, pos, "NormType", fn);
+            if (d != 1.0 && d != 2.0)
+                throw Error("bad norm", 0, 0, fn, "", "numkit:testFn:BadNorm");
+            norm = keel::as<keel::i32>(d);
+        })
+    );
+    EXPECT_DOUBLE_EQ(lo, 80.0);
+    EXPECT_DOUBLE_EQ(hi, 250.0);
+    EXPECT_EQ(norm, 1);
+
+    Value badOrder = Value::matrix(1u, 2u, numkit::ValueType::DOUBLE, mr);
+    badOrder.doubleDataMut()[0] = 300.0;
+    badOrder.doubleDataMut()[1] = 100.0;
+    Value argsBad[] = {Value::fromString("Range", mr), badOrder};
+    ArgParser pBad(argsBad, "testFn", 2u);
+    EXPECT_THROW(pBad.parse(optPair(lo, hi, "Range").positive().ordered()), Error);
+}
+
+TEST(ArgParserTest, PrefixDisambiguationAndErrors)
+{
+    auto *mr = keel::default_allocator();
+    keel::f64 r = 0.0;
+    keel::i32 rm = 0;
+    keel::i32 rec = 0;
+
+    // Exact match 'Range' must beat prefix collision with 'RangeMode'.
+    Value exactArgs[] = {Value::fromString("Range", mr), Value::scalar(10.0, mr)};
+    ArgParser pExact(exactArgs, "testFn", 2u);
+    pExact.parse(optReal(r, "Range"), optInt(rm, "RangeMode"));
+    EXPECT_DOUBLE_EQ(r, 10.0);
+
+    // Ambiguous prefix 'R' matches Range, RangeMode, Rect.
+    Value ambigArgs[] = {Value::fromString("R", mr), Value::scalar(1.0, mr)};
+    ArgParser pAmbig(ambigArgs, "testFn", 2u);
+    EXPECT_THROW(pAmbig.parse(optReal(r, "Range"), optInt(rm, "RangeMode"), optInt(rec, "Rect")), Error);
+
+    // Empty key rejects cleanly (no prefix match).
+    Value emptyKey[] = {Value::fromString("", mr), Value::scalar(1.0, mr)};
+    ArgParser pEmpty(emptyKey, "testFn", 2u);
+    EXPECT_THROW(pEmpty.parse(optReal(r, "Range")), Error);
+
+    // Missing value rejects cleanly.
+    Value oddArgs[] = {Value::fromString("Range", mr)};
+    ArgParser pOdd(oddArgs, "testFn", 2u);
+    EXPECT_THROW(pOdd.parse(optReal(r, "Range")), Error);
+
+    // Non-text key rejects cleanly.
+    Value numKey[] = {Value::scalar(5.0, mr), Value::scalar(1.0, mr)};
+    ArgParser pNumKey(numKey, "testFn", 2u);
+    EXPECT_THROW(pNumKey.parse(optReal(r, "Range")), Error);
+}
+
+TEST(ArgParserTest, StructAndPositionalSupport)
+{
+    auto *mr = keel::default_allocator();
+    Value st = Value::structure(mr);
+    st.field("NumCoeffs") = Value::scalar(8.0, mr);
+    st.field("Method") = Value::fromString("fast", mr);
+
+    keel::f64 pct = 0.95;
+    keel::i32 nc = 13;
+    Mode mode = Mode::Balanced;
+
+    Value args[] = {
+        Value::scalar(0.85, mr),
+        st,
+        Value::fromString("NumCoeffs", mr), Value::scalar(12.0, mr),
+    };
+    ArgParser p(args, "testFn", 3u);
+    EXPECT_TRUE(p.optionalPositionalReal(pct, "Threshold"));
+    p.allowStruct(true).parse(
+        optInt(nc, "NumCoeffs", 2.0),
+        optEnum(mode, "Method", kModes)
+    );
+    EXPECT_DOUBLE_EQ(pct, 0.85);
+    EXPECT_EQ(nc, 12);
+    EXPECT_EQ(mode, Mode::Fast);
+}
+
+TEST(ArgParserTest, LeadingStructsAndRawNvPairs)
+{
+    auto *mr = keel::default_allocator();
+    Value s1 = Value::structure(mr);
+    s1.field("RelTol") = Value::scalar(1e-4, mr);
+    Value s2 = Value::structure(mr);
+    s2.field("AbsTol") = Value::scalar(1e-8, mr);
+
+    Value args[] = {s1, s2, Value::fromString("MaxStep", mr), Value::scalar(0.1, mr)};
+    ArgParser p(args, "odeset", 1u);
+
+    Value out = Value::structure(mr);
+    p.consumeLeadingStructs([&](const Value &s) {
+        for (const auto &fn : s.fieldNamesInOrder())
+            out.field(fn) = s.field(fn);
+    });
+    p.forEachRawNvPair([&](keel::StringRef k, const Value &v) {
+        out.field(k) = v;
+    });
+
+    EXPECT_DOUBLE_EQ(out.field("RelTol").toScalar(), 1e-4);
+    EXPECT_DOUBLE_EQ(out.field("AbsTol").toScalar(), 1e-8);
+    EXPECT_DOUBLE_EQ(out.field("MaxStep").toScalar(), 0.1);
+}
+
+TEST(ArgParserTest, SlotParserTrailingEnumAndMiddleUnset)
+{
+    using numkit::argcheck::SlotParser;
+    auto *mr = keel::default_allocator();
+
+    static constexpr EnumChoice<bool> kSymChoices[] = {
+        {"symmetric", true},
+        {"nonsymmetric", false},
+    };
+    static constexpr EnumChoice<bool> kDataTypeChoices[] = {
+        {"double", false},
+        {"native", true},
+    };
+
+    // Trim trailing Value() while preserving middle Value() placeholder (ifft(M, Value(), 1, "symmetric")).
+    const Value unset;
+    const Value dimArg = Value::scalar(1.0, mr);
+    const Value symArg = Value::fromString("symmetric", mr);
+
+    bool symmetric = false;
+    keel::i32 nVal = -1;
+    SlotParser s1("ifft", 2u, unset, dimArg, symArg);
+    EXPECT_EQ(s1.remaining(), 3u);
+    EXPECT_TRUE(s1.consumeTrailingEnum(symmetric, kSymChoices, "symflag", "badOption", false));
+    EXPECT_TRUE(symmetric);
+    EXPECT_EQ(s1.remaining(), 2u);
+    EXPECT_FALSE(s1.optionalInt(nVal, "n"));
+    EXPECT_EQ(nVal, -1);
+    const Value *gotDim = s1.consumeIfPresent(false);
+    EXPECT_EQ(gotDim, &dimArg);
+    s1.expectEnd("badOption");
+
+    // Trailing Value() trimmed; [] placeholder omitted when treatEmptyAsOmitted=true.
+    const Value emptyArg = Value::matrix(0u, 0u, numkit::ValueType::DOUBLE, mr);
+    SlotParser s2("xcorr", 2u, emptyArg, unset, unset);
+    EXPECT_EQ(s2.remaining(), 1u);
+    EXPECT_EQ(s2.consumeIfPresent(true), nullptr);
+    s2.expectEnd();
+
+    // Pointer identity preserved (zero-copy) + optionalInt reads integer.
+    const Value yMat = Value::matrix(2u, 2u, numkit::ValueType::DOUBLE, mr);
+    const Value lagArg = Value::scalar(4.0, mr);
+    SlotParser s3("xcorr", 2u, yMat, lagArg, unset);
+    EXPECT_EQ(s3.consumeIfPresent(true), &yMat);
+    keel::i32 maxlag = -1;
+    EXPECT_TRUE(s3.optionalInt(maxlag, "maxlag"));
+    EXPECT_EQ(maxlag, 4);
+    s3.expectEnd();
+
+    // Invalid trailing enum rejects immediately with expected identifier.
+    const Value badStr = Value::fromString("foobar", mr);
+    bool nativeType = false;
+    SlotParser sBadEnum("audioread", 2u, badStr, unset);
+    try {
+        sBadEnum.consumeTrailingEnum(nativeType, kDataTypeChoices, "dataType", "dataType");
+        FAIL() << "Expected Error";
+    } catch (const Error &e) {
+        EXPECT_STREQ(e.identifier().c_str(), "numkit:audioread:dataType");
+    }
+
+    // Reversed order ('native', [1 10]) fails cleanly when positional slot is left unconsumed -> expectEnd.
+    const Value natArg = Value::fromString("native", mr);
+    const Value rangeArg = Value::matrix(1u, 2u, numkit::ValueType::DOUBLE, mr);
+    SlotParser sRev("audioread", 2u, natArg, rangeArg);
+    EXPECT_FALSE(sRev.consumeTrailingEnum(nativeType, kDataTypeChoices, "dataType", "dataType"));
+    EXPECT_EQ(sRev.consumeIfPresent(true), &natArg);
+    EXPECT_EQ(sRev.consumeIfPresent(true), &rangeArg);
+    SlotParser sExcess("audioread", 2u, rangeArg, natArg);
+    EXPECT_TRUE(sExcess.consumeTrailingEnum(nativeType, kDataTypeChoices, "dataType", "dataType"));
+    EXPECT_THROW(sExcess.expectEnd(), Error);
+}
+
+TEST(ArgParserTest, ArgParserTrailingEnumAndExpectEnd)
+{
+    auto *mr = keel::default_allocator();
+    Mode m = Mode::Fast;
+    Value args[] = {Value::scalar(10.0, mr), Value::fromString("acc", mr)};
+    ArgParser p(args, "testFn", 2u);
+    EXPECT_TRUE(p.consumeTrailingEnum(m, kModes, "Mode"));
+    EXPECT_EQ(m, Mode::Accurate);
+    keel::f64 x = 0.0;
+    EXPECT_TRUE(p.optionalPositionalReal(x, "x"));
+    EXPECT_DOUBLE_EQ(x, 10.0);
+    p.expectEnd();
+
+    Value badOrder[] = {Value::fromString("acc", mr), Value::scalar(10.0, mr)};
+    ArgParser pBad(badOrder, "testFn", 2u);
+    EXPECT_FALSE(pBad.consumeTrailingEnum(m, kModes, "Mode"));
+    EXPECT_THROW(pBad.expectEnd(), Error);
+}
+
+} // namespace
+

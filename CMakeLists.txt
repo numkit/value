@@ -129,6 +129,17 @@ if(NUMKIT_VALUE_BUILD_TESTS AND NUMKIT_BUILD_TESTS)
         FetchContent_MakeAvailable(googletest)
     endif()
 
+    add_executable(numkit_value_test
+        tests/arg_parser_test.cpp
+    )
+    target_link_libraries(numkit_value_test PRIVATE numkit_value GTest::gtest_main)
+    if(MSVC)
+        target_compile_options(numkit_value_test PRIVATE /W4 /MP /bigobj)
+    else()
+        target_compile_options(numkit_value_test PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME numkit_value_test COMMAND numkit_value_test)
+
     add_executable(numkit_value_c_test
         tests/c_api/value_c_api.cpp
     )
