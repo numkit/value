@@ -366,4 +366,56 @@ Value Value::permMatrixToRowVec1(keel::Allocator *alloc) const
     return p;
 }
 
+Value Value::unwrapSingletonCells() const
+{
+    Value u = *this;
+    while (u.isCell() && u.numel() == 1u) {
+        Value inner = u.cellAt(0u);
+        u = keel::move(inner);
+    }
+    return u;
+}
+
+Value Value::cellFromGrid(keel::usize rows, keel::usize cols, keel::Allocator *alloc,
+                          keel::FunctionRef<Value(keel::usize r, keel::usize c)> fn)
+{
+    Value out = cell(rows, cols, alloc);
+    for (keel::usize c = 0u; c < cols; ++c) {
+        for (keel::usize r = 0u; r < rows; ++r) {
+            out.cellAt(c * rows + r) = fn(r, c);
+        }
+    }
+    return out;
+}
+
+Value Value::indexRows(const keel::usize *rowIds, keel::usize rowCount, keel::Allocator *alloc) const
+{
+    const keel::usize cols = dims().cols();
+    if (cols == 0u) return matrix(rowCount, 0u, type(), alloc);
+    keel::ArenaTemp scratch = keel::get_scratch(alloc);
+    auto allCols = scratch.alloc_slice<keel::usize>(cols);
+    for (keel::usize c = 0u; c < cols; ++c) allCols[c] = c;
+    return indexGet2D(rowIds, rowCount, allCols.data(), cols, alloc);
+}
+
+Value Value::indexCols(const keel::usize *colIds, keel::usize colCount, keel::Allocator *alloc) const
+{
+    const keel::usize rows = dims().rows();
+    if (rows == 0u) return matrix(0u, colCount, type(), alloc);
+    keel::ArenaTemp scratch = keel::get_scratch(alloc);
+    auto allRows = scratch.alloc_slice<keel::usize>(rows);
+    for (keel::usize r = 0u; r < rows; ++r) allRows[r] = r;
+    return indexGet2D(allRows.data(), rows, colIds, colCount, alloc);
+}
+
+void Value::fillDimsOutputs(keel::ArrayRef<keel::usize> dims, keel::usize nargout,
+                            keel::MutArrayRef<Value> outs, keel::Allocator *alloc)
+{
+    const keel::usize k = keel::min(nargout, outs.size());
+    for (keel::usize i = 0u; i < k; ++i) {
+        const keel::usize d = (i < dims.size()) ? dims[i] : 1u;
+        outs[i] = scalar(keel::as<keel::f64>(d), alloc);
+    }
+}
+
 } // namespace numkit

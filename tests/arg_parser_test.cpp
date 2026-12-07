@@ -803,6 +803,48 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     EXPECT_DOUBLE_EQ(pback.doubleData()[0], 2.0);
     EXPECT_DOUBLE_EQ(pback.doubleData()[1], 3.0);
     EXPECT_DOUBLE_EQ(pback.doubleData()[2], 1.0);
+
+    // unwrapSingletonCells
+    Value c1 = Value::cell(1u, 1u, mr);
+    c1.cellAt(0u) = Value::scalar(42.0, mr);
+    Value c2 = Value::cell(1u, 1u, mr);
+    c2.cellAt(0u) = c1;
+    EXPECT_DOUBLE_EQ(c2.unwrapSingletonCells().toScalar(), 42.0);
+
+    // cellFromGrid
+    Value grid = Value::cellFromGrid(2u, 3u, mr, [&](keel::usize r, keel::usize c) {
+        return Value::scalar(keel::as<keel::f64>(r * 10u + c), mr);
+    });
+    EXPECT_EQ(grid.dims().rows(), 2u);
+    EXPECT_EQ(grid.dims().cols(), 3u);
+    EXPECT_DOUBLE_EQ(grid.cellAt(0u).toScalar(), 0.0);
+    EXPECT_DOUBLE_EQ(grid.cellAt(1u).toScalar(), 10.0);
+    EXPECT_DOUBLE_EQ(grid.cellAt(5u).toScalar(), 12.0);
+
+    // indexRows & indexCols
+    Value mat = Value::matrix(3u, 3u, ValueType::DOUBLE, mr);
+    for (keel::usize i = 0u; i < 9u; ++i) mat.doubleDataMut()[i] = keel::as<keel::f64>(i + 1u);
+    const keel::usize rIds[] = {2u, 0u};
+    Value rSub = mat.indexRows(rIds, 2u, mr);
+    EXPECT_EQ(rSub.dims().rows(), 2u);
+    EXPECT_EQ(rSub.dims().cols(), 3u);
+    EXPECT_DOUBLE_EQ(rSub.doubleData()[0], 3.0);
+    EXPECT_DOUBLE_EQ(rSub.doubleData()[1], 1.0);
+    const keel::usize cIds[] = {1u};
+    Value cSub = mat.indexCols(cIds, 1u, mr);
+    EXPECT_EQ(cSub.dims().rows(), 3u);
+    EXPECT_EQ(cSub.dims().cols(), 1u);
+    EXPECT_DOUBLE_EQ(cSub.doubleData()[0], 4.0);
+    EXPECT_DOUBLE_EQ(cSub.doubleData()[2], 6.0);
+
+    // fillDimsOutputs
+    Value dOuts[3];
+    const keel::usize dimsArr[] = {4u, 7u};
+    Value::fillDimsOutputs(keel::ArrayRef<keel::usize>(dimsArr, 2u), 3u,
+                           keel::MutArrayRef<Value>(dOuts, 3u), mr);
+    EXPECT_DOUBLE_EQ(dOuts[0].toScalar(), 4.0);
+    EXPECT_DOUBLE_EQ(dOuts[1].toScalar(), 7.0);
+    EXPECT_DOUBLE_EQ(dOuts[2].toScalar(), 1.0);
 }
 
 } // namespace

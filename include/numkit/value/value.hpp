@@ -4,6 +4,7 @@
 
 #include <keel/arena.h>
 #include <keel/complex.h>
+#include <keel/function_ref.h>
 #include <keel/math.h>
 #include <keel/md_ref.h>
 #include <keel/ref.h>
@@ -713,6 +714,31 @@ public:
     [[nodiscard]] Value sliceCols(keel::usize firstCol,
                                   keel::usize numCols,
                                   keel::Allocator *alloc = nullptr) const;
+
+    /// Unwrap nested 1-element cell wrappers (`{{x}} -> x`).
+    [[nodiscard]] Value unwrapSingletonCells() const;
+
+    /// Construct a `rows x cols` cell array by invoking `fn(r, c)` in column-major order.
+    [[nodiscard]] static Value cellFromGrid(keel::usize rows,
+                                            keel::usize cols,
+                                            keel::Allocator *alloc,
+                                            keel::FunctionRef<Value(keel::usize r, keel::usize c)> fn);
+
+    /// Select specified 0-based rows across all columns of a 2-D array.
+    [[nodiscard]] Value indexRows(const keel::usize *rowIds,
+                                  keel::usize rowCount,
+                                  keel::Allocator *alloc = nullptr) const;
+
+    /// Select specified 0-based columns across all rows of a 2-D array.
+    [[nodiscard]] Value indexCols(const keel::usize *colIds,
+                                  keel::usize colCount,
+                                  keel::Allocator *alloc = nullptr) const;
+
+    /// Populate multi-output `size()`-style dimension scalars (`outs[i] = dims[i]` or `1`).
+    static void fillDimsOutputs(keel::ArrayRef<keel::usize> dims,
+                                keel::usize nargout,
+                                keel::MutArrayRef<Value> outs,
+                                keel::Allocator *alloc = nullptr);
 
     /// Allocate `Dst` output matching `src.dims()`, zeroing empties without invoking `fn(dst, n)`.
     template <class Dst, class Fn>
