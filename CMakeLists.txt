@@ -51,6 +51,7 @@ add_library(numkit_value STATIC
     src/value_index_set_nd.cpp
     src/value_marshal.cpp
     src/value_object.cpp
+    src/value_permute.cpp
     src/value_shape.cpp
     src/value_type.cpp
 )
@@ -132,6 +133,7 @@ if(NUMKIT_VALUE_BUILD_TESTS AND NUMKIT_BUILD_TESTS)
 
     add_executable(numkit_value_test
         tests/arg_parser_test.cpp
+        tests/shape_ops_test.cpp
     )
     target_link_libraries(numkit_value_test PRIVATE numkit_value GTest::gtest_main)
     if(MSVC)

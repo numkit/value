@@ -1,0 +1,373 @@
+#include "value_internal.hpp"
+
+#include <keel/algo.h>
+#include <keel/arena.h>
+#include <keel/array.h>
+#include <keel/format.h>
+#include <keel/math.h>
+#include <keel/tensor_layout.h>
+
+namespace numkit {
+
+namespace {
+
+void validatePermOrder(const keel::i32 *perm, keel::usize n, const char *fn)
+{
+    if (n == 0u) {
+        throw Error(keel::format("{}: perm vector must not be empty", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:emptyPerm", fn));
+    }
+    if (n > Dims::kMaxRank) {
+        throw Error(keel::format("{}: perm length exceeds 32", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:tooManyDims", fn));
+    }
+    keel::i32 sorted[Dims::kMaxRank];
+    for (keel::usize i = 0u; i < n; ++i) sorted[i] = perm[i];
+    keel::sort(sorted, sorted + n);
+    for (keel::usize i = 0u; i < n; ++i) {
+        if (sorted[i] != keel::as<keel::i32>(i + 1u)) {
+            throw Error(keel::format("{}: perm must be a permutation of 1..N", fn),
+                        0, 0, fn, "", keel::format("numkit:{}:badPerm", fn));
+        }
+    }
+}
+
+void copyCellOrStringElem(Value &dst, keel::usize dstIdx, const Value &src, keel::usize srcIdx)
+{
+    if (src.type() == ValueType::STRING)
+        dst.stringElemSet(dstIdx, src.stringElem(srcIdx));
+    else
+        dst.cellAt(dstIdx) = src.cellAt(srcIdx);
+}
+
+bool typeHasMissing(ValueType t) noexcept
+{
+    return t == ValueType::DOUBLE || t == ValueType::SINGLE;
+}
+
+} // namespace
+
+Value Value::permute(keel::ArrayRef<keel::i32> order1Based, keel::Allocator *alloc) const
+{
+    const keel::usize n = order1Based.size();
+    validatePermOrder(order1Based.data(), n, "permute");
+
+    const auto &dd = dims();
+    const keel::i32 inNd = keel::max<keel::i32>(dd.ndim(), keel::as<keel::i32>(n));
+    if (inNd > Dims::kMaxRank) {
+        throw Error("permute: rank exceeds 32",
+                    0, 0, "permute", "", "numkit:permute:tooManyDims");
+    }
+
+    keel::i32 p[Dims::kMaxRank];
+    keel::usize p0[Dims::kMaxRank];
+    keel::usize inDims[Dims::kMaxRank];
+    keel::usize outDimsArr[Dims::kMaxRank];
+    for (keel::i32 i = 0; i < inNd; ++i) {
+        p[i] = (i < keel::as<keel::i32>(n)) ? order1Based[keel::as<keel::usize>(i)] : (i + 1);
+        p0[i] = keel::as<keel::usize>(p[i] - 1);
+    }
+    for (keel::i32 i = 0; i < inNd; ++i) inDims[i] = dd.dim(i);
+    for (keel::i32 k = 0; k < inNd; ++k) outDimsArr[k] = inDims[p[k] - 1];
+
+    if (isObject()) {
+        Dims outDimsObj(outDimsArr, inNd);
+        if (numel() == 0u)
+            return objectGather(nullptr, outDimsObj, alloc);
+        keel::usize inStrides[Dims::kMaxRank];
+        computeStridesColMajor(Dims(inDims, inNd), inStrides);
+        keel::ArenaTemp scratch = keel::get_scratch(alloc);
+        keel::Array<keel::usize> map(numel(), scratch.allocator());
+        keel::usize outCoords[Dims::kMaxRank] = {0};
+        keel::usize dstOff = 0u;
+        do {
+            keel::usize srcOff = 0u;
+            for (keel::i32 k = 0; k < inNd; ++k)
+                srcOff += outCoords[k] * inStrides[p[k] - 1];
+            map[dstOff++] = srcOff;
+        } while (incrementCoords(outCoords, outDimsObj));
+        return objectGather(map.data(), outDimsObj, alloc);
+    }
+
+    const ValueType t = type();
+    if (t == ValueType::STRING || t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE) {
+        throw Error(keel::format("permute: does not support type '{}'", mtypeName(t)),
+                    0, 0, "permute", "", "numkit:permute:type");
+    }
+
+    if (t == ValueType::CELL) {
+        if (inNd > 2) {
+            throw Error("permute: cell array rank > 2 not supported",
+                        0, 0, "permute", "", "numkit:permute:cellND");
+        }
+        Value r = Value::cell(outDimsArr[0], inNd >= 2 ? outDimsArr[1] : 1u, alloc);
+        if (numel() == 0u) return r;
+        keel::usize inStrides[Dims::kMaxRank];
+        computeStridesColMajor(Dims(inDims, inNd), inStrides);
+        keel::usize outCoords[Dims::kMaxRank] = {0};
+        Dims outDimsObj(outDimsArr, inNd);
+        keel::usize dstOff = 0u;
+        do {
+            keel::usize srcOff = 0u;
+            for (keel::i32 k = 0; k < inNd; ++k)
+                srcOff += outCoords[k] * inStrides[p[k] - 1];
+            r.cellAt(dstOff) = cellAt(srcOff);
+            ++dstOff;
+        } while (incrementCoords(outCoords, outDimsObj));
+        return r;
+    }
+
+    bool isExactIdentity = (inNd == dd.ndim());
+    for (keel::i32 k = 0; k < inNd && isExactIdentity; ++k) {
+        if (p[k] != k + 1) isExactIdentity = false;
+    }
+    if (isExactIdentity) return *this;
+
+    Value r = Value::matrixNDUninit(outDimsArr, inNd, t, alloc);
+    r.setSingleComplex(isSingleComplex());
+    if (numel() == 0u) return r;
+
+    keel::permute_bytes_nd(
+        rawData(), r.rawDataMut(),
+        keel::ArrayRef<keel::usize>(inDims, keel::as<keel::usize>(inNd)),
+        keel::ArrayRef<keel::usize>(p0, keel::as<keel::usize>(inNd)),
+        elementSize(t), alloc);
+    return r;
+}
+
+Value Value::ipermute(keel::ArrayRef<keel::i32> order1Based, keel::Allocator *alloc) const
+{
+    const keel::usize n = order1Based.size();
+    validatePermOrder(order1Based.data(), n, "ipermute");
+    keel::i32 inv[Dims::kMaxRank];
+    for (keel::usize i = 0u; i < n; ++i)
+        inv[order1Based[i] - 1] = keel::as<keel::i32>(i + 1u);
+    return permute(keel::ArrayRef<keel::i32>(inv, n), alloc);
+}
+
+Value Value::flip(keel::i32 dim1Based, keel::Allocator *alloc) const
+{
+    keel::i32 axis = 0;
+    const auto &d = dims();
+    if (dim1Based <= 0) {
+        for (keel::i32 i = 0; i < d.ndim(); ++i) {
+            if (d.dim(i) > 1u) {
+                axis = i;
+                break;
+            }
+        }
+    } else {
+        axis = dim1Based - 1;
+    }
+
+    const ValueType t = type();
+    if (t == ValueType::CELL || t == ValueType::STRING) {
+        if (d.ndim() > 2) {
+            throw Error("flip: cell/string arrays support up to 2-D",
+                        0, 0, "flip", "", "numkit:flip:cellRank");
+        }
+        const keel::usize R = d.rows(), C = d.cols();
+        Value r = (t == ValueType::STRING) ? Value::stringArray(R, C, alloc) : Value::cell(R, C, alloc);
+        if (numel() == 0u) return r;
+        const keel::usize flipDim = (axis == 0) ? R : ((axis == 1) ? C : 1u);
+        if (axis > 1 || flipDim <= 1u) {
+            for (keel::usize i = 0u; i < numel(); ++i) copyCellOrStringElem(r, i, *this, i);
+            return r;
+        }
+        for (keel::usize c = 0u; c < C; ++c) {
+            for (keel::usize rr = 0u; rr < R; ++rr) {
+                const keel::usize outIdx = c * R + rr;
+                const keel::usize srcIdx = (axis == 0) ? (c * R + (R - 1u - rr))
+                                                       : ((C - 1u - c) * R + rr);
+                copyCellOrStringElem(r, outIdx, *this, srcIdx);
+            }
+        }
+        return r;
+    }
+
+    if (isObject()) {
+        const keel::i32 nd = d.ndim();
+        const keel::usize flipDim = (axis < nd) ? d.dim(axis) : 1u;
+        const keel::usize total = d.numel();
+        keel::ArenaTemp scratch = keel::get_scratch(alloc);
+        keel::Array<keel::usize> map(total, scratch.allocator());
+        if (flipDim <= 1u) {
+            for (keel::usize i = 0u; i < total; ++i) map[i] = i;
+        } else {
+            keel::usize B = 1u;
+            for (keel::i32 i = 0; i < axis; ++i) B *= d.dim(i);
+            keel::usize O = 1u;
+            for (keel::i32 i = axis + 1; i < nd; ++i) O *= d.dim(i);
+            for (keel::usize o = 0u; o < O; ++o) {
+                const keel::usize outerBase = o * flipDim * B;
+                for (keel::usize i = 0u; i < flipDim; ++i) {
+                    for (keel::usize b = 0u; b < B; ++b)
+                        map[outerBase + i * B + b] = outerBase + (flipDim - 1u - i) * B + b;
+                }
+            }
+        }
+        return objectGather(map.data(), d, alloc);
+    }
+
+    if (t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE) {
+        throw Error(keel::format("flip: ND fallback does not support type '{}'", mtypeName(t)),
+                    0, 0, "flip", "", "numkit:flip:typeND");
+    }
+
+    const keel::i32 nd = d.ndim();
+    if (nd > Dims::kMaxRank) {
+        throw Error("flip: rank exceeds 32", 0, 0, "flip", "", "numkit:flip:tooManyDims");
+    }
+
+    keel::usize outDimArr[Dims::kMaxRank];
+    for (keel::i32 i = 0; i < nd; ++i) outDimArr[i] = d.dim(i);
+    Value r = Value::matrixNDUninit(outDimArr, nd, t, alloc);
+    r.setSingleComplex(isSingleComplex());
+    if (numel() == 0u) return r;
+
+    const keel::usize flipDim = (axis < nd) ? d.dim(axis) : 1u;
+    keel::usize B = 1u;
+    for (keel::i32 i = 0; i < axis; ++i) B *= d.dim(i);
+    keel::usize O = 1u;
+    for (keel::i32 i = axis + 1; i < nd; ++i) O *= d.dim(i);
+
+    keel::flip_bytes_bno(rawData(), r.rawDataMut(), B, flipDim, O, elementSize(t));
+    return r;
+}
+
+Value Value::shiftdim(keel::i32 n, keel::Allocator *alloc) const
+{
+    if (n == 0) return *this;
+
+    const auto &d = dims();
+    const keel::i32 nd = d.ndim();
+
+    if (n > 0) {
+        const keel::i32 eff = (nd > 0) ? (n % nd) : 0;
+        if (eff == 0) return *this;
+        keel::i32 perm[Dims::kMaxRank];
+        for (keel::i32 i = 0; i < nd; ++i)
+            perm[i] = ((i + eff) % nd) + 1;
+        return permute(keel::ArrayRef<keel::i32>(perm, keel::as<keel::usize>(nd)), alloc);
+    }
+
+    const keel::i32 k = -n;
+    const keel::i32 newN = nd + k;
+    if (newN > Dims::kMaxRank) {
+        throw Error("shiftdim: rank exceeds 32",
+                    0, 0, "shiftdim", "", "numkit:shiftdim:tooManyDims");
+    }
+    keel::usize newDims[Dims::kMaxRank];
+    for (keel::i32 i = 0; i < k; ++i) newDims[i] = 1u;
+    for (keel::i32 i = 0; i < nd; ++i) newDims[k + i] = d.dim(i);
+    return reshapeDims(Dims(newDims, newN), alloc);
+}
+
+keel::Pair<Value, keel::i32> Value::shiftdimAuto(keel::Allocator *alloc) const
+{
+    const auto &d = dims();
+    const keel::i32 nd = d.ndim();
+    keel::i32 k = 0;
+    while (k < nd && d.dim(k) == 1u) ++k;
+    if (k == 0) return { *this, 0 };
+    if (k == nd) k = nd - 1;
+    if (k <= 0) return { *this, 0 };
+
+    Value y = shiftdim(k, alloc);
+    const auto &yd = y.dims();
+    const keel::i32 ny = yd.ndim();
+    keel::i32 newN = ny;
+    while (newN > 2 && yd.dim(newN - 1) == 1u) --newN;
+    if (newN < ny) {
+        keel::usize trimmed[Dims::kMaxRank];
+        for (keel::i32 i = 0; i < newN; ++i) trimmed[i] = yd.dim(i);
+        y = y.reshapeDims(Dims(trimmed, newN), alloc);
+    }
+    return { keel::move(y), k };
+}
+
+Value Value::standardizeMissing(const Value &indicator, keel::Allocator *alloc) const
+{
+    const keel::usize n = numel();
+    const ValueType T = type();
+    const ValueType IT = indicator.type();
+    const bool indNum = indicator.isNumeric() || indicator.isLogical();
+
+    if (T == ValueType::CHAR) {
+        const bool charRow = (IT == ValueType::CHAR) &&
+                             (indicator.numel() == 0u || indicator.dims().dim(0) <= 1u);
+        if (!charRow) {
+            throw Error("standardizeMissing: second argument must be a "
+                        "character row vector for char inputs",
+                        0, 0, "standardizeMissing", "",
+                        "numkit:standardizeMissing:indicatorsChar");
+        }
+        return *this;
+    }
+    if (!indNum) {
+        throw Error(keel::format("standardizeMissing: second argument must be numeric or "
+                                 "logical (got {})", mtypeName(IT)),
+                    0, 0, "standardizeMissing", "",
+                    "numkit:standardizeMissing:indicatorsDouble");
+    }
+
+    if (!typeHasMissing(T)) {
+        const bool intLike = (T != ValueType::SINGLE && T != ValueType::DOUBLE);
+        const bool compat = (IT == ValueType::DOUBLE) || indicator.isLogical() ||
+                            (intLike && IT == T);
+        if (!compat) {
+            throw Error(keel::format("standardizeMissing: second argument must be double for {} inputs",
+                                     mtypeName(T)),
+                        0, 0, "standardizeMissing", "",
+                        "numkit:standardizeMissing:indicatorsIntegerLogical");
+        }
+        return *this;
+    }
+    if (T == ValueType::SINGLE &&
+        !(IT == ValueType::DOUBLE || IT == ValueType::SINGLE || indicator.isLogical())) {
+        throw Error("standardizeMissing: second argument must be single or "
+                    "double for single inputs",
+                    0, 0, "standardizeMissing", "",
+                    "numkit:standardizeMissing:indicatorsDouble");
+    }
+
+    keel::ArenaTemp scratch = keel::get_scratch(alloc);
+    keel::Array<keel::f64> indVals(scratch.allocator());
+    if (!indicator.isEmpty()) {
+        indVals.reserve(indicator.numel());
+        const keel::ArrayRef<keel::f64> iv = indicator.viewDouble(scratch);
+        for (keel::f64 v : iv) {
+            if (!keel::is_nan(v)) indVals.push_back(v);
+        }
+    }
+
+    Value out = Value::like(*this, T, alloc);
+    if (n == 0u) return out;
+
+    if (T == ValueType::DOUBLE) {
+        const keel::f64 *src = doubleData();
+        keel::f64 *dst = out.doubleDataMut();
+        for (keel::usize i = 0u; i < n; ++i) {
+            const keel::f64 v = src[i];
+            bool hit = false;
+            for (keel::f64 ind : indVals) {
+                if (v == ind) { hit = true; break; }
+            }
+            dst[i] = hit ? keel::kNaN : v;
+        }
+    } else {
+        const keel::f32 *src = singleData();
+        keel::f32 *dst = out.singleDataMut();
+        for (keel::usize i = 0u; i < n; ++i) {
+            const keel::f32 v = src[i];
+            bool hit = false;
+            for (keel::f64 ind : indVals) {
+                if (v == keel::as<keel::f32>(ind)) { hit = true; break; }
+            }
+            dst[i] = hit ? keel::kNaNF : v;
+        }
+    }
+    return out;
+}
+
+} // namespace numkit

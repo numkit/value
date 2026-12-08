@@ -319,6 +319,18 @@ public:
     [[nodiscard]] Value orientVector(bool asColumn, keel::Allocator *alloc = nullptr) const;
     /// Zero-copy COW slice view over a contiguous element span `[elemOffset, elemOffset + sliceDims.numel())`.
     Value makeSliceView(const Dims &sliceDims, keel::usize elemOffset, keel::Allocator *alloc = nullptr) const;
+    /// Permute array dimensions according to 1-based dimension order `order1Based`.
+    [[nodiscard]] Value permute(keel::ArrayRef<keel::i32> order1Based, keel::Allocator *alloc = nullptr) const;
+    /// Inverse-permute array dimensions according to 1-based dimension order `order1Based`.
+    [[nodiscard]] Value ipermute(keel::ArrayRef<keel::i32> order1Based, keel::Allocator *alloc = nullptr) const;
+    /// Reverse element order along 1-based dimension `dim1Based` (`0` flips along first non-singleton dim).
+    [[nodiscard]] Value flip(keel::i32 dim1Based = 0, keel::Allocator *alloc = nullptr) const;
+    /// Cyclically shift dimensions by `n` (`n > 0` left, `n < 0` prepend singletons).
+    [[nodiscard]] Value shiftdim(keel::i32 n, keel::Allocator *alloc = nullptr) const;
+    /// Drop leading singleton dimensions and return `{shifted, nDropped}`.
+    [[nodiscard]] keel::Pair<Value, keel::i32> shiftdimAuto(keel::Allocator *alloc = nullptr) const;
+    /// Replace specified indicator values with standard missing values (`NaN` for floats).
+    [[nodiscard]] Value standardizeMissing(const Value &indicator, keel::Allocator *alloc = nullptr) const;
     Value indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
                      const keel::usize *colIdx, keel::usize ncols, keel::Allocator *alloc = nullptr) const;
     Value indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
