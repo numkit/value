@@ -35,17 +35,6 @@ inline keel::usize checkedMulDims(const keel::usize *dims, keel::i32 nd)
     return total;
 }
 
-template <typename T>
-inline T roundSaturateInt(keel::f64 v) noexcept
-{
-    return keel::round_sat<T>(v);
-}
-
-inline char doubleToCharSafe(keel::f64 v) noexcept
-{
-    return keel::as<char>(keel::round_sat<keel::u8>(v));
-}
-
 inline bool isContiguousSubscript(const keel::usize *idx, keel::usize count) noexcept
 {
     if (idx == nullptr || count <= 1)
@@ -82,39 +71,6 @@ inline keel::c64 readElemAsComplex(const Value &v, keel::usize idx)
             keel::format_small<96>("Cannot read element as complex from type '{}'",
                                    mtypeName(v.type())).c_str());
     }
-}
-
-inline keel::u8 readElemAsLogical(const Value &v, keel::usize idx)
-{
-    switch (v.type()) {
-    case ValueType::LOGICAL:
-        return v.logicalData()[idx];
-    case ValueType::DOUBLE:
-    case ValueType::CHAR:
-    case ValueType::SINGLE:
-    case ValueType::INT8: case ValueType::INT16: case ValueType::INT32: case ValueType::INT64:
-    case ValueType::UINT8: case ValueType::UINT16: case ValueType::UINT32: case ValueType::UINT64:
-        return v.elemAsDouble(idx) != 0.0 ? 1 : 0;
-    case ValueType::COMPLEX:
-        return (v.complexData()[idx] != keel::c64(0.0, 0.0)) ? 1 : 0;
-    default:
-        throw numkit::Error(
-            keel::format_small<96>("Cannot read element as logical from type '{}'",
-                                   mtypeName(v.type())).c_str());
-    }
-}
-
-inline Value allocMatrixForDimsUninit(const Dims &d, ValueType vt, keel::Allocator *mr)
-{
-    if (d.ndim() <= 2)
-        return Value::matrixUninit(d.rows(), d.cols(), vt, mr);
-    if (d.ndim() == 3)
-        return Value::matrix3dUninit(d.rows(), d.cols(), d.pages(), vt, mr);
-    keel::usize buf[Dims::kMaxRank];
-    const keel::i32 nd = d.ndim();
-    for (keel::i32 i = 0; i < nd; ++i)
-        buf[i] = d.dim(i);
-    return Value::matrixNDUninit(buf, nd, vt, mr);
 }
 
 } // namespace numkit

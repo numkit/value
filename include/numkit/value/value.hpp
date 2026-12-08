@@ -469,6 +469,51 @@ public:
     /// Coercing complex element read: returns complexData()[i] if COMPLEX, else real value + 0i.
     keel::c64 elemAsComplex(keel::usize i) const;
 
+    // ── Generic typed pointer & matrix views/factories ───────
+    template <class T>
+        requires detail::is_native_value_elem_v<T>
+    [[nodiscard]] const T *data() const
+    {
+        return typedDataPtr<T>();
+    }
+
+    template <class T>
+        requires detail::is_native_value_elem_v<T>
+    [[nodiscard]] T *dataMut()
+    {
+        return typedDataMutPtr<T>();
+    }
+
+    template <class T>
+        requires detail::is_native_value_elem_v<T>
+    [[nodiscard]] keel::MatRef<T> matRef() const
+    {
+        return keel::MatRef<T>(keel::ArrayRef<T>(data<T>(), numel()), dims().rows(), dims().cols());
+    }
+
+    template <class T>
+        requires detail::is_native_value_elem_v<T>
+    [[nodiscard]] keel::MutMatRef<T> mutMatRef()
+    {
+        return keel::MutMatRef<T>(keel::MutArrayRef<T>(dataMut<T>(), numel()), dims().rows(), dims().cols());
+    }
+
+    template <class T>
+        requires detail::is_native_value_elem_v<T>
+    [[nodiscard]] static Value matrixTyped(keel::usize rows, keel::usize cols,
+                                           keel::Allocator *alloc = nullptr)
+    {
+        return matrix(rows, cols, detail::value_type_for<T>::type, alloc);
+    }
+
+    template <class T>
+        requires detail::is_native_value_elem_v<T>
+    [[nodiscard]] static Value matrixUninitTyped(keel::usize rows, keel::usize cols,
+                                                 keel::Allocator *alloc = nullptr)
+    {
+        return matrixUninit(rows, cols, detail::value_type_for<T>::type, alloc);
+    }
+
     // ── Mutable typed access (calls detach for COW) ──────────
     keel::f64 *doubleDataMut();
     keel::f32 *singleDataMut();

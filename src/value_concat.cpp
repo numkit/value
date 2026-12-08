@@ -2,6 +2,30 @@
 
 namespace numkit {
 
+namespace {
+
+inline keel::u8 readElemAsLogical(const Value &v, keel::usize idx)
+{
+    switch (v.type()) {
+    case ValueType::LOGICAL:
+        return v.logicalData()[idx];
+    case ValueType::DOUBLE:
+    case ValueType::CHAR:
+    case ValueType::SINGLE:
+    case ValueType::INT8: case ValueType::INT16: case ValueType::INT32: case ValueType::INT64:
+    case ValueType::UINT8: case ValueType::UINT16: case ValueType::UINT32: case ValueType::UINT64:
+        return v.elemAsDouble(idx) != 0.0 ? 1 : 0;
+    case ValueType::COMPLEX:
+        return (v.complexData()[idx] != keel::c64(0.0, 0.0)) ? 1 : 0;
+    default:
+        throw numkit::Error(
+            keel::format_small<96>("Cannot read element as logical from type '{}'",
+                                   mtypeName(v.type())).c_str());
+    }
+}
+
+} // namespace
+
 // ============================================================
 // Colon range: start:step:stop → row vector
 // ============================================================
@@ -184,7 +208,7 @@ static Value castConcatToInteger(const Value &d, ValueType vt,
     auto fill = [&](auto *dst) {
         using T = keel::RemovePointer<keel::RemoveCvRef<decltype(dst)>>;
         for (keel::usize i = 0; i < n; ++i)
-            dst[i] = roundSaturateInt<T>(src[i]);
+            dst[i] = keel::round_sat<T>(src[i]);
     };
     switch (vt) {
     case ValueType::INT8:   fill(r.int8DataMut());   break;

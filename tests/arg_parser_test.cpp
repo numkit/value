@@ -861,5 +861,42 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     EXPECT_DOUBLE_EQ(fnOuts[1].toScalar(), 4.0);
 }
 
+TEST(ValueApiTest, Empty3DForDimsAndTypedViews)
+{
+    using numkit::ValueType;
+    auto *mr = keel::default_allocator();
+    const numkit::Dims d3Empty(2u, 3u, 0u);
+    Value vEmpty = Value::forDims(d3Empty, ValueType::DOUBLE, mr);
+    EXPECT_EQ(vEmpty.dims().ndim(), 3);
+    EXPECT_EQ(vEmpty.dims().rows(), 2u);
+    EXPECT_EQ(vEmpty.dims().cols(), 3u);
+    EXPECT_EQ(vEmpty.dims().pages(), 0u);
+    EXPECT_EQ(vEmpty.numel(), 0u);
+
+    Value vEmptyU = Value::forDimsUninit(d3Empty, ValueType::SINGLE, mr);
+    EXPECT_EQ(vEmptyU.dims().ndim(), 3);
+    EXPECT_EQ(vEmptyU.dims().pages(), 0u);
+    EXPECT_EQ(vEmptyU.type(), ValueType::SINGLE);
+
+    Value m = Value::matrixUninitTyped<keel::f64>(2u, 2u, mr);
+    m.dataMut<keel::f64>()[0] = 1.5;
+    m.mutMatRef<keel::f64>()(1u, 1u) = 4.5;
+    EXPECT_DOUBLE_EQ(m.data<keel::f64>()[0], 1.5);
+    EXPECT_DOUBLE_EQ(m.matRef<keel::f64>()(1u, 1u), 4.5);
+
+    Value z = Value::matrixTyped<keel::c64>(1u, 2u, mr);
+    EXPECT_EQ(z.type(), ValueType::COMPLEX);
+    EXPECT_DOUBLE_EQ(z.data<keel::c64>()[1].real(), 0.0);
+
+    Value v3d = Value::matrix3d(2u, 2u, 2u, ValueType::DOUBLE, mr);
+    try {
+        numkit::argcheck::require2DMatrix(v3d, "pinv", "A", 1, "notMatrix", "pagepinv");
+        FAIL();
+    } catch (const Error &e) {
+        EXPECT_STREQ(e.identifier().c_str(), "numkit:pinv:notMatrix");
+        EXPECT_NE(e.message().find("pagepinv"), keel::String::npos);
+    }
+}
+
 } // namespace
 

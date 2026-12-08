@@ -412,7 +412,7 @@ keel::c64 Value::toComplex() const
 keel::c64 Value::complexElem(keel::usize i) const
 {
     if (i >= numel())
-        throw numkit::Error("keel::c64 index out of bounds");
+        throw numkit::Error("Complex index out of bounds");
     return complexData()[i];
 }
 keel::c64 Value::complexElem(keel::usize r, keel::usize c) const
@@ -590,7 +590,7 @@ Value Value::forDims(const Dims &d, ValueType t, keel::Allocator *alloc)
         for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
         return matrixND(buf, nd, t, alloc);
     }
-    if (d.is3D()) return matrix3d(d.rows(), d.cols(), d.pages(), t, alloc);
+    if (nd == 3) return matrix3d(d.rows(), d.cols(), d.pages(), t, alloc);
     return matrix(d.rows(), d.cols(), t, alloc);
 }
 
@@ -602,7 +602,7 @@ Value Value::forDimsUninit(const Dims &d, ValueType t, keel::Allocator *alloc)
         for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
         return matrixNDUninit(buf, nd, t, alloc);
     }
-    if (d.is3D()) return matrix3dUninit(d.rows(), d.cols(), d.pages(), t, alloc);
+    if (nd == 3) return matrix3dUninit(d.rows(), d.cols(), d.pages(), t, alloc);
     return matrixUninit(d.rows(), d.cols(), t, alloc);
 }
 

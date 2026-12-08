@@ -710,8 +710,18 @@ inline void requireNonempty(const Value &v, keel::StringRef fn,
 
 inline void require2DMatrix(const Value &v, keel::StringRef fn,
                             keel::StringRef argName = "A", keel::i32 argNum = 1,
-                            keel::StringRef tag = "expected2D")
+                            keel::StringRef tag = "expected2D",
+                            keel::StringRef pageHint = {})
 {
+    if (v.dims().ndim() == 2)
+        return;
+    if (!pageHint.empty()) {
+        detail::fail(keel::format_small<256>(
+                         "{}: input {} ({}) must be a 2-D matrix (got a {} {} array); "
+                         "use {} to compute each N-D page separately.",
+                         fn, argNum, argName, detail::dimsStr(v), mtypeName(v.type()), pageHint),
+                     fn, keel::format_small<96>("numkit:{}:{}", fn, tag));
+    }
     ArgVoice voice;
     voice.not2D = tag;
     require(v, fn, argName, argNum, kAnyClass, Attr::Matrix2D, voice);

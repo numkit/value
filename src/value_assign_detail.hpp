@@ -22,7 +22,7 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
         break;
     case ValueType::LOGICAL: {
         if (val.type() == ValueType::COMPLEX) // the reference engine errors; don't drop imag silently
-            throw numkit::Error("keel::c64 values cannot be converted to logicals.");
+            throw numkit::Error("Complex values cannot be converted to logicals.");
         keel::f64 dv = val.elemAsDouble(valIdx);
         if (dst.isLogicalScalar() && idx == 0)
             dst.setLogicalFast(dv != 0.0);
@@ -31,24 +31,24 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
         break;
     }
     case ValueType::CHAR:
-        dst.charDataMut()[idx] = doubleToCharSafe(val.elemAsDouble(valIdx));
+        dst.charDataMut()[idx] = detail::convertBufferElem<char>(val.elemAsDouble(valIdx));
         break;
     case ValueType::CELL:
         dst.cellAt(idx) = val.cellAt(valIdx);
         break;
     case ValueType::STRING:
-        if (val.isString())      dst.stringElemSet(idx, val.stringElemRef(valIdx));
-        else if (val.isChar())   dst.stringElemSet(idx, val.toString());
-        else                     dst.stringElemSet(idx, val.toString());
+        if (val.isString())    dst.stringElemSet(idx, val.stringElemRef(valIdx));
+        else if (val.isChar()) dst.stringElemSet(idx, val.asStringRef());
+        else                   dst.stringElemSet(idx, val.toString());
         break;
-    case ValueType::INT8:   dst.int8DataMut()[idx]   = roundSaturateInt<keel::i8  >(val.elemAsDouble(valIdx)); break;
-    case ValueType::INT16:  dst.int16DataMut()[idx]  = roundSaturateInt<keel::i16 >(val.elemAsDouble(valIdx)); break;
-    case ValueType::INT32:  dst.int32DataMut()[idx]  = roundSaturateInt<keel::i32 >(val.elemAsDouble(valIdx)); break;
-    case ValueType::INT64:  dst.int64DataMut()[idx]  = roundSaturateInt<keel::i64 >(val.elemAsDouble(valIdx)); break;
-    case ValueType::UINT8:  dst.uint8DataMut()[idx]  = roundSaturateInt<keel::u8 >(val.elemAsDouble(valIdx)); break;
-    case ValueType::UINT16: dst.uint16DataMut()[idx] = roundSaturateInt<keel::u16>(val.elemAsDouble(valIdx)); break;
-    case ValueType::UINT32: dst.uint32DataMut()[idx] = roundSaturateInt<keel::u32>(val.elemAsDouble(valIdx)); break;
-    case ValueType::UINT64: dst.uint64DataMut()[idx] = roundSaturateInt<keel::u64>(val.elemAsDouble(valIdx)); break;
+    case ValueType::INT8:   dst.int8DataMut()[idx]   = keel::round_sat<keel::i8  >(val.elemAsDouble(valIdx)); break;
+    case ValueType::INT16:  dst.int16DataMut()[idx]  = keel::round_sat<keel::i16 >(val.elemAsDouble(valIdx)); break;
+    case ValueType::INT32:  dst.int32DataMut()[idx]  = keel::round_sat<keel::i32 >(val.elemAsDouble(valIdx)); break;
+    case ValueType::INT64:  dst.int64DataMut()[idx]  = keel::round_sat<keel::i64 >(val.elemAsDouble(valIdx)); break;
+    case ValueType::UINT8:  dst.uint8DataMut()[idx]  = keel::round_sat<keel::u8 >(val.elemAsDouble(valIdx)); break;
+    case ValueType::UINT16: dst.uint16DataMut()[idx] = keel::round_sat<keel::u16>(val.elemAsDouble(valIdx)); break;
+    case ValueType::UINT32: dst.uint32DataMut()[idx] = keel::round_sat<keel::u32>(val.elemAsDouble(valIdx)); break;
+    case ValueType::UINT64: dst.uint64DataMut()[idx] = keel::round_sat<keel::u64>(val.elemAsDouble(valIdx)); break;
     case ValueType::SINGLE: dst.singleDataMut()[idx] = keel::as<keel::f32>(val.elemAsDouble(valIdx)); break;
     default:
         throw numkit::Error(
@@ -70,31 +70,31 @@ inline void writeScalar(Value &dst, keel::usize idx, const Value &val)
         break;
     case ValueType::LOGICAL:
         if (val.type() == ValueType::COMPLEX) // the reference engine errors; don't drop imag silently
-            throw numkit::Error("keel::c64 values cannot be converted to logicals.");
+            throw numkit::Error("Complex values cannot be converted to logicals.");
         if (dst.isLogicalScalar() && idx == 0)
             dst.setLogicalFast(val.toScalar() != 0.0);
         else
             dst.logicalDataMut()[idx] = keel::as<keel::u8>(val.toScalar() != 0.0);
         break;
     case ValueType::CHAR:
-        dst.charDataMut()[idx] = doubleToCharSafe(val.toScalar());
+        dst.charDataMut()[idx] = detail::convertBufferElem<char>(val.toScalar());
         break;
     case ValueType::CELL:
         dst.cellAt(idx) = val.isCell() ? val.cellAt(0) : val;
         break;
     case ValueType::STRING:
-        if (val.isString())     dst.stringElemSet(idx, val.stringElemRef(0));
-        else if (val.isChar())  dst.stringElemSet(idx, val.toString());
-        else                    dst.stringElemSet(idx, val.toString());
+        if (val.isString())    dst.stringElemSet(idx, val.stringElemRef(0));
+        else if (val.isChar()) dst.stringElemSet(idx, val.asStringRef());
+        else                   dst.stringElemSet(idx, val.toString());
         break;
-    case ValueType::INT8:   dst.int8DataMut()[idx]   = roundSaturateInt<keel::i8  >(val.toScalar()); break;
-    case ValueType::INT16:  dst.int16DataMut()[idx]  = roundSaturateInt<keel::i16 >(val.toScalar()); break;
-    case ValueType::INT32:  dst.int32DataMut()[idx]  = roundSaturateInt<keel::i32 >(val.toScalar()); break;
-    case ValueType::INT64:  dst.int64DataMut()[idx]  = roundSaturateInt<keel::i64 >(val.toScalar()); break;
-    case ValueType::UINT8:  dst.uint8DataMut()[idx]  = roundSaturateInt<keel::u8 >(val.toScalar()); break;
-    case ValueType::UINT16: dst.uint16DataMut()[idx] = roundSaturateInt<keel::u16>(val.toScalar()); break;
-    case ValueType::UINT32: dst.uint32DataMut()[idx] = roundSaturateInt<keel::u32>(val.toScalar()); break;
-    case ValueType::UINT64: dst.uint64DataMut()[idx] = roundSaturateInt<keel::u64>(val.toScalar()); break;
+    case ValueType::INT8:   dst.int8DataMut()[idx]   = keel::round_sat<keel::i8  >(val.toScalar()); break;
+    case ValueType::INT16:  dst.int16DataMut()[idx]  = keel::round_sat<keel::i16 >(val.toScalar()); break;
+    case ValueType::INT32:  dst.int32DataMut()[idx]  = keel::round_sat<keel::i32 >(val.toScalar()); break;
+    case ValueType::INT64:  dst.int64DataMut()[idx]  = keel::round_sat<keel::i64 >(val.toScalar()); break;
+    case ValueType::UINT8:  dst.uint8DataMut()[idx]  = keel::round_sat<keel::u8 >(val.toScalar()); break;
+    case ValueType::UINT16: dst.uint16DataMut()[idx] = keel::round_sat<keel::u16>(val.toScalar()); break;
+    case ValueType::UINT32: dst.uint32DataMut()[idx] = keel::round_sat<keel::u32>(val.toScalar()); break;
+    case ValueType::UINT64: dst.uint64DataMut()[idx] = keel::round_sat<keel::u64>(val.toScalar()); break;
     case ValueType::SINGLE: dst.singleDataMut()[idx] = keel::as<keel::f32>(val.toScalar()); break;
     default:
         throw numkit::Error(
@@ -156,18 +156,16 @@ struct PrimAssignTag {
     {
         if constexpr (VT == ValueType::LOGICAL) {
             if (val.type() == ValueType::COMPLEX)
-                throw numkit::Error("keel::c64 values cannot be converted to logicals.");
+                throw numkit::Error("Complex values cannot be converted to logicals.");
         }
     }
 
     static T fromDouble(keel::f64 dv) noexcept
     {
-        if constexpr (VT == ValueType::DOUBLE)       return dv;
-        else if constexpr (VT == ValueType::SINGLE)  return keel::as<keel::f32>(dv);
-        else if constexpr (VT == ValueType::COMPLEX) return keel::c64(dv, 0.0);
-        else if constexpr (VT == ValueType::LOGICAL) return keel::as<keel::u8>(dv != 0.0);
-        else if constexpr (VT == ValueType::CHAR)    return doubleToCharSafe(dv);
-        else                                         return roundSaturateInt<T>(dv);
+        if constexpr (VT == ValueType::LOGICAL)
+            return keel::as<keel::u8>(dv != 0.0);
+        else
+            return detail::convertBufferElem<T>(dv);
     }
 
     static T scalarFrom(const Value &val)
@@ -234,7 +232,7 @@ inline void assignInlineLogicalScalar(Value &dst, keel::usize total, const Value
     if (total == 0)
         return;
     if (rhs.type() == ValueType::COMPLEX)
-        throw numkit::Error("keel::c64 values cannot be converted to logicals.");
+        throw numkit::Error("Complex values cannot be converted to logicals.");
     const keel::f64 dv = rhs.isScalar() ? rhs.toScalar() : rhs.elemAsDouble(total - 1);
     dst.setLogicalFast(dv != 0.0);
 }

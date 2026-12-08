@@ -118,7 +118,7 @@ Value Value::indexGetByDouble(const Value &idx, keel::Allocator *mr) const
 
     auto allocOut = [&](ValueType vt) -> Value {
         if (!mvIsNonScalarVec || !ixIsVec)
-            return allocMatrixForDimsUninit(idx.dims(), vt, mr);
+            return Value::forDimsUninit(idx.dims(), vt, mr);
         const bool colResult = (dims().cols() == 1 && dims().rows() > 1);
         return Value::matrixUninit(colResult ? count : 1u, colResult ? 1u : count, vt, mr);
     };

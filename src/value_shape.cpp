@@ -122,7 +122,7 @@ Value Value::reshapeDims(const Dims &newDims, keel::Allocator *mr) const
             return r;
         }
     }
-    Value r = allocMatrixForDimsUninit(newDims, type(), mr);
+    Value r = Value::forDimsUninit(newDims, type(), mr);
     r.setSingleComplex(isSingleComplex());
     if (rawBytes() > 0)
         keel::mem_copy(r.rawDataMut(), rawData(), rawBytes());
@@ -134,7 +134,7 @@ Value Value::makeSliceView(const Dims &sliceDims, keel::usize elemOffset, keel::
     const ValueType t = type();
     const keel::usize total = sliceDims.numel();
     if (total == 0) {
-        Value empty = allocMatrixForDimsUninit(sliceDims, t, mr);
+        Value empty = Value::forDimsUninit(sliceDims, t, mr);
         empty.setSingleComplex(isSingleComplex());
         return empty;
     }
@@ -153,7 +153,7 @@ Value Value::makeSliceView(const Dims &sliceDims, keel::usize elemOffset, keel::
         }
         if (!hasImag) {
             const ValueType rt = isSingleComplex() ? ValueType::SINGLE : ValueType::DOUBLE;
-            Value realOut = allocMatrixForDimsUninit(sliceDims, rt, mr);
+            Value realOut = Value::forDimsUninit(sliceDims, rt, mr);
             if (rt == ValueType::SINGLE) {
                 keel::f32 *dst = realOut.singleDataMut();
                 for (keel::usize i = 0; i < total; ++i)
@@ -181,7 +181,7 @@ Value Value::makeSliceView(const Dims &sliceDims, keel::usize elemOffset, keel::
         return v;
     }
 
-    Value copyOut = allocMatrixForDimsUninit(sliceDims, t, mr);
+    Value copyOut = Value::forDimsUninit(sliceDims, t, mr);
     copyOut.setSingleComplex(isSingleComplex());
     keel::mem_copy(copyOut.rawDataMut(), static_cast<const char *>(rawData()) + byteOffset, sliceBytes);
     return copyOut;
