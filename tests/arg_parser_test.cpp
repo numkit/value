@@ -898,5 +898,52 @@ TEST(ValueApiTest, Empty3DForDimsAndTypedViews)
     }
 }
 
+TEST(ValueApiTest, OrientVectorZeroCopyAndEmptyPreserving)
+{
+    using numkit::ValueType;
+    auto *mr = keel::default_allocator();
+
+    Value e0 = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+    EXPECT_EQ(e0.orientVector(true, mr).dims().rows(), 0u);
+    EXPECT_EQ(e0.orientVector(true, mr).dims().cols(), 0u);
+    Value e03 = Value::matrix(0u, 3u, ValueType::INT16, mr);
+    EXPECT_EQ(e03.orientVector(false, mr).dims().rows(), 0u);
+    EXPECT_EQ(e03.orientVector(false, mr).dims().cols(), 3u);
+
+    Value sc = Value::scalar(7.5, mr);
+    Value scCol = sc.orientVector(true, mr);
+    EXPECT_EQ(scCol.dims().rows(), 1u);
+    EXPECT_EQ(scCol.dims().cols(), 1u);
+    EXPECT_DOUBLE_EQ(scCol.toScalar(), 7.5);
+
+    Value row = Value::matrix(1u, 3u, ValueType::DOUBLE, mr);
+    row.doubleDataMut()[0] = 1.0;
+    row.doubleDataMut()[1] = 2.0;
+    row.doubleDataMut()[2] = 3.0;
+    Value asCol = row.orientVector(true, mr);
+    EXPECT_EQ(asCol.dims().rows(), 3u);
+    EXPECT_EQ(asCol.dims().cols(), 1u);
+    EXPECT_EQ(asCol.rawData(), row.rawData());
+    Value backRow = asCol.orientVector(false, mr);
+    EXPECT_EQ(backRow.dims().rows(), 1u);
+    EXPECT_EQ(backRow.dims().cols(), 3u);
+    EXPECT_EQ(backRow.rawData(), row.rawData());
+
+    Value mat = Value::matrix(2u, 2u, ValueType::INT16, mr);
+    Value matCol = mat.orientVector(true, mr);
+    EXPECT_EQ(matCol.type(), ValueType::INT16);
+    EXPECT_EQ(matCol.dims().rows(), 4u);
+    EXPECT_EQ(matCol.dims().cols(), 1u);
+
+    Value cx = Value::matrix(1u, 2u, ValueType::COMPLEX, mr);
+    cx.complexDataMut()[0] = keel::c64(1.0, -2.0);
+    cx.complexDataMut()[1] = keel::c64(3.0, 4.0);
+    Value cxCol = cx.orientVector(true, mr);
+    EXPECT_EQ(cxCol.type(), ValueType::COMPLEX);
+    EXPECT_EQ(cxCol.dims().rows(), 2u);
+    EXPECT_EQ(cxCol.dims().cols(), 1u);
+    EXPECT_DOUBLE_EQ(cxCol.complexData()[1].imag(), 4.0);
+}
+
 } // namespace
 

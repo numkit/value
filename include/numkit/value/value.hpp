@@ -314,6 +314,9 @@ public:
     Value indexGetByDouble(const Value &idx, keel::Allocator *alloc = nullptr) const;
     Value reshape(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr) const;
     Value reshapeDims(const Dims &newDims, keel::Allocator *alloc = nullptr) const;
+    /// Reshape any non-empty Value to `(numel, 1)` (`asColumn = true`) or `(1, numel)` (`asColumn = false`),
+    /// sharing the underlying buffer O(1) when possible; leaves empty arrays (`numel() == 0`) untouched.
+    [[nodiscard]] Value orientVector(bool asColumn, keel::Allocator *alloc = nullptr) const;
     /// Zero-copy COW slice view over a contiguous element span `[elemOffset, elemOffset + sliceDims.numel())`.
     Value makeSliceView(const Dims &sliceDims, keel::usize elemOffset, keel::Allocator *alloc = nullptr) const;
     Value indexGet2D(const keel::usize *rowIdx, keel::usize nrows,

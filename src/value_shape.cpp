@@ -64,6 +64,13 @@ Value Value::reshape(keel::usize rows, keel::usize cols, keel::Allocator *mr) co
     return r;
 }
 
+Value Value::orientVector(bool asColumn, keel::Allocator *mr) const
+{
+    const keel::usize k = numel();
+    if (k == 0u)
+        return *this;
+    return reshape(asColumn ? k : 1u, asColumn ? 1u : k, mr);
+}
 
 Value Value::reshapeDims(const Dims &newDims, keel::Allocator *mr) const
 {
