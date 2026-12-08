@@ -405,6 +405,7 @@ public:
     bool isStruct() const;
     bool isFuncHandle() const;
     bool isString() const;
+    bool isText() const noexcept { return isChar() || isString(); }
     bool isObject() const;
     bool isCsl() const;
 
@@ -767,6 +768,12 @@ public:
     template <class Fn>
     static Value transformByElemWidth(const Value &src, keel::Allocator *alloc, Fn &&fn);
 
+    /// Width-dispatched POD layout transform into zero-initialized `outDims` (`u8`/`u16`/`u32`/`u64`/`c64`),
+    /// preserving `src.type()` and single-complex flag. Skips `fn` when `src` or `outDims` is empty.
+    template <class Fn>
+    static Value transformByElemWidthToDims(const Value &src, const Dims &outDims,
+                                            keel::Allocator *alloc, Fn &&fn);
+
     // ── Const indexing (column-major) ────────────────────────
     keel::f64 operator()(keel::usize i) const;
     keel::f64 operator()(keel::usize r, keel::usize c) const;
@@ -1094,6 +1101,33 @@ inline Value Value::transformByElemWidth(const Value &src, keel::Allocator *allo
     case 8u:  run(keel::u64{}); break;
     case 16u: run(keel::c64{}); break;
     default:  return src;
+    }
+    return out;
+}
+
+template <class Fn>
+inline Value Value::transformByElemWidthToDims(const Value &src, const Dims &outDims,
+                                               keel::Allocator *alloc, Fn &&fn)
+{
+    const keel::usize es = elementSize(src.type());
+    if (es == 0u) return forDims(outDims, src.type(), alloc);
+    Value out = forDims(outDims, src.type(), alloc);
+    if (src.isComplex() && src.isSingleComplex())
+        out.setSingleComplex(true);
+    const keel::usize nIn = src.numel();
+    const keel::usize nOut = out.numel();
+    if (nIn == 0u || nOut == 0u) return out;
+    auto run = [&]<class Elem>(Elem) {
+        fn(keel::ArrayRef<Elem>(static_cast<const Elem *>(src.rawData()), nIn),
+           keel::MutArrayRef<Elem>(static_cast<Elem *>(out.rawDataMut()), nOut));
+    };
+    switch (es) {
+    case 1u:  run(keel::u8{});  break;
+    case 2u:  run(keel::u16{}); break;
+    case 4u:  run(keel::u32{}); break;
+    case 8u:  run(keel::u64{}); break;
+    case 16u: run(keel::c64{}); break;
+    default:  break;
     }
     return out;
 }

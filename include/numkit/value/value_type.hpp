@@ -37,6 +37,45 @@ keel::usize elementSize(ValueType t);
 bool isIntegerType(ValueType t);
 bool isFloatType(ValueType t); // double or single
 
+[[nodiscard]] constexpr bool isSignedIntegerType(ValueType t) noexcept
+{
+    return t == ValueType::INT8 || t == ValueType::INT16
+        || t == ValueType::INT32 || t == ValueType::INT64;
+}
+
+[[nodiscard]] constexpr bool isUnsignedIntegerType(ValueType t) noexcept
+{
+    return t == ValueType::UINT8 || t == ValueType::UINT16
+        || t == ValueType::UINT32 || t == ValueType::UINT64;
+}
+
+/// Bit width (8, 16, 32, 64) for integer `ValueType`, or 0 if `t` is not an integer type.
+[[nodiscard]] constexpr keel::usize intBitWidth(ValueType t) noexcept
+{
+    switch (t) {
+    case ValueType::INT8:   case ValueType::UINT8:  return 8u;
+    case ValueType::INT16:  case ValueType::UINT16: return 16u;
+    case ValueType::INT32:  case ValueType::UINT32: return 32u;
+    case ValueType::INT64:  case ValueType::UINT64: return 64u;
+    default:                                        return 0u;
+    }
+}
+
+/// Smallest integer `ValueType` capable of holding `bits` bits (`<=8`, `<=16`, `<=32`, else 64).
+[[nodiscard]] constexpr ValueType intTypeForBits(keel::usize bits, bool isSigned) noexcept
+{
+    if (isSigned) {
+        if (bits <= 8u)  return ValueType::INT8;
+        if (bits <= 16u) return ValueType::INT16;
+        if (bits <= 32u) return ValueType::INT32;
+        return ValueType::INT64;
+    }
+    if (bits <= 8u)  return ValueType::UINT8;
+    if (bits <= 16u) return ValueType::UINT16;
+    if (bits <= 32u) return ValueType::UINT32;
+    return ValueType::UINT64;
+}
+
 /// Return `[lo, hi]` representable double bounds for integer `ValueType` `t`; false if not integer.
 inline bool tryIntTypeRange(ValueType t, keel::f64 &lo, keel::f64 &hi) noexcept
 {
