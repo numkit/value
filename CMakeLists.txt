@@ -5,6 +5,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+option(NUMKIT_WITH_SIMD "Enable Google Highway SIMD acceleration" ON)
+option(NUMKIT_WITH_THREADS "Enable multi-threaded parallel execution" ON)
 option(NUMKIT_BUILD_TESTS "Build GoogleTest suite" OFF)
 option(NUMKIT_VALUE_BUILD_TESTS "Build C-ABI GoogleTest suite for numkit/value" ${NUMKIT_BUILD_TESTS})
 
@@ -35,9 +37,41 @@ if(NOT TARGET keel::keel)
     endif()
 endif()
 
+if(NOT TARGET keel::vmath)
+    find_package(keel_vmath QUIET CONFIG)
+    if(TARGET keel::keel_vmath AND NOT TARGET keel::vmath)
+        add_library(keel::vmath ALIAS keel::keel_vmath)
+    endif()
+endif()
+if(NOT TARGET keel::vmath)
+    if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_VMATH)
+        foreach(_vmath_cand
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../../keelcpp/vmath"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../keelcpp/vmath"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/vmath"
+        )
+            if(EXISTS "${_vmath_cand}/CMakeLists.txt")
+                set(FETCHCONTENT_SOURCE_DIR_KEEL_VMATH "${_vmath_cand}" CACHE PATH "Local keel_vmath checkout")
+                break()
+            endif()
+        endforeach()
+    endif()
+    include(FetchContent)
+    set(KEEL_VMATH_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(KEEL_VMATH_WITH_HIGHWAY ${NUMKIT_WITH_SIMD} CACHE BOOL "" FORCE)
+    set(KEEL_VMATH_WITH_THREADS ${NUMKIT_WITH_THREADS} CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        keel_vmath
+        GIT_REPOSITORY https://github.com/keelcpp/vmath.git
+        GIT_TAG        1fe2953c76dadc39da091b17ed4247f76ae247cd
+    )
+    FetchContent_MakeAvailable(keel_vmath)
+endif()
+
 add_library(numkit_value STATIC
     src/argcheck.cpp
     src/data_buffer.cpp
+    src/dictionary_map.cpp
     src/dims.cpp
     src/heap_object.cpp
     src/value_access.cpp
@@ -46,6 +80,10 @@ add_library(numkit_value STATIC
     src/value_concat.cpp
     src/value_containers.cpp
     src/value_core.cpp
+    src/value_datatypes_casts.cpp
+    src/value_datatypes_equal.cpp
+    src/value_datatypes_limits.cpp
+    src/value_datatypes_predicates.cpp
     src/value_format.cpp
     src/value_index_get.cpp
     src/value_index_mask.cpp
@@ -76,7 +114,17 @@ target_include_directories(numkit_value PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 
-target_link_libraries(numkit_value PUBLIC keel::keel)
+target_link_libraries(numkit_value PUBLIC keel::keel keel::vmath)
+
+if(NUMKIT_WITH_SIMD)
+    target_compile_definitions(numkit_value PUBLIC NUMKIT_WITH_SIMD=1)
+endif()
+
+if(NUMKIT_WITH_THREADS)
+    find_package(Threads REQUIRED)
+    target_compile_definitions(numkit_value PUBLIC NUMKIT_WITH_THREADS=1)
+    target_link_libraries(numkit_value PUBLIC Threads::Threads)
+endif()
 
 if(EMSCRIPTEN)
     target_compile_options(numkit_value PRIVATE -fexceptions)

@@ -130,6 +130,9 @@ void ind2sub(const Value &siz,
                                     keel::i32 axis,
                                     const char *fn,
                                     keel::Allocator *mr = nullptr);
+[[nodiscard]] Value transpose2D(const Value &x,
+                                const char *fnName = "transpose",
+                                keel::Allocator *mr = nullptr);
 [[nodiscard]] Value flip(const Value &x, keel::i32 dim1Based = 0, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value flip(const Value &x, const Value &dim, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value fliplr(const Value &x, keel::Allocator *mr = nullptr);

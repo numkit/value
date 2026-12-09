@@ -722,4 +722,60 @@ Value repelem(const Value &x, const Value &rCounts, const Value &cCounts, keel::
     return r;
 }
 
+Value transpose2D(const Value &x, const char *fnName, keel::Allocator *mr)
+{
+    if (x.dims().is3D() || x.dims().ndim() > 3)
+        throw Error("transpose is not defined for N-D arrays",
+                    0, 0, fnName, "", "numkit:transpose:3DInput");
+    const keel::usize rows = x.dims().rows(), cols = x.dims().cols();
+    const ValueType t = x.type();
+
+    if (t == ValueType::COMPLEX && x.isScalar())
+        return Value::complexScalar(x.toComplex(), mr);
+    if (t == ValueType::COMPLEX_SINGLE && x.isScalar())
+        return Value::complexSingleScalar(x.toComplexSingle(), mr);
+
+    if (t == ValueType::CELL) {
+        auto r = Value::cell(cols, rows, mr);
+        for (keel::usize i = 0u; i < rows; ++i)
+            for (keel::usize j = 0u; j < cols; ++j)
+                r.cellAt(i * cols + j) = x.cellAt(j * rows + i);
+        return r;
+    }
+    if (t == ValueType::OBJECT)
+        return x.objectTranspose(mr);
+    if (t == ValueType::STRING) {
+        if (x.isScalar())
+            return x;
+        auto r = Value::stringArray(cols, rows, mr);
+        for (keel::usize i = 0u; i < rows; ++i)
+            for (keel::usize j = 0u; j < cols; ++j)
+                r.stringElemSet(i * cols + j, x.stringElem(j * rows + i));
+        return r;
+    }
+    if (t == ValueType::STRUCT) {
+        if (!x.isStructArray())
+            return x;
+        auto r = Value::structArray(cols, rows, mr);
+        for (const auto &fn : x.fieldNamesInOrder())
+            r.setFieldAll(fn, Value());
+        for (keel::usize i = 0u; i < rows; ++i)
+            for (keel::usize j = 0u; j < cols; ++j)
+                for (auto entry : x.structArrayElem(j * rows + i))
+                    r.setField(i * cols + j, entry.key, entry.value);
+        return r;
+    }
+    if (t == ValueType::FUNC_HANDLE)
+        throw Error("Transpose not supported for this type",
+                    0, 0, fnName, "", "numkit:transpose:unsupportedType");
+    if (t == ValueType::DOUBLE && x.isScalar())
+        return Value::scalar(x.toScalar(), mr);
+
+    const keel::usize es = elementSize(t);
+    auto r = Value::matrixUninit(cols, rows, t, mr);
+    if (rows > 0u && cols > 0u)
+        keel::transpose_bytes_2d(x.rawData(), r.rawDataMut(), rows, cols, es);
+    return r;
+}
+
 } // namespace numkit
