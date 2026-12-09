@@ -110,30 +110,137 @@ keel::String Value::debugString(keel::Allocator *alloc) const
 // Display formatting
 // ============================================================
 
-static keel::String fmtDouble(keel::f64 v)
+static keel::String fmtDoubleDefault(keel::f64 v)
 {
     if (keel::is_nan(v)) return keel::String::from("NaN");
-    if (keel::is_inf(v)) return keel::String::from(v > 0 ? "Inf" : "-Inf");
+    if (keel::is_inf(v)) return keel::String::from(v > 0.0 ? "Inf" : "-Inf");
     if (v == 0.0) return keel::String::from("0");
-    // Integer check
     if (keel::abs(v) < 1e15 && v == keel::as<keel::f64>(keel::floor_i64(v)))
         return keel::format("{}", keel::as<keel::i64>(v));
     return keel::String::from(fmtGeneral(v));
 }
 
-static keel::String fmtComplex(const keel::c64 &c)
+static keel::String fmtHexU64(keel::u64 bits)
+{
+    static constexpr char kHex[] = "0123456789abcdef";
+    keel::String out;
+    out.resize(16u);
+    for (keel::usize i = 0u; i < 16u; ++i) {
+        const keel::usize shift = (15u - i) * 4u;
+        out[i] = kHex[(bits >> shift) & 0xFULL];
+    }
+    return out;
+}
+
+static keel::String fmtHexU32(keel::u32 bits)
+{
+    static constexpr char kHex[] = "0123456789abcdef";
+    keel::String out;
+    out.resize(8u);
+    for (keel::usize i = 0u; i < 8u; ++i) {
+        const keel::usize shift = (7u - i) * 4u;
+        out[i] = kHex[(bits >> shift) & 0xFU];
+    }
+    return out;
+}
+
+static keel::String fmtRatScalar(keel::f64 v)
+{
+    if (keel::is_nan(v)) return keel::String::from("NaN");
+    if (keel::is_inf(v)) return keel::String::from(v > 0.0 ? "1/0" : "-1/0");
+    if (v == 0.0) return keel::String::from("0");
+    const bool neg = v < 0.0;
+    keel::f64 x = keel::abs(v);
+    keel::i64 h1 = 1, h0 = 0;
+    keel::i64 k1 = 0, k0 = 1;
+    keel::f64 b = x;
+    for (keel::i32 iter = 0; iter < 32; ++iter) {
+        const keel::f64 a = keel::floor(b);
+        if (keel::abs(a) > 1e9) break;
+        const keel::i64 ai = keel::as<keel::i64>(a);
+        const keel::i64 h2 = ai * h1 + h0;
+        const keel::i64 k2 = ai * k1 + k0;
+        if (k2 <= 0 || k2 > 1000000) break;
+        h0 = h1; h1 = h2;
+        k0 = k1; k1 = k2;
+        const keel::f64 approx = keel::as<keel::f64>(h1) / keel::as<keel::f64>(k1);
+        if (keel::abs(x - approx) <= 1e-12 * keel::max(1.0, x)) break;
+        const keel::f64 rem = b - a;
+        if (rem <= 1e-15) break;
+        b = 1.0 / rem;
+    }
+    if (k1 == 1)
+        return keel::format("{}", neg ? -h1 : h1);
+    return keel::format("{}/{}", neg ? -h1 : h1, k1);
+}
+
+static keel::String fmtDoubleWithStyle(keel::f64 v, NumericDisplayStyle style, bool isSingle = false)
+{
+    if (style == NumericDisplayStyle::Hex) {
+        if (isSingle)
+            return fmtHexU32(keel::bit_cast<keel::u32>(keel::as<keel::f32>(v)));
+        return fmtHexU64(keel::bit_cast<keel::u64>(v));
+    }
+    if (style == NumericDisplayStyle::Plus) {
+        if (keel::is_nan(v)) return keel::String::from(" ");
+        if (v > 0.0) return keel::String::from("+");
+        if (v < 0.0) return keel::String::from("-");
+        return keel::String::from(" ");
+    }
+    if (style == NumericDisplayStyle::Rat)
+        return fmtRatScalar(v);
+
+    if (keel::is_nan(v)) return keel::String::from("NaN");
+    if (keel::is_inf(v)) return keel::String::from(v > 0.0 ? "Inf" : "-Inf");
+
+    keel::FixedString<64> buf;
+    keel::usize len = 0u;
+    switch (style) {
+    case NumericDisplayStyle::Short:
+        return fmtDoubleDefault(v);
+    case NumericDisplayStyle::Long: {
+        const keel::i32 prec = isSingle ? 7 : 15;
+        if (v == 0.0) return keel::String::from("0");
+        if (keel::abs(v) < 1e15 && v == keel::as<keel::f64>(keel::floor_i64(v)))
+            return keel::format("{}", keel::as<keel::i64>(v));
+        len = keel::format_f64_general(v, prec, false, buf.inline_buffer(), 63u);
+        break;
+    }
+    case NumericDisplayStyle::ShortE:
+        len = keel::format_f64_scientific(v, 4, false, buf.inline_buffer(), 63u);
+        break;
+    case NumericDisplayStyle::LongE:
+        len = keel::format_f64_scientific(v, isSingle ? 7 : 15, false, buf.inline_buffer(), 63u);
+        break;
+    case NumericDisplayStyle::ShortG:
+        len = keel::format_f64_general(v, 5, false, buf.inline_buffer(), 63u);
+        break;
+    case NumericDisplayStyle::LongG:
+        len = keel::format_f64_general(v, isSingle ? 7 : 15, false, buf.inline_buffer(), 63u);
+        break;
+    case NumericDisplayStyle::Bank:
+        len = keel::format_f64_fixed(v, 2, buf.inline_buffer(), 63u);
+        break;
+    default:
+        return fmtDoubleDefault(v);
+    }
+    buf.set_inline_size(len);
+    return keel::String::from(buf);
+}
+
+static keel::String fmtComplex(const keel::c64 &c, NumericDisplayStyle style, bool isSingle = false)
 {
     keel::String os;
     if (c.real() != 0.0 || c.imag() == 0.0)
-        os.append(fmtDouble(c.real()));
+        os.append(fmtDoubleWithStyle(c.real(), style, isSingle));
     if (c.imag() != 0.0) {
-        if (c.real() != 0.0 && c.imag() > 0) os.append(" + ");
-        else if (c.real() != 0.0 && c.imag() < 0) os.append(" - ");
+        if (c.real() != 0.0 && c.imag() > 0.0) os.append(" + ");
+        else if (c.real() != 0.0 && c.imag() < 0.0) os.append(" - ");
         keel::f64 ai = keel::abs(c.imag());
-        if (ai == 1.0) {
+        if (ai == 1.0 && style == NumericDisplayStyle::Short) {
             os.push_back('i');
         } else {
-            os.append(fmtDouble(ai));
+            os.append(fmtDoubleWithStyle(ai, style, isSingle));
             os.push_back('i');
         }
     }
@@ -142,17 +249,27 @@ static keel::String fmtComplex(const keel::c64 &c)
 
 keel::String Value::formatDisplay(keel::StringRef name, keel::Allocator *alloc) const
 {
-    keel::String os(alloc);
+    return formatDisplay(name, DisplayFormat{}, alloc);
+}
 
-    if (!name.empty())
+keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
+                                  keel::Allocator *alloc) const
+{
+    keel::String os(alloc);
+    const bool compact = (fmt.spacing == DisplayLineSpacing::Compact);
+
+    if (!name.empty()) {
         keel::format_into(os, "{} =\n", name);
+        if (!compact)
+            os.push_back('\n');
+    }
 
     ValueType t = type();
 
     switch (t) {
     case ValueType::DOUBLE: {
         if (isScalar()) {
-            keel::format_into(os, "   {}\n", fmtDouble(toScalar()));
+            keel::format_into(os, "   {}\n", fmtDoubleWithStyle(toScalar(), fmt.style, false));
         } else if (isEmpty()) {
             os.append("     []\n");
         } else {
@@ -165,14 +282,14 @@ keel::String Value::formatDisplay(keel::StringRef name, keel::Allocator *alloc) 
                     os.append("\n(:,:");
                     for (keel::i32 i = 2; i < nd; ++i)
                         keel::format_into(os, ",{}", outerCoords[i - 2] + 1);
-                    os.append(") =\n\n");
+                    os.append(compact ? ") =\n" : ") =\n\n");
                 }
                 const keel::f64 *page = base0 + plin * R * C;
                 keel::Array<keel::String> cells(R * C);
                 keel::SmallArray<keel::usize, 32> colWidth(C, keel::usize{0});
                 for (keel::usize r = 0; r < R; ++r) {
                     for (keel::usize c = 0; c < C; ++c) {
-                        keel::String cell = fmtDouble(page[c * R + r]);
+                        keel::String cell = fmtDoubleWithStyle(page[c * R + r], fmt.style, false);
                         colWidth[c] = keel::max(colWidth[c], cell.size());
                         cells[r * C + c] = keel::move(cell);
                     }
@@ -236,8 +353,9 @@ keel::String Value::formatDisplay(keel::StringRef name, keel::Allocator *alloc) 
     }
     case ValueType::COMPLEX:
     case ValueType::COMPLEX_SINGLE: {
+        const bool isSgl = (t == ValueType::COMPLEX_SINGLE);
         if (isScalar()) {
-            keel::format_into(os, "   {}\n", fmtComplex(toComplex()));
+            keel::format_into(os, "   {}\n", fmtComplex(toComplex(), fmt.style, isSgl));
         } else {
             auto &d = dims();
             const keel::usize R = d.rows(), C = d.cols();
@@ -245,10 +363,10 @@ keel::String Value::formatDisplay(keel::StringRef name, keel::Allocator *alloc) 
             keel::SmallArray<keel::usize, 32> colWidth(C, keel::usize{0});
             for (keel::usize r = 0; r < R; ++r) {
                 for (keel::usize c = 0; c < C; ++c) {
-                    const keel::c64 z = (t == ValueType::COMPLEX)
+                    const keel::c64 z = !isSgl
                         ? complexElem(r, c)
                         : keel::c64(complexSingleElem(r, c).real(), complexSingleElem(r, c).imag());
-                    keel::String cell = fmtComplex(z);
+                    keel::String cell = fmtComplex(z, fmt.style, isSgl);
                     colWidth[c] = keel::max(colWidth[c], cell.size());
                     cells[r * C + c] = keel::move(cell);
                 }
@@ -270,7 +388,8 @@ keel::String Value::formatDisplay(keel::StringRef name, keel::Allocator *alloc) 
     }
     case ValueType::SINGLE: {
         if (isScalar()) {
-            keel::format_into(os, "   {}\n", fmtGeneral(keel::as<keel::f64>(*singleData())));
+            keel::format_into(os, "   {}\n",
+                              fmtDoubleWithStyle(keel::as<keel::f64>(*singleData()), fmt.style, true));
         } else if (isEmpty()) {
             os.append("     []\n");
         } else {
@@ -283,7 +402,9 @@ keel::String Value::formatDisplay(keel::StringRef name, keel::Allocator *alloc) 
                     os.append("   ");
                     for (keel::usize c = 0; c < d.cols(); ++c) {
                         keel::usize idx = d.is3D() ? d.sub2ind(r, c, p) : d.sub2ind(r, c);
-                        keel::format_into(os, " {}", fmtGeneral(keel::as<keel::f64>(fd[idx])));
+                        keel::format_into(os, " {}",
+                                          fmtDoubleWithStyle(keel::as<keel::f64>(fd[idx]),
+                                                             fmt.style, true));
                     }
                     os.push_back('\n');
                 }
@@ -376,7 +497,8 @@ keel::String Value::formatDisplay(keel::StringRef name, keel::Allocator *alloc) 
         break;
     }
 
-    os.push_back('\n');
+    if (!compact)
+        os.push_back('\n');
     return os;
 }
 

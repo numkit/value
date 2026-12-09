@@ -14,6 +14,29 @@
 
 namespace numkit {
 
+enum class NumericDisplayStyle : keel::u8 {
+    Short = 0,
+    Long,
+    ShortE,
+    LongE,
+    ShortG,
+    LongG,
+    Hex,
+    Bank,
+    Plus,
+    Rat
+};
+
+enum class DisplayLineSpacing : keel::u8 {
+    Loose = 0,
+    Compact
+};
+
+struct DisplayFormat {
+    NumericDisplayStyle style = NumericDisplayStyle::Short;
+    DisplayLineSpacing spacing = DisplayLineSpacing::Loose;
+};
+
 namespace detail {
 /// Compile-time map from C++ element type -> `numkit::ValueType`.
 template<class T> struct value_type_for;
@@ -969,6 +992,8 @@ public:
 
     // ── Debug ────────────────────────────────────────────────
     keel::String debugString(keel::Allocator *alloc = nullptr) const;
+    keel::String formatDisplay(keel::StringRef name, DisplayFormat fmt,
+                               keel::Allocator *alloc = nullptr) const;
     keel::String formatDisplay(keel::StringRef name, keel::Allocator *alloc = nullptr) const;
 
     // ── Fast scalar access for VM ────────────────────────────
