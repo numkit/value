@@ -76,4 +76,26 @@ TEST(DatatypesTest, ValidateAttributes)
     EXPECT_ANY_THROW(numkit::validateattributes(mat, cls, badAttrs, numkit::Value{}, numkit::Value{}, numkit::Value{}, mr));
 }
 
+TEST(DatatypesTest, MakeValidName)
+{
+    keel::Allocator *mr = keel::default_allocator();
+    EXPECT_EQ(numkit::makeValidIdentifier("1st Col$Name", mr), "x1st_Col_Name");
+
+    auto [s1, m1] = numkit::makeValidName<2u>(numkit::Value::fromString("validName", mr), {}, mr);
+    EXPECT_EQ(s1.toString(), "validName");
+    EXPECT_FALSE(m1.toBool());
+
+    auto [s2, m2] = numkit::makeValidName<2u>(numkit::Value::fromString(" 99 bottles ", mr), {}, mr);
+    EXPECT_EQ(s2.toString(), "x99_bottles");
+    EXPECT_TRUE(m2.toBool());
+
+    numkit::Value sa = numkit::Value::stringArray(1u, 2u, mr);
+    sa.stringElemSet(0u, "a b");
+    sa.stringElemSet(1u, "ok");
+    numkit::Value saOut = numkit::makeValidName(sa, {}, mr);
+    EXPECT_TRUE(saOut.isString());
+    EXPECT_EQ(saOut.stringElem(0u), "a_b");
+    EXPECT_EQ(saOut.stringElem(1u), "ok");
+}
+
 } // namespace

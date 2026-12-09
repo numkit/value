@@ -37,6 +37,37 @@ namespace numkit {
 /// Vertically concatenate non-empty text arguments into a character array (`strvcat(...)`).
 [[nodiscard]] Value strvcat(keel::ArrayRef<Value> args, keel::Allocator *mr = nullptr);
 
+/// Sanitize a single text string into a valid identifier (`makeValidIdentifier`).
+[[nodiscard]] keel::String makeValidIdentifier(keel::StringRef raw,
+                                               keel::Allocator *mr = nullptr);
+
+/// Convert one or more strings into valid identifiers (`[N, modified] = makeValidName(S, ...)`).
+void makeValidName(const Value &in,
+                   keel::ArrayRef<Value> opts,
+                   keel::MutArrayRef<Value> outs,
+                   keel::Allocator *mr = nullptr);
+
+/// Single-output overload returning sanitized identifier(s) for `makeValidName`.
+[[nodiscard]] inline Value makeValidName(const Value &in,
+                                         keel::ArrayRef<Value> opts = {},
+                                         keel::Allocator *mr = nullptr)
+{
+    Value out;
+    makeValidName(in, opts, keel::MutArrayRef<Value>(&out, 1u), mr);
+    return out;
+}
+
+/// Structured multi-output `makeValidName` returning `[N]` or `[N, modified]`.
+template <keel::usize N> requires (N >= 1u && N <= 2u)
+[[nodiscard]] inline ValueOut<N> makeValidName(const Value &in,
+                                               keel::ArrayRef<Value> opts = {},
+                                               keel::Allocator *mr = nullptr)
+{
+    Value buf[N];
+    makeValidName(in, opts, keel::MutArrayRef<Value>(buf, N), mr);
+    return moveValueOut<N>(buf);
+}
+
 // ── Structure Field Manipulation ────────────────────────────────────────────
 
 /// Test whether structure `s` contains `field` (`isfield(s, field)`).

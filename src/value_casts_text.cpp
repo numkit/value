@@ -14,7 +14,9 @@
 #include <keel/number.h>
 #include <keel/ref.h>
 #include <keel/string.h>
+#include <keel/utf8.h>
 
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 
@@ -309,6 +311,81 @@ Value rmfield(const Value &s, keel::StringRef field, keel::Allocator *)
 Value rmfield(const Value &s, const Value &field, keel::Allocator *mr)
 {
     return rmfield(s, field.toString(), mr);
+}
+
+keel::String makeValidIdentifier(keel::StringRef raw, keel::Allocator *mr)
+{
+    keel::usize a = 0u;
+    keel::usize b = raw.size();
+    while (a < b && keel::is_ascii_space(raw[a])) ++a;
+    while (b > a && keel::is_ascii_space(raw[b - 1u])) --b;
+
+    keel::String s(mr);
+    s.reserve(b - a + 1u);
+    for (keel::usize i = a; i < b; ++i) {
+        const keel::u8 ch = keel::as<keel::u8>(raw[i]);
+        if (keel::is_ascii_alnum(ch) || ch == '_') {
+            s.push_back(keel::as<char>(ch));
+        } else {
+            s.push_back('_');
+        }
+    }
+    if (s.empty() || !keel::is_ascii_alpha(s[0])) {
+        keel::String prefixed(mr);
+        prefixed.reserve(s.size() + 1u);
+        prefixed.push_back('x');
+        prefixed.append(s.as_ref());
+        return prefixed;
+    }
+    return s;
+}
+
+void makeValidName(const Value &in,
+                   keel::ArrayRef<Value> opts,
+                   keel::MutArrayRef<Value> outs,
+                   keel::Allocator *mr)
+{
+    argcheck::checkNargin(1u + opts.size(), 1u, 5u, "makeValidName");
+    bool modified = false;
+    auto convOne = [&](keel::StringRef sr) -> keel::String {
+        keel::String v = makeValidIdentifier(sr, mr);
+        if (v != sr) modified = true;
+        return v;
+    };
+
+    if (in.isChar()) {
+        if (!outs.empty()) {
+            outs[0] = Value::fromString(convOne(in.toString()), mr);
+        }
+    } else if (in.isString()) {
+        Value out = Value::stringArray(in.dims().rows(), in.dims().cols(), mr);
+        for (keel::usize i = 0u; i < in.numel(); ++i) {
+            out.stringElemSet(i, convOne(in.stringElemRef(i)));
+        }
+        if (!outs.empty()) {
+            outs[0] = keel::move(out);
+        }
+    } else if (in.isCell()) {
+        Value out = Value::cell(in.dims().rows(), in.dims().cols(), mr);
+        for (keel::usize i = 0u; i < in.numel(); ++i) {
+            const Value &el = in.cellAt(i);
+            if (!el.isText()) {
+                throw Error("makeValidName: cell array elements must be character vectors or strings",
+                            0, 0, "makeValidName", "", "nk:makeValidName:invalidInput");
+            }
+            out.cellAt(i) = Value::fromString(convOne(el.toString()), mr);
+        }
+        if (!outs.empty()) {
+            outs[0] = keel::move(out);
+        }
+    } else {
+        throw Error("makeValidName: input must be a char vector, string array, or cell array of char vectors",
+                    0, 0, "makeValidName", "", "nk:makeValidName:invalidInput");
+    }
+
+    if (outs.size() >= 2u) {
+        outs[1] = Value::logicalScalar(modified, mr);
+    }
 }
 
 } // namespace numkit
