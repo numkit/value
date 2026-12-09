@@ -41,6 +41,7 @@ add_library(numkit_value STATIC
     src/dims.cpp
     src/heap_object.cpp
     src/value_access.cpp
+    src/value_casts_text.cpp
     src/value_concat.cpp
     src/value_containers.cpp
     src/value_core.cpp
@@ -52,8 +53,19 @@ add_library(numkit_value STATIC
     src/value_marshal.cpp
     src/value_object.cpp
     src/value_permute.cpp
+    src/value_printf.cpp
+    src/value_scanf.cpp
     src/value_shape.cpp
+    src/value_tensor_construct.cpp
+    src/value_tensor_find.cpp
+    src/value_tensor_pad.cpp
+    src/value_tensor_shape.cpp
+    src/value_tensor_sort.cpp
+    src/value_tensor_sortrows.cpp
+    src/value_tensor_sparse.cpp
+    src/value_tensor_tile_flip.cpp
     src/value_type.cpp
+    src/value_validate.cpp
 )
 
 add_library(numkit::value ALIAS numkit_value)
@@ -133,7 +145,10 @@ if(NUMKIT_VALUE_BUILD_TESTS AND NUMKIT_BUILD_TESTS)
 
     add_executable(numkit_value_test
         tests/arg_parser_test.cpp
+        tests/datatypes_test.cpp
         tests/shape_ops_test.cpp
+        tests/tensor_ops_test.cpp
+        tests/text_format_test.cpp
     )
     target_link_libraries(numkit_value_test PRIVATE numkit_value GTest::gtest_main)
     if(MSVC)

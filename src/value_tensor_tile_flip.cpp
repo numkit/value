@@ -1,0 +1,725 @@
+// src/value_tensor_tile_flip.cpp
+//
+// Pure L0 flip, fliplr, flipud, rot90, repmat, and repelem operations over numkit::Value.
+
+#include <numkit/value/tensor_ops.hpp>
+#include "value_tensor_internal.hpp"
+
+#include <keel/arena.h>
+#include <keel/array.h>
+#include <keel/core.h>
+#include <keel/format.h>
+#include <keel/math.h>
+#include <keel/memory.h>
+#include <keel/ref.h>
+#include <keel/tensor_layout.h>
+
+#include <numkit/value/argcheck.hpp>
+#include <numkit/value/error.hpp>
+#include <numkit/value/shape_ops.hpp>
+#include <numkit/value/value.hpp>
+
+namespace numkit {
+
+namespace {
+
+void rot90Bytes2D(const void *src, void *dst,
+                  keel::usize srcRows, keel::usize srcCols,
+                  keel::i32 kMod4, keel::usize elemSize) noexcept
+{
+    if (!src || !dst || srcRows == 0u || srcCols == 0u || elemSize == 0u)
+        return;
+    keel::i32 km = kMod4 % 4;
+    if (km < 0) km += 4;
+    if (km == 0) {
+        keel::mem_copy(dst, src, srcRows * srcCols * elemSize);
+        return;
+    }
+    const auto *s = static_cast<const keel::u8 *>(src);
+    auto *d = static_cast<keel::u8 *>(dst);
+    if (km == 1) {
+        for (keel::usize c = 0u; c < srcCols; ++c) {
+            for (keel::usize rr = 0u; rr < srcRows; ++rr) {
+                keel::mem_copy(
+                    d + (rr * srcCols + (srcCols - 1u - c)) * elemSize,
+                    s + (c * srcRows + rr) * elemSize,
+                    elemSize);
+            }
+        }
+    } else if (km == 2) {
+        for (keel::usize c = 0u; c < srcCols; ++c) {
+            for (keel::usize rr = 0u; rr < srcRows; ++rr) {
+                keel::mem_copy(
+                    d + ((srcCols - 1u - c) * srcRows + (srcRows - 1u - rr)) * elemSize,
+                    s + (c * srcRows + rr) * elemSize,
+                    elemSize);
+            }
+        }
+    } else {
+        for (keel::usize c = 0u; c < srcCols; ++c) {
+            for (keel::usize rr = 0u; rr < srcRows; ++rr) {
+                keel::mem_copy(
+                    d + ((srcRows - 1u - rr) * srcCols + c) * elemSize,
+                    s + (c * srcRows + rr) * elemSize,
+                    elemSize);
+            }
+        }
+    }
+}
+
+void repmat3DF64(const keel::f64 *src, keel::usize R, keel::usize C, keel::usize P,
+                 keel::usize m, keel::usize n, keel::usize p, keel::f64 *dst) noexcept
+{
+    const keel::usize outR = R * m;
+    const keel::usize outC = C * n;
+    for (keel::usize tp = 0u; tp < p; ++tp) {
+        for (keel::usize pp = 0u; pp < P; ++pp) {
+            const keel::f64 *srcPage = src + pp * R * C;
+            keel::f64 *dstPage = dst + (tp * P + pp) * outR * outC;
+            for (keel::usize c = 0u; c < C; ++c) {
+                const keel::f64 *srcCol = srcPage + c * R;
+                for (keel::usize tm = 0u; tm < m; ++tm) {
+                    keel::mem_copy(dstPage + c * outR + tm * R, srcCol, R * sizeof(keel::f64));
+                }
+            }
+            for (keel::usize tn = 1u; tn < n; ++tn) {
+                keel::mem_copy(dstPage + tn * C * outR, dstPage, C * outR * sizeof(keel::f64));
+            }
+        }
+    }
+}
+
+keel::Array<keel::usize> repelemMap(const Value &counts, keel::usize dimLen, const keel::ArenaTemp &arena)
+{
+    keel::Array<keel::usize> map(arena.allocator());
+    auto checkCount = [](keel::f64 c) -> keel::usize {
+        if (!(c >= 0.0) || keel::floor(c) != c)
+            throw Error("repelem: replication counts must be nonnegative integers",
+                        0, 0, "repelem", "", "numkit:repelem:badCount");
+        return keel::as<keel::usize>(c);
+    };
+    if (counts.isScalar()) {
+        const keel::usize rep = checkCount(counts.toScalar());
+        map.reserve(dimLen * rep);
+        for (keel::usize i = 0u; i < dimLen; ++i)
+            for (keel::usize k = 0u; k < rep; ++k) map.push_back(i);
+        return map;
+    }
+    if (counts.type() != ValueType::DOUBLE)
+        throw Error("repelem: count vector must be DOUBLE",
+                    0, 0, "repelem", "", "numkit:repelem:type");
+    if (counts.numel() != dimLen)
+        throw Error("repelem: count vector length must equal the dimension size",
+                    0, 0, "repelem", "", "numkit:repelem:countLen");
+    const keel::f64 *cd = counts.doubleData();
+    for (keel::usize i = 0u; i < dimLen; ++i) {
+        const keel::usize rep = checkCount(cd[i]);
+        for (keel::usize k = 0u; k < rep; ++k) map.push_back(i);
+    }
+    return map;
+}
+
+} // namespace
+
+Value flipCellStr(const Value &x, keel::i32 axis, const char *fn, keel::Allocator *mr)
+{
+    const auto &d = x.dims();
+    if (d.ndim() > 2)
+        throw Error(keel::format("{}: cell/string arrays support up to 2-D", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:cellRank", fn));
+    const keel::usize R = d.rows(), C = d.cols();
+    Value r = tensor_detail::makeCellOrString(x.type(), R, C, mr);
+    if (x.numel() == 0u) return r;
+    const keel::usize flipDim = (axis == 0) ? R : ((axis == 1) ? C : 1u);
+    if (axis > 1 || flipDim <= 1u) {
+        for (keel::usize i = 0u; i < x.numel(); ++i)
+            tensor_detail::copyCellElem(r, i, x, i);
+        return r;
+    }
+    for (keel::usize c = 0u; c < C; ++c) {
+        for (keel::usize rr = 0u; rr < R; ++rr) {
+            const keel::usize outIdx = c * R + rr;
+            const keel::usize srcIdx = (axis == 0) ? (c * R + (R - 1u - rr))
+                                                   : ((C - 1u - c) * R + rr);
+            tensor_detail::copyCellElem(r, outIdx, x, srcIdx);
+        }
+    }
+    return r;
+}
+
+Value flipNDAlongAxis(const Value &x, keel::i32 axis, const char *fn, keel::Allocator *mr)
+{
+    const ValueType t = x.type();
+    if (tensor_detail::isCellOrString(t)) return flipCellStr(x, axis, fn, mr);
+    if (x.isObject()) {
+        const auto &d = x.dims();
+        const keel::i32 nd = d.ndim();
+        const keel::usize flipDim = (axis < nd) ? d.dim(axis) : 1u;
+        const keel::usize total = d.numel();
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<keel::usize> map(total, scratch.allocator());
+        if (flipDim <= 1u) {
+            for (keel::usize i = 0u; i < total; ++i) map[i] = i;
+        } else {
+            keel::usize B = 1u;
+            for (keel::i32 i = 0; i < axis; ++i) B *= d.dim(i);
+            keel::usize O = 1u;
+            for (keel::i32 i = axis + 1; i < nd; ++i) O *= d.dim(i);
+            for (keel::usize o = 0u; o < O; ++o) {
+                const keel::usize outerBase = o * flipDim * B;
+                for (keel::usize i = 0u; i < flipDim; ++i)
+                    for (keel::usize b = 0u; b < B; ++b)
+                        map[outerBase + i * B + b] = outerBase + (flipDim - 1u - i) * B + b;
+            }
+        }
+        return x.objectGather(map.data(), d, mr);
+    }
+    if (t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE)
+        throw Error(keel::format("{}: ND fallback does not support type '{}'", fn, mtypeName(t)),
+                    0, 0, fn, "", keel::format("numkit:{}:typeND", fn));
+    const auto &d = x.dims();
+    const keel::i32 nd = d.ndim();
+    constexpr keel::i32 kMaxNd = Dims::kMaxRank;
+    if (nd > kMaxNd)
+        throw Error(keel::format("{}: rank exceeds 32", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:tooManyDims", fn));
+
+    keel::usize outDimArr[kMaxNd];
+    for (keel::i32 i = 0; i < nd; ++i) outDimArr[i] = d.dim(i);
+    auto r = Value::matrixNDUninit(outDimArr, nd, t, mr);
+    if (x.numel() == 0u) return r;
+
+    const keel::usize flipDim = (axis < nd) ? d.dim(axis) : 1u;
+    keel::usize B = 1u;
+    for (keel::i32 i = 0; i < axis; ++i) B *= d.dim(i);
+    keel::usize O = 1u;
+    for (keel::i32 i = axis + 1; i < nd; ++i) O *= d.dim(i);
+
+    keel::flip_bytes_bno(x.rawData(), r.rawDataMut(), B, flipDim, O, elementSize(t));
+    return r;
+}
+
+Value flip(const Value &x, keel::i32 dim1Based, keel::Allocator *mr)
+{
+    return x.flip(dim1Based, mr);
+}
+
+Value flip(const Value &x, const Value &dim, keel::Allocator *mr)
+{
+    const keel::i32 d = (!dim.isUnset() && !dim.isEmpty())
+        ? argcheck::dimArg(dim, "flip")
+        : 0;
+    return narrowComplex(flip(x, d, mr), mr);
+}
+
+Value fliplr(const Value &x, keel::Allocator *mr)
+{
+    const auto &dd = x.dims();
+    if (tensor_detail::isCellOrString(x.type())) return flipCellStr(x, 1, "fliplr", mr);
+    if (x.isObject() || dd.ndim() >= 4) return flipNDAlongAxis(x, 1, "fliplr", mr);
+
+    const ValueType t = x.type();
+    const keel::usize R = dd.rows(), C = dd.cols();
+    const keel::usize P = dd.is3D() ? dd.pages() : 1u;
+    auto r = dd.is3D() ? Value::matrix3dUninit(R, C, P, t, mr)
+                       : Value::matrixUninit(R, C, t, mr);
+    if (x.numel() == 0u) return r;
+
+    keel::flip_bytes_bno(x.rawData(), r.rawDataMut(), R, C, P, elementSize(t));
+    return narrowComplex(r, mr);
+}
+
+Value flipud(const Value &x, keel::Allocator *mr)
+{
+    const auto &dd = x.dims();
+    if (tensor_detail::isCellOrString(x.type())) return flipCellStr(x, 0, "flipud", mr);
+    if (x.isObject() || dd.ndim() >= 4) return flipNDAlongAxis(x, 0, "flipud", mr);
+
+    const ValueType t = x.type();
+    const keel::usize R = dd.rows(), C = dd.cols();
+    const keel::usize P = dd.is3D() ? dd.pages() : 1u;
+    auto r = dd.is3D() ? Value::matrix3dUninit(R, C, P, t, mr)
+                       : Value::matrixUninit(R, C, t, mr);
+    if (x.numel() == 0u) return r;
+
+    keel::flip_bytes_bno(x.rawData(), r.rawDataMut(), 1u, R, C * P, elementSize(t));
+    return narrowComplex(r, mr);
+}
+
+Value rot90CellStr(const Value &x, keel::i32 kMod, keel::Allocator *mr)
+{
+    const auto &d = x.dims();
+    if (d.ndim() > 2)
+        throw Error("rot90: cell/string arrays support up to 2-D",
+                    0, 0, "rot90", "", "numkit:rot90:cellRank");
+    const keel::usize R = d.rows(), C = d.cols();
+    const ValueType t = x.type();
+    if (kMod == 0 || kMod == 2) {
+        Value r = tensor_detail::makeCellOrString(t, R, C, mr);
+        if (x.numel() == 0u) return r;
+        for (keel::usize c = 0u; c < C; ++c) {
+            for (keel::usize rr = 0u; rr < R; ++rr) {
+                const keel::usize outIdx = c * R + rr;
+                const keel::usize srcIdx = (kMod == 0)
+                    ? (c * R + rr)
+                    : ((C - 1u - c) * R + (R - 1u - rr));
+                tensor_detail::copyCellElem(r, outIdx, x, srcIdx);
+            }
+        }
+        return r;
+    }
+    Value r = tensor_detail::makeCellOrString(t, C, R, mr);
+    if (x.numel() == 0u) return r;
+    for (keel::usize c = 0u; c < C; ++c) {
+        for (keel::usize rr = 0u; rr < R; ++rr) {
+            const keel::usize srcIdx = c * R + rr;
+            const keel::usize outIdx = (kMod == 1)
+                ? ((C - 1u - c) + rr * C)
+                : (c + (R - 1u - rr) * C);
+            tensor_detail::copyCellElem(r, outIdx, x, srcIdx);
+        }
+    }
+    return r;
+}
+
+Value rot90(const Value &x, keel::i32 k, keel::Allocator *mr)
+{
+    keel::i32 kMod = k % 4;
+    if (kMod < 0) kMod += 4;
+
+    if (tensor_detail::isCellOrString(x.type())) return rot90CellStr(x, kMod, mr);
+
+    const auto &dd = x.dims();
+    const keel::i32 nd = dd.ndim();
+    const keel::usize R = dd.rows(), C = dd.cols();
+
+    if (x.isObject() && nd < 4) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<keel::usize> map(R * C, scratch.allocator());
+        Dims outD = (kMod == 1 || kMod == 3) ? Dims(C, R) : Dims(R, C);
+        for (keel::usize c = 0u; c < C; ++c) {
+            for (keel::usize rr = 0u; rr < R; ++rr) {
+                if (kMod == 0)
+                    map[c * R + rr] = c * R + rr;
+                else if (kMod == 2)
+                    map[c * R + rr] = (C - 1u - c) * R + (R - 1u - rr);
+                else if (kMod == 1)
+                    map[(C - 1u - c) + rr * C] = c * R + rr;
+                else
+                    map[c + (R - 1u - rr) * C] = c * R + rr;
+            }
+        }
+        return x.objectGather(map.data(), outD, mr);
+    }
+
+    if (nd >= 4) {
+        const ValueType t = x.type();
+        if (t == ValueType::CELL || t == ValueType::STRUCT || t == ValueType::STRING
+            || t == ValueType::FUNC_HANDLE)
+            throw Error(keel::format("rot90: ND fallback does not support type '{}'", mtypeName(t)),
+                        0, 0, "rot90", "", "numkit:rot90:typeND");
+        constexpr keel::i32 kMaxNd = Dims::kMaxRank;
+        if (nd > kMaxNd)
+            throw Error("rot90: rank exceeds 32",
+                        0, 0, "rot90", "", "numkit:rot90:tooManyDims");
+        keel::usize outDims[kMaxNd];
+        outDims[0] = (kMod == 1 || kMod == 3) ? C : R;
+        outDims[1] = (kMod == 1 || kMod == 3) ? R : C;
+        for (keel::i32 i = 2; i < nd; ++i) outDims[i] = dd.dim(i);
+        auto r = Value::matrixND(outDims, nd, t, mr);
+        if (x.numel() == 0u) return r;
+        const keel::usize es = elementSize(t);
+        const char *src = static_cast<const char *>(x.rawData());
+        char *dst = static_cast<char *>(r.rawDataMut());
+        const keel::usize pageElems = R * C;
+        if (kMod == 0) {
+            keel::mem_copy(dst, src, x.numel() * es);
+        } else {
+            forEachOuterPage(dd, [&](keel::usize pp, const keel::usize *) {
+                rot90Bytes2D(src + pp * pageElems * es,
+                             dst + pp * pageElems * es, R, C, kMod, es);
+            });
+        }
+        return r;
+    }
+
+    const keel::usize P = dd.is3D() ? dd.pages() : 1u;
+    const bool is3D = dd.is3D();
+    const ValueType t = x.type();
+    const keel::usize es = elementSize(t);
+    const bool swapDims = (kMod == 1 || kMod == 3);
+    const keel::usize outR = swapDims ? C : R;
+    const keel::usize outC = swapDims ? R : C;
+    auto r = is3D ? Value::matrix3d(outR, outC, P, t, mr)
+                  : Value::matrix(outR, outC, t, mr);
+    if (x.numel() == 0u) return r;
+
+    const char *src = static_cast<const char *>(x.rawData());
+    char *dst = static_cast<char *>(r.rawDataMut());
+    for (keel::usize pp = 0u; pp < P; ++pp) {
+        rot90Bytes2D(src + pp * R * C * es,
+                     dst + pp * R * C * es,
+                     R, C, kMod, es);
+    }
+    return r;
+}
+
+Value rot90(const Value &x, const Value &k, keel::Allocator *mr)
+{
+    const keel::i32 kVal = (!k.isUnset() && !k.isEmpty())
+        ? argcheck::expectedInteger(argcheck::expectedReal(k, 2, "k", "rot90"), 2, "k", "rot90")
+        : 1;
+    return narrowComplex(rot90(x, kVal, mr), mr);
+}
+
+Value repmat(const Value &x, keel::usize m, keel::usize n, keel::usize p, keel::Allocator *mr)
+{
+    const ValueType t = x.type();
+    if (t != ValueType::DOUBLE) {
+        const keel::usize tiles[3] = {m, n, p};
+        const keel::usize nd = (p > 1u || x.dims().is3D()) ? 3u : 2u;
+        return repmatND(x, keel::ArrayRef<keel::usize>(tiles, nd), mr);
+    }
+    const auto &dd = x.dims();
+    const keel::usize R = dd.rows(), C = dd.cols();
+    const keel::usize P = dd.is3D() ? dd.pages() : 1u;
+    const keel::usize outR = R * m, outC = C * n, outP = P * p;
+    const bool out3D = (outP > 1u) || dd.is3D();
+
+    auto r = out3D ? Value::matrix3d(outR, outC, outP, ValueType::DOUBLE, mr)
+                   : Value::matrix(outR, outC, ValueType::DOUBLE, mr);
+    if (R == 0u || C == 0u || P == 0u || m == 0u || n == 0u || p == 0u)
+        return r;
+
+    repmat3DF64(x.doubleData(), R, C, P, m, n, p, r.doubleDataMut());
+    return r;
+}
+
+Value repmatND(const Value &x, keel::ArrayRef<keel::usize> tiles, keel::Allocator *mr)
+{
+    const ValueType t = x.type();
+    if (t == ValueType::FUNC_HANDLE)
+        throw Error(keel::format("repmat: ND repmat does not support type '{}'", mtypeName(t)),
+                    0, 0, "repmat", "", "numkit:repmat:typeND");
+
+    const auto &inDims = x.dims();
+    constexpr keel::i32 kMaxNd = Dims::kMaxRank;
+    const keel::i32 ntiles = keel::as<keel::i32>(tiles.size());
+    keel::i32 outNdim = keel::max(inDims.ndim(), ntiles);
+    if (outNdim > kMaxNd)
+        throw Error("repmat: rank exceeds 32",
+                    0, 0, "repmat", "", "numkit:repmat:tooManyDims");
+    if (outNdim < 1) outNdim = 1;
+
+    if (x.isObject()) {
+        keel::usize inDP[kMaxNd], tilesP[kMaxNd], outD[kMaxNd];
+        for (keel::i32 i = 0; i < outNdim; ++i) {
+            inDP[i] = (i < inDims.ndim()) ? inDims.dim(i) : 1u;
+            tilesP[i] = (i < ntiles) ? tiles[keel::as<keel::usize>(i)] : 1u;
+            outD[i] = inDP[i] * tilesP[i];
+        }
+        Dims outDims(outD, outNdim);
+        const keel::usize total = outDims.numel();
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<keel::usize> srcMap(total, keel::usize{0}, scratch.allocator());
+        if (x.numel() > 0u && total > 0u) {
+            keel::usize outStrides[kMaxNd], srcStrides[kMaxNd];
+            computeStridesColMajor(outDims, outStrides);
+            computeStridesColMajor(inDims, srcStrides);
+            for (keel::i32 i = inDims.ndim(); i < outNdim; ++i) srcStrides[i] = 0u;
+            for (keel::usize outIdx = 0u; outIdx < total; ++outIdx) {
+                keel::usize rem = outIdx, srcIdx = 0u;
+                for (keel::i32 d = outNdim - 1; d >= 0; --d) {
+                    const keel::usize coord = rem / outStrides[d];
+                    rem -= coord * outStrides[d];
+                    if (d < inDims.ndim())
+                        srcIdx += (coord % inDP[d]) * srcStrides[d];
+                }
+                srcMap[outIdx] = srcIdx;
+            }
+        }
+        return x.objectGather(srcMap.data(), outDims, mr);
+    }
+
+    if (t == ValueType::STRING || t == ValueType::CELL || t == ValueType::STRUCT) {
+        keel::usize inDP[kMaxNd], tilesP[kMaxNd], outD[kMaxNd];
+        for (keel::i32 i = 0; i < outNdim; ++i) {
+            inDP[i]   = (i < inDims.ndim()) ? inDims.dim(i) : 1u;
+            tilesP[i] = (i < ntiles)        ? tiles[keel::as<keel::usize>(i)] : 1u;
+            outD[i]   = inDP[i] * tilesP[i];
+        }
+        keel::i32 effNdim = outNdim;
+        while (effNdim > 2 && outD[effNdim - 1] == 1u) --effNdim;
+        Value r;
+        if (t == ValueType::STRING) {
+            if (effNdim <= 2)
+                r = Value::stringArray(outD[0], effNdim >= 2 ? outD[1] : 1u, mr);
+            else if (effNdim == 3)
+                r = Value::stringArray3D(outD[0], outD[1], outD[2], mr);
+            else
+                throw Error("repmat: ND > 3 not supported for string",
+                            0, 0, "repmat", "", "numkit:repmat:tooManyDimsStr");
+        } else if (t == ValueType::CELL) {
+            if (effNdim <= 2)
+                r = Value::cell(outD[0], effNdim >= 2 ? outD[1] : 1u, mr);
+            else
+                throw Error("repmat: ND > 2 not supported for cell",
+                            0, 0, "repmat", "", "numkit:repmat:tooManyDimsCell");
+        } else {
+            if (effNdim <= 2) {
+                r = Value::structArray(outD[0], effNdim >= 2 ? outD[1] : 1u, mr);
+            } else {
+                r = Value::structArray(0u, 0u, mr);
+                keel::usize maxCoords[kMaxNd];
+                bool anyZero = false;
+                for (keel::i32 i = 0; i < effNdim; ++i) {
+                    if (outD[i] == 0u) { anyZero = true; break; }
+                    maxCoords[i] = outD[i] - 1u;
+                }
+                if (!anyZero)
+                    r.growStructArrayND(maxCoords, effNdim, mr);
+            }
+        }
+        if (x.numel() == 0u || r.numel() == 0u) return r;
+
+        keel::usize outStrides[kMaxNd], srcStrides[kMaxNd];
+        computeStridesColMajor(r.dims(), outStrides);
+        computeStridesColMajor(inDims, srcStrides);
+        for (keel::i32 i = inDims.ndim(); i < outNdim; ++i) srcStrides[i] = 0u;
+
+        const keel::Array<keel::String> structFieldsOrder =
+            (t == ValueType::STRUCT) ? x.fieldNamesInOrder() : keel::Array<keel::String>(mr);
+
+        const keel::usize total = r.numel();
+        for (keel::usize outIdx = 0u; outIdx < total; ++outIdx) {
+            keel::usize rem = outIdx, srcIdx = 0u;
+            for (keel::i32 d = outNdim - 1; d >= 0; --d) {
+                const keel::usize coord = rem / outStrides[d];
+                rem -= coord * outStrides[d];
+                if (d < inDims.ndim())
+                    srcIdx += (coord % inDP[d]) * srcStrides[d];
+            }
+            if (t == ValueType::STRING) {
+                r.stringElemSet(outIdx, x.stringElem(srcIdx));
+            } else if (t == ValueType::CELL) {
+                r.cellAt(outIdx) = x.cellAt(srcIdx);
+            } else {
+                const auto &srcFields = x.isStructArray() ? x.structArrayElem(srcIdx) : x.structFields();
+                for (const auto &fname : structFieldsOrder) {
+                    if (const Value *val = srcFields.get(fname))
+                        r.setField(outIdx, fname, *val);
+                }
+            }
+        }
+        return r;
+    }
+
+    keel::usize inDimPadded[kMaxNd], tilesPadded[kMaxNd], outDim[kMaxNd];
+    for (keel::i32 i = 0; i < outNdim; ++i) {
+        inDimPadded[i] = (i < inDims.ndim()) ? inDims.dim(i) : 1u;
+        tilesPadded[i] = (i < ntiles) ? tiles[keel::as<keel::usize>(i)] : 1u;
+        outDim[i] = inDimPadded[i] * tilesPadded[i];
+    }
+
+    auto r = Value::matrixND(outDim, outNdim, t, mr);
+    if (r.numel() == 0u || x.numel() == 0u) return r;
+
+    const keel::usize es = elementSize(t);
+    const char *src = static_cast<const char *>(x.rawData());
+    char *dst = static_cast<char *>(r.rawDataMut());
+
+    if (outNdim == 1) {
+        for (keel::usize k = 0u; k < tilesPadded[0]; ++k)
+            keel::mem_copy(dst + k * inDimPadded[0] * es, src, inDimPadded[0] * es);
+        return r;
+    }
+
+    keel::usize outStrides[kMaxNd], srcStrides[kMaxNd];
+    computeStridesColMajor(r.dims(), outStrides);
+    computeStridesColMajor(inDims, srcStrides);
+    for (keel::i32 i = inDims.ndim(); i < outNdim; ++i) srcStrides[i] = 0u;
+
+    keel::usize outerDimsArr[kMaxNd];
+    for (keel::i32 i = 1; i < outNdim; ++i) outerDimsArr[i - 1] = outDim[i];
+    Dims outerIter(outerDimsArr, outNdim - 1);
+
+    keel::usize outerCoords[kMaxNd] = {0};
+    do {
+        keel::usize srcOff = 0u, dstOff = 0u;
+        for (keel::i32 i = 1; i < outNdim; ++i) {
+            const keel::usize oc = outerCoords[i - 1];
+            const keel::usize inDimI = inDimPadded[i];
+            srcOff += (oc % inDimI) * srcStrides[i];
+            dstOff += oc * outStrides[i];
+        }
+        for (keel::usize k = 0u; k < tilesPadded[0]; ++k)
+            keel::mem_copy(dst + (dstOff + k * inDimPadded[0]) * es,
+                           src + srcOff * es,
+                           inDimPadded[0] * es);
+    } while (incrementCoords(outerCoords, outerIter));
+
+    return r;
+}
+
+Value repmat(const Value &x, const Value &reps, keel::ArrayRef<Value> extraReps, keel::Allocator *mr)
+{
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<keel::usize> tiles(scratch.allocator());
+    auto tileOf = [](keel::f64 d, keel::i32 argPos) {
+        argcheck::expectedNonNegative(
+            argcheck::expectedInteger(d, argPos, "tile", "repmat"), argPos, "tile", "repmat");
+        return keel::as<keel::usize>(d);
+    };
+
+    if (extraReps.empty()) {
+        const keel::usize k = reps.numel();
+        if (k == 0u)
+            throw Error("repmat: tile vector must not be empty",
+                        0, 0, "repmat", "", "numkit:repmat:badTileVec");
+        if (k == 1u) {
+            const keel::usize s = tileOf(reps.toScalar(), 2);
+            tiles.assign({s, s});
+        } else {
+            argcheck::arrayDimReal(reps, "repmat");
+            const keel::ArrayRef<keel::f64> rv = reps.viewDouble(scratch);
+            tiles.reserve(k);
+            for (keel::usize i = 0u; i < k; ++i)
+                tiles.push_back(tileOf(rv[i], 2));
+        }
+    } else {
+        tiles.reserve(1u + extraReps.size());
+        tiles.push_back(tileOf(argcheck::expectedReal(reps, 2, "tile", "repmat"), 2));
+        for (keel::usize i = 0u; i < extraReps.size(); ++i) {
+            const keel::i32 pos = keel::as<keel::i32>(i + 3u);
+            tiles.push_back(tileOf(argcheck::expectedReal(extraReps[i], pos, "tile", "repmat"), pos));
+        }
+    }
+
+    const auto &inDims = x.dims();
+    const keel::i32 outNdim = keel::max(inDims.ndim(), keel::as<keel::i32>(tiles.size()));
+    if (outNdim <= 3 && tiles.size() <= 3u && x.type() == ValueType::DOUBLE) {
+        const keel::usize m = tiles[0];
+        const keel::usize n = (tiles.size() >= 2u) ? tiles[1] : 1u;
+        const keel::usize p = (tiles.size() >= 3u) ? tiles[2] : 1u;
+        return narrowComplex(repmat(x, m, n, p, mr), mr);
+    }
+    return narrowComplex(repmatND(x, keel::ArrayRef<keel::usize>(tiles.data(), tiles.size()), mr), mr);
+}
+
+Value repelem(const Value &x, keel::usize n, keel::Allocator *mr)
+{
+    const auto &d = x.dims();
+    if (d.ndim() > 2 || (d.rows() != 1u && d.cols() != 1u && !x.isScalar()))
+        throw Error("repelem: 1-arg form requires a vector input",
+                    0, 0, "repelem", "", "numkit:repelem:notVector");
+    if (x.type() != ValueType::DOUBLE)
+        throw Error("repelem: only DOUBLE inputs are supported",
+                    0, 0, "repelem", "", "numkit:repelem:type");
+
+    const keel::usize inN = x.numel();
+    const keel::usize outN = inN * n;
+    const bool isCol = (d.rows() > 1u && d.cols() == 1u);
+    auto r = isCol ? Value::matrix(outN, 1u, ValueType::DOUBLE, mr)
+                   : Value::matrix(1u, outN, ValueType::DOUBLE, mr);
+    if (outN == 0u) return r;
+
+    const keel::f64 *src = x.doubleData();
+    keel::f64 *dst = r.doubleDataMut();
+    for (keel::usize i = 0u; i < inN; ++i) {
+        const keel::f64 v = src[i];
+        for (keel::usize k = 0u; k < n; ++k)
+            dst[i * n + k] = v;
+    }
+    return r;
+}
+
+Value repelem(const Value &x, keel::usize m, keel::usize n, keel::Allocator *mr)
+{
+    const auto &d = x.dims();
+    if (d.ndim() > 2)
+        throw Error("repelem: 3-arg form is 2-D only",
+                    0, 0, "repelem", "", "numkit:repelem:rank");
+    if (x.type() != ValueType::DOUBLE)
+        throw Error("repelem: only DOUBLE inputs are supported",
+                    0, 0, "repelem", "", "numkit:repelem:type");
+
+    const keel::usize R = d.rows(), C = d.cols();
+    const keel::usize outR = R * m, outC = C * n;
+    auto r = Value::matrix(outR, outC, ValueType::DOUBLE, mr);
+    if (outR == 0u || outC == 0u) return r;
+
+    const keel::f64 *src = x.doubleData();
+    keel::f64 *dst = r.doubleDataMut();
+    for (keel::usize oc = 0u; oc < outC; ++oc) {
+        const keel::usize srcCol = oc / n;
+        for (keel::usize orow = 0u; orow < outR; ++orow) {
+            const keel::usize srcRow = orow / m;
+            dst[oc * outR + orow] = src[srcCol * R + srcRow];
+        }
+    }
+    return r;
+}
+
+Value repelem(const Value &x, const Value &counts, keel::Allocator *mr)
+{
+    if (counts.isScalar())
+        return repelem(x, keel::as<keel::usize>(counts.toScalar()), mr);
+
+    const auto &d = x.dims();
+    if (d.ndim() > 2 || (d.rows() != 1u && d.cols() != 1u && !x.isScalar()))
+        throw Error("repelem: vector-count form requires a vector input",
+                    0, 0, "repelem", "", "numkit:repelem:notVector");
+    if (x.type() != ValueType::DOUBLE)
+        throw Error("repelem: only DOUBLE inputs are supported",
+                    0, 0, "repelem", "", "numkit:repelem:type");
+
+    keel::ArenaTemp arena = keel::get_scratch(mr);
+    auto map = repelemMap(counts, x.numel(), arena);
+    const keel::usize outN = map.size();
+    const bool isCol = (d.rows() > 1u && d.cols() == 1u);
+    auto r = isCol ? Value::matrix(outN, 1u, ValueType::DOUBLE, mr)
+                   : Value::matrix(1u, outN, ValueType::DOUBLE, mr);
+    if (outN == 0u) return r;
+
+    const keel::f64 *src = x.doubleData();
+    keel::f64 *dst = r.doubleDataMut();
+    for (keel::usize k = 0u; k < outN; ++k) dst[k] = src[map[k]];
+    return r;
+}
+
+Value repelem(const Value &x, const Value &rCounts, const Value &cCounts, keel::Allocator *mr)
+{
+    if (cCounts.isUnset())
+        return narrowComplex(repelem(x, rCounts, mr), mr);
+    if (rCounts.isScalar() && cCounts.isScalar())
+        return narrowComplex(
+            repelem(x, keel::as<keel::usize>(rCounts.toScalar()),
+                    keel::as<keel::usize>(cCounts.toScalar()), mr), mr);
+
+    const auto &d = x.dims();
+    if (d.ndim() > 2)
+        throw Error("repelem: 3-arg form is 2-D only",
+                    0, 0, "repelem", "", "numkit:repelem:rank");
+    if (x.type() != ValueType::DOUBLE)
+        throw Error("repelem: only DOUBLE inputs are supported",
+                    0, 0, "repelem", "", "numkit:repelem:type");
+
+    const keel::usize R = d.rows(), C = d.cols();
+    keel::ArenaTemp arena = keel::get_scratch(mr);
+    auto rowMap = repelemMap(rCounts, R, arena);
+    auto colMap = repelemMap(cCounts, C, arena);
+    const keel::usize outR = rowMap.size(), outC = colMap.size();
+    auto r = Value::matrix(outR, outC, ValueType::DOUBLE, mr);
+    if (outR == 0u || outC == 0u) return r;
+
+    const keel::f64 *src = x.doubleData();
+    keel::f64 *dst = r.doubleDataMut();
+    for (keel::usize oc = 0u; oc < outC; ++oc) {
+        const keel::usize srcCol = colMap[oc];
+        for (keel::usize orow = 0u; orow < outR; ++orow)
+            dst[oc * outR + orow] = src[srcCol * R + rowMap[orow]];
+    }
+    return r;
+}
+
+} // namespace numkit
