@@ -17,6 +17,8 @@ inline keel::u8 readElemAsLogical(const Value &v, keel::usize idx)
         return v.elemAsDouble(idx) != 0.0 ? 1 : 0;
     case ValueType::COMPLEX:
         return (v.complexData()[idx] != keel::c64(0.0, 0.0)) ? 1 : 0;
+    case ValueType::COMPLEX_SINGLE:
+        return (v.complexSingleData()[idx] != keel::c32(0.0f, 0.0f)) ? 1 : 0;
     default:
         throw numkit::Error(
             keel::format_small<96>("Cannot read element as logical from type '{}'",
@@ -166,6 +168,10 @@ static ValueType promoteNumericType(const Value *elems, keel::usize count)
         case ValueType::COMPLEX:
             hasComplex = true;
             break;
+        case ValueType::COMPLEX_SINGLE:
+            hasComplex = true;
+            hasSingle = true;
+            break;
         case ValueType::SINGLE:
             hasSingle = true;
             break;
@@ -183,7 +189,7 @@ static ValueType promoteNumericType(const Value *elems, keel::usize count)
     if (hasInt)
         return firstInt;          // integer class dominates (cast the rest)
     if (hasComplex)
-        return ValueType::COMPLEX;
+        return hasSingle ? ValueType::COMPLEX_SINGLE : ValueType::COMPLEX;
     if (hasSingle)
         return ValueType::SINGLE;
     if (hasDouble)
@@ -564,20 +570,12 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
         pages = checkedMulSize(pages, outDimsBuf[k]);
 
     ValueType outType = promoteNumericType(elems, count);
-    // Integer output is computed in DOUBLE then cast (round+saturate) at the
-    // end — the elemAsDouble copy path already reads every operand class.
+    // Integer output computed in DOUBLE then cast (round+saturate).
     const bool intOut = isIntegerType(outType);
     const ValueType workType = intOut ? ValueType::DOUBLE : outType;
-    bool anySingle = false;
-    for (keel::usize i = 0; i < count; ++i)
-        if (!elems[i].isEmpty() && (elems[i].type() == ValueType::SINGLE || elems[i].isSingleComplex()))
-            anySingle = true;
-
     auto result = (outNd > 3)  ? Value::matrixND(outDimsBuf, outNd, workType, mr)
                 : (pages > 1) ? Value::matrix3d(rows, totalCols, pages, workType, mr)
                               : Value::matrix(rows, totalCols, workType, mr);
-    if (workType == ValueType::COMPLEX && anySingle)
-        result.setSingleComplex(true);
 
     keel::usize colOff = 0;
     for (keel::usize i = 0; i < count; ++i) {
@@ -589,6 +587,9 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
         if (workType == ValueType::COMPLEX)
             copyBlock(result.complexDataMut(), rows, totalCols,
                       elems[i], eR, eC, eP, 0, colOff, pages, readElemAsComplex);
+        else if (workType == ValueType::COMPLEX_SINGLE)
+            copyBlock(result.complexSingleDataMut(), rows, totalCols,
+                      elems[i], eR, eC, eP, 0, colOff, pages, readElemAsComplexSingle);
         else if (workType == ValueType::SINGLE)
             copyBlock(result.singleDataMut(), rows, totalCols,
                       elems[i], eR, eC, eP, 0, colOff, pages, [](const Value &v, keel::usize i) { return keel::as<keel::f32>(v.elemAsDouble(i)); });
@@ -754,19 +755,11 @@ Value Value::vertcat(const Value *elems, keel::usize count, keel::Allocator *mr)
         pages = checkedMulSize(pages, outDimsBuf[k]);
 
     ValueType outType = promoteNumericType(elems, count);
-    // Integer output computed in DOUBLE then cast (round+saturate) — see horzcat.
     const bool intOut = isIntegerType(outType);
     const ValueType workType = intOut ? ValueType::DOUBLE : outType;
-    bool anySingle = false;
-    for (keel::usize i = 0; i < count; ++i)
-        if (!elems[i].isEmpty() && (elems[i].type() == ValueType::SINGLE || elems[i].isSingleComplex()))
-            anySingle = true;
-
     auto result = (outNd > 3)  ? Value::matrixND(outDimsBuf, outNd, workType, mr)
                 : (pages > 1) ? Value::matrix3d(totalRows, cols, pages, workType, mr)
                               : Value::matrix(totalRows, cols, workType, mr);
-    if (workType == ValueType::COMPLEX && anySingle)
-        result.setSingleComplex(true);
 
     keel::usize rowOff = 0;
     for (keel::usize i = 0; i < count; ++i) {
@@ -778,6 +771,9 @@ Value Value::vertcat(const Value *elems, keel::usize count, keel::Allocator *mr)
         if (workType == ValueType::COMPLEX)
             copyBlock(result.complexDataMut(), totalRows, cols,
                       elems[i], eR, eC, eP, rowOff, 0, pages, readElemAsComplex);
+        else if (workType == ValueType::COMPLEX_SINGLE)
+            copyBlock(result.complexSingleDataMut(), totalRows, cols,
+                      elems[i], eR, eC, eP, rowOff, 0, pages, readElemAsComplexSingle);
         else if (workType == ValueType::SINGLE)
             copyBlock(result.singleDataMut(), totalRows, cols,
                       elems[i], eR, eC, eP, rowOff, 0, pages, [](const Value &v, keel::usize i) { return keel::as<keel::f32>(v.elemAsDouble(i)); });

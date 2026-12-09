@@ -8,11 +8,10 @@ const char *mtypeName(ValueType t)
     switch (t) {
     case ValueType::EMPTY:        return "empty";
     case ValueType::DOUBLE:       return "double";
-    // MATLAB reports complex values by their base class ("double"),
-    // complexity is an attribute — see mtypeName callers (class(),
-    // isa(), cast 'like') which must stay MATLAB-facing
-    // (bugs/opened/lang/complex-reflection-type-names.md).
-    case ValueType::COMPLEX:      return "double";
+    // The reference engine reports complex values by their base class
+    // ("double" / "single"); complexity is an attribute.
+    case ValueType::COMPLEX:        return "double";
+    case ValueType::COMPLEX_SINGLE: return "single";
     case ValueType::LOGICAL:      return "logical";
     case ValueType::CHAR:         return "char";
     case ValueType::CELL:         return "cell";
@@ -37,8 +36,9 @@ const char *mtypeName(ValueType t)
 keel::usize elementSize(ValueType t)
 {
     switch (t) {
-    case ValueType::DOUBLE:  return 8;
-    case ValueType::COMPLEX: return 16;
+    case ValueType::DOUBLE:         return 8;
+    case ValueType::COMPLEX:        return 16;
+    case ValueType::COMPLEX_SINGLE: return 8;
     case ValueType::LOGICAL: return 1;
     case ValueType::CHAR:    return 1;
     case ValueType::INT8:    return 1;
@@ -62,10 +62,9 @@ bool isIntegerType(ValueType t)
 
 bool isFloatType(ValueType t)
 {
-    // COMPLEX is a complex double — still a floating-point class
-    // (isfloat(1i) is true in MATLAB).
+    // COMPLEX / COMPLEX_SINGLE are floating-point classes.
     return t == ValueType::DOUBLE || t == ValueType::SINGLE
-           || t == ValueType::COMPLEX;
+           || t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE;
 }
 
 } // namespace numkit

@@ -40,7 +40,6 @@ Value Value::reshape(keel::usize rows, keel::usize cols, keel::Allocator *mr) co
             HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
             h->type = type();
             h->dims = {rows, cols};
-            h->isSingleComplex = isSingleComplex();
             h->buffer = heap_->buffer;
             h->buffer->addRef();
             r.heap_ = h.release();
@@ -51,14 +50,12 @@ Value Value::reshape(keel::usize rows, keel::usize cols, keel::Allocator *mr) co
             HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
             h->type = type();
             h->dims = {rows, cols};
-            h->isSingleComplex = isSingleComplex();
             h->buffer = DataBuffer::createSlice(heap_->buffer, 0u, rawBytes(), h->alloc);
             r.heap_ = h.release();
             return r;
         }
     }
     Value r = Value::matrixUninit(rows, cols, type(), mr);  // numel>1 -> heap-backed
-    r.setSingleComplex(isSingleComplex());
     if (rawBytes() > 0)
         keel::mem_copy(r.rawDataMut(), rawData(), rawBytes());
     return r;
@@ -112,7 +109,6 @@ Value Value::reshapeDims(const Dims &newDims, keel::Allocator *mr) const
             HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
             h->type = type();
             h->dims = newDims;
-            h->isSingleComplex = isSingleComplex();
             h->buffer = heap_->buffer;
             h->buffer->addRef();
             r.heap_ = h.release();
@@ -123,14 +119,12 @@ Value Value::reshapeDims(const Dims &newDims, keel::Allocator *mr) const
             HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
             h->type = type();
             h->dims = newDims;
-            h->isSingleComplex = isSingleComplex();
             h->buffer = DataBuffer::createSlice(heap_->buffer, 0u, rawBytes(), h->alloc);
             r.heap_ = h.release();
             return r;
         }
     }
     Value r = Value::forDimsUninit(newDims, type(), mr);
-    r.setSingleComplex(isSingleComplex());
     if (rawBytes() > 0)
         keel::mem_copy(r.rawDataMut(), rawData(), rawBytes());
     return r;
@@ -140,36 +134,34 @@ Value Value::makeSliceView(const Dims &sliceDims, keel::usize elemOffset, keel::
 {
     const ValueType t = type();
     const keel::usize total = sliceDims.numel();
-    if (total == 0) {
-        Value empty = Value::forDimsUninit(sliceDims, t, mr);
-        empty.setSingleComplex(isSingleComplex());
-        return empty;
-    }
+    if (total == 0)
+        return Value::forDimsUninit(sliceDims, t, mr);
     if (total == 1 && t != ValueType::CELL)
         return narrowComplex(elemAt(elemOffset, mr), mr);
 
     const keel::usize es = elementSize(t);
-    if (t == ValueType::COMPLEX) {
+    if (t == ValueType::COMPLEX_SINGLE) {
+        const keel::c32 *csrc = complexSingleData() + elemOffset;
+        bool hasImag = false;
+        for (keel::usize i = 0; i < total; ++i) {
+            if (csrc[i].imag() != 0.0f) { hasImag = true; break; }
+        }
+        if (!hasImag) {
+            Value realOut = Value::forDimsUninit(sliceDims, ValueType::SINGLE, mr);
+            keel::f32 *dst = realOut.singleDataMut();
+            for (keel::usize i = 0; i < total; ++i) dst[i] = csrc[i].real();
+            return realOut;
+        }
+    } else if (t == ValueType::COMPLEX) {
         const keel::c64 *csrc = complexData() + elemOffset;
         bool hasImag = false;
         for (keel::usize i = 0; i < total; ++i) {
-            if (csrc[i].imag() != 0.0) {
-                hasImag = true;
-                break;
-            }
+            if (csrc[i].imag() != 0.0) { hasImag = true; break; }
         }
         if (!hasImag) {
-            const ValueType rt = isSingleComplex() ? ValueType::SINGLE : ValueType::DOUBLE;
-            Value realOut = Value::forDimsUninit(sliceDims, rt, mr);
-            if (rt == ValueType::SINGLE) {
-                keel::f32 *dst = realOut.singleDataMut();
-                for (keel::usize i = 0; i < total; ++i)
-                    dst[i] = keel::as<keel::f32>(csrc[i].real());
-            } else {
-                keel::f64 *dst = realOut.doubleDataMut();
-                for (keel::usize i = 0; i < total; ++i)
-                    dst[i] = csrc[i].real();
-            }
+            Value realOut = Value::forDimsUninit(sliceDims, ValueType::DOUBLE, mr);
+            keel::f64 *dst = realOut.doubleDataMut();
+            for (keel::usize i = 0; i < total; ++i) dst[i] = csrc[i].real();
             return realOut;
         }
     }
@@ -182,14 +174,12 @@ Value Value::makeSliceView(const Dims &sliceDims, keel::usize elemOffset, keel::
         HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
         h->type = t;
         h->dims = sliceDims;
-        h->isSingleComplex = isSingleComplex();
         h->buffer = DataBuffer::createSlice(heap_->buffer, byteOffset, sliceBytes, h->alloc);
         v.heap_ = h.release();
         return v;
     }
 
     Value copyOut = Value::forDimsUninit(sliceDims, t, mr);
-    copyOut.setSingleComplex(isSingleComplex());
     keel::mem_copy(copyOut.rawDataMut(), static_cast<const char *>(rawData()) + byteOffset, sliceBytes);
     return copyOut;
 }

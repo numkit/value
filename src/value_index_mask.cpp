@@ -61,8 +61,8 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
 
     const ValueType t = type();
     const bool isPod = (t == ValueType::DOUBLE || t == ValueType::COMPLEX ||
-                        t == ValueType::LOGICAL || t == ValueType::CHAR ||
-                        t == ValueType::SINGLE || isIntegerType(t));
+                        t == ValueType::COMPLEX_SINGLE || t == ValueType::LOGICAL ||
+                        t == ValueType::CHAR || t == ValueType::SINGLE || isIntegerType(t));
 
     // Parallel two-pass count + typed uninitialized gather for large POD arrays.
     if (isPod && n >= 65536u) {
@@ -94,11 +94,7 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
         const keel::usize rr = rowResult ? 1 : selected;
         const keel::usize cc = rowResult ? selected : 1;
 
-        Value result = (t == ValueType::COMPLEX)
-                           ? Value::complexMatrixUninit(rr, cc, mr)
-                           : Value::matrixUninit(rr, cc, t, mr);
-        if (t == ValueType::COMPLEX)
-            result.setSingleComplex(isSingleComplex());
+        Value result = Value::matrixUninit(rr, cc, t, mr);
         if (selected == 0)
             return result;
 
@@ -137,9 +133,14 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
     }
     case ValueType::COMPLEX: {
         auto result = Value::complexMatrixUninit(rr, cc, mr);
-        result.setSingleComplex(isSingleComplex());
         if (selected > 0)
             gatherMaskedRange(complexData(), mask, result.complexDataMut(), 0, n);
+        return result;
+    }
+    case ValueType::COMPLEX_SINGLE: {
+        auto result = Value::complexSingleMatrixUninit(rr, cc, mr);
+        if (selected > 0)
+            gatherMaskedRange(complexSingleData(), mask, result.complexSingleDataMut(), 0, n);
         return result;
     }
     case ValueType::LOGICAL: {
@@ -378,10 +379,8 @@ void Value::indexDelete(const keel::usize *indices, keel::usize count, keel::All
     }
 
     keel::usize es = elementSize(t);
-    const bool sc = isSingleComplex();
     auto result = isRow ? Value::matrix(1, remaining, t, mr)
                         : Value::matrix(remaining, 1, t, mr);
-    result.setSingleComplex(sc);
     if (remaining > 0 && es > 0) {
         const char *src = static_cast<const char *>(rawData());
         char *dst = static_cast<char *>(result.rawDataMut());
@@ -404,7 +403,6 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
             keel::format_small<96>("Delete indexing not supported for type '{}'", mtypeName(t)).c_str());
 
     keel::usize R = dims().rows(), C = dims().cols();
-    const bool sc = isSingleComplex();
     keel::Allocator *tmpAlloc = mr ? mr : keel::default_allocator();
 
     if (ncols == C) {
@@ -441,7 +439,6 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix(newR, C, t, mr);
-            result.setSingleComplex(sc);
             if (newR > 0 && es > 0) {
                 const char *src = static_cast<const char *>(rawData());
                 char *dst = static_cast<char *>(result.rawDataMut());
@@ -490,7 +487,6 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix(R, newC, t, mr);
-            result.setSingleComplex(sc);
             if (newC > 0 && es > 0) {
                 const char *src = static_cast<const char *>(rawData());
                 char *dst = static_cast<char *>(result.rawDataMut());
@@ -521,7 +517,6 @@ void Value::indexDelete3D(const keel::usize *rowIdx, keel::usize nrows,
             keel::format_small<96>("Delete indexing not supported for type '{}'", mtypeName(t)).c_str());
 
     keel::usize R = dims().rows(), C = dims().cols(), P = dims().pages();
-    const bool sc = isSingleComplex();
     keel::Allocator *tmpAlloc = mr ? mr : keel::default_allocator();
 
     // Exactly one dimension must be a proper subset; the other two must be fully selected
@@ -557,7 +552,6 @@ void Value::indexDelete3D(const keel::usize *rowIdx, keel::usize nrows,
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix3d(R, C, newP, t, mr);
-            result.setSingleComplex(sc);
             keel::usize sliceBytes = R * C * es;
             const char *src = static_cast<const char *>(rawData());
             char *dst = static_cast<char *>(result.rawDataMut());
@@ -594,7 +588,6 @@ void Value::indexDelete3D(const keel::usize *rowIdx, keel::usize nrows,
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix3d(newR, C, P, t, mr);
-            result.setSingleComplex(sc);
             const char *src = static_cast<const char *>(rawData());
             char *dst = static_cast<char *>(result.rawDataMut());
             for (keel::usize p = 0; p < P; ++p) {
@@ -637,7 +630,6 @@ void Value::indexDelete3D(const keel::usize *rowIdx, keel::usize nrows,
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix3d(R, newC, P, t, mr);
-            result.setSingleComplex(sc);
             const char *src = static_cast<const char *>(rawData());
             char *dst = static_cast<char *>(result.rawDataMut());
             for (keel::usize p = 0; p < P; ++p) {
@@ -725,10 +717,8 @@ void Value::indexDeleteND(const keel::usize *const *perDimIdx,
         throw numkit::Error(
             keel::format_small<96>("indexDeleteND not supported for type '{}'", mtypeName(t)).c_str());
 
-    const bool sc = isSingleComplex();
     Value result = isCell ? Value::cellND(newShape, srcNd, mr)
                            : Value::matrixND(newShape, srcNd, t, mr);
-    result.setSingleComplex(sc);
     if (newLen == 0) {
         *this = keel::move(result);
         return;

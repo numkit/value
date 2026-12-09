@@ -202,7 +202,8 @@ Value Value::eye(keel::usize rows, keel::usize cols, ValueType t, keel::Allocato
     switch (t) {
     case ValueType::DOUBLE:  fillOne(out.doubleDataMut(), 1.0); break;
     case ValueType::SINGLE:  fillOne(out.singleDataMut(), 1.0f); break;
-    case ValueType::COMPLEX: fillOne(out.complexDataMut(), keel::c64(1.0, 0.0)); break;
+    case ValueType::COMPLEX:        fillOne(out.complexDataMut(), keel::c64(1.0, 0.0)); break;
+    case ValueType::COMPLEX_SINGLE: fillOne(out.complexSingleDataMut(), keel::c32(1.0f, 0.0f)); break;
     case ValueType::LOGICAL: fillOne(out.logicalDataMut(), keel::u8{1}); break;
     case ValueType::INT8:    fillOne(out.int8DataMut(), keel::i8{1}); break;
     case ValueType::INT16:   fillOne(out.int16DataMut(), keel::i16{1}); break;
@@ -231,17 +232,12 @@ Value Value::diagCol(keel::Allocator *alloc) const
     const keel::usize n = d.cols();
     const keel::usize k = keel::min(m, n);
     if (m == 0u && n == 0u) return like(*this, alloc);
-    if (k == 0u) {
-        Value out = matrix(0u, 1u, vt, alloc);
-        if (isComplex() && isSingleComplex()) out.setSingleComplex(true);
-        return out;
-    }
+    if (k == 0u) return matrix(0u, 1u, vt, alloc);
     if (k == 1u) {
         if (vt == ValueType::DOUBLE) return scalar(doubleData()[0], alloc);
         if (vt == ValueType::LOGICAL) return logicalScalar(logicalData()[0] != 0u, alloc);
     }
     Value out = matrixUninit(k, 1u, vt, alloc);
-    if (isComplex() && isSingleComplex()) out.setSingleComplex(true);
     const auto *src = static_cast<const keel::u8 *>(rawData());
     auto *dst = static_cast<keel::u8 *>(out.rawDataMut());
     for (keel::usize i = 0u; i < k; ++i)
@@ -262,17 +258,12 @@ Value Value::sliceCols(keel::usize firstCol, keel::usize numCols, keel::Allocato
     const keel::usize n = d.cols();
     if (firstCol > n || numCols > n - firstCol)
         throw numkit::Error("Value::sliceCols: column range out of bounds");
-    if (m == 0u || numCols == 0u) {
-        Value out = matrix(m, numCols, vt, alloc);
-        if (isComplex() && isSingleComplex()) out.setSingleComplex(true);
-        return out;
-    }
+    if (m == 0u || numCols == 0u) return matrix(m, numCols, vt, alloc);
     if (m == 1u && numCols == 1u) {
         if (vt == ValueType::DOUBLE) return scalar(doubleData()[firstCol], alloc);
         if (vt == ValueType::LOGICAL) return logicalScalar(logicalData()[firstCol] != 0u, alloc);
     }
     Value out = matrixUninit(m, numCols, vt, alloc);
-    if (isComplex() && isSingleComplex()) out.setSingleComplex(true);
     const auto *src = static_cast<const keel::u8 *>(rawData());
     keel::mem_copy(out.rawDataMut(), src + firstCol * m * es, m * numCols * es);
     return out;
@@ -293,17 +284,12 @@ Value Value::sliceBlock(keel::usize rows, keel::usize cols, keel::Allocator *all
         throw numkit::Error("Value::sliceBlock: block size out of bounds");
     if (rows == m && cols == n) return *this;
     if (rows == m) return sliceCols(0u, cols, alloc);
-    if (rows == 0u || cols == 0u) {
-        Value out = matrix(rows, cols, vt, alloc);
-        if (isComplex() && isSingleComplex()) out.setSingleComplex(true);
-        return out;
-    }
+    if (rows == 0u || cols == 0u) return matrix(rows, cols, vt, alloc);
     if (rows == 1u && cols == 1u) {
         if (vt == ValueType::DOUBLE) return scalar(doubleData()[0], alloc);
         if (vt == ValueType::LOGICAL) return logicalScalar(logicalData()[0] != 0u, alloc);
     }
     Value out = matrixUninit(rows, cols, vt, alloc);
-    if (isComplex() && isSingleComplex()) out.setSingleComplex(true);
     const auto *src = static_cast<const keel::u8 *>(rawData());
     auto *dst = static_cast<keel::u8 *>(out.rawDataMut());
     for (keel::usize c = 0u; c < cols; ++c)

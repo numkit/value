@@ -600,16 +600,15 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
 
     auto *mr = keel::default_allocator();
 
-    // Value::like / Value::likeUninit preserve 3D dims and isSingleComplex()
-    Value scxProto = Value::matrix3d(2u, 1u, 2u, ValueType::COMPLEX, mr);
-    scxProto.setSingleComplex(true);
+    // Value::like / Value::likeUninit preserve 3D dims and COMPLEX_SINGLE
+    Value scxProto = Value::matrix3d(2u, 1u, 2u, ValueType::COMPLEX_SINGLE, mr);
     Value scxLike = Value::like(scxProto, mr);
     EXPECT_EQ(scxLike.dims(), scxProto.dims());
-    EXPECT_EQ(scxLike.type(), ValueType::COMPLEX);
-    EXPECT_TRUE(scxLike.isSingleComplex());
+    EXPECT_EQ(scxLike.type(), ValueType::COMPLEX_SINGLE);
+    EXPECT_TRUE(scxLike.isComplex());
     Value scxUninit = Value::likeUninit(scxProto, mr);
     EXPECT_EQ(scxUninit.dims(), scxProto.dims());
-    EXPECT_TRUE(scxUninit.isSingleComplex());
+    EXPECT_EQ(scxUninit.type(), ValueType::COMPLEX_SINGLE);
 
     // Value::transformTo skips callback on empties and fills non-empty buffers
     bool called = false;
@@ -673,14 +672,17 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
             dst[i] = src[src.size() - 1u - i];
     };
     const ValueType widthTypes[] = {
-        ValueType::CHAR, ValueType::UINT16, ValueType::SINGLE, ValueType::DOUBLE, ValueType::COMPLEX
+        ValueType::CHAR, ValueType::UINT16, ValueType::SINGLE, ValueType::DOUBLE,
+        ValueType::COMPLEX_SINGLE, ValueType::COMPLEX
     };
     for (ValueType vt : widthTypes) {
         Value in = Value::matrix(1u, 3u, vt, mr);
         if (vt == ValueType::COMPLEX) {
-            in.setSingleComplex(true);
             in.complexDataMut()[0] = keel::c64(10.0, 1.0);
             in.complexDataMut()[2] = keel::c64(30.0, 3.0);
+        } else if (vt == ValueType::COMPLEX_SINGLE) {
+            in.complexSingleDataMut()[0] = keel::c32(10.0f, 1.0f);
+            in.complexSingleDataMut()[2] = keel::c32(30.0f, 3.0f);
         } else if (vt == ValueType::CHAR) {
             in.charDataMut()[0] = 'x';
             in.charDataMut()[2] = 'z';
@@ -697,9 +699,11 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
         Value out = Value::transformByElemWidth(in, mr, reverseWidth);
         EXPECT_EQ(out.type(), vt);
         if (vt == ValueType::COMPLEX) {
-            EXPECT_TRUE(out.isSingleComplex());
             EXPECT_EQ(out.complexData()[0], keel::c64(30.0, 3.0));
             EXPECT_EQ(out.complexData()[2], keel::c64(10.0, 1.0));
+        } else if (vt == ValueType::COMPLEX_SINGLE) {
+            EXPECT_EQ(out.complexSingleData()[0], keel::c32(30.0f, 3.0f));
+            EXPECT_EQ(out.complexSingleData()[2], keel::c32(10.0f, 1.0f));
         } else if (vt == ValueType::CHAR) {
             EXPECT_EQ(out.charData()[0], 'z');
             EXPECT_EQ(out.charData()[2], 'x');
@@ -744,26 +748,23 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     EXPECT_DOUBLE_EQ(dsq.doubleData()[3], 5.0);
 
     // diagCol
-    Value m23 = Value::matrix(2u, 3u, ValueType::COMPLEX, mr);
-    m23.setSingleComplex(true);
-    m23.complexDataMut()[0] = keel::c64(1.0, 2.0);
-    m23.complexDataMut()[3] = keel::c64(4.0, -1.0);
+    Value m23 = Value::matrix(2u, 3u, ValueType::COMPLEX_SINGLE, mr);
+    m23.complexSingleDataMut()[0] = keel::c32(1.0f, 2.0f);
+    m23.complexSingleDataMut()[3] = keel::c32(4.0f, -1.0f);
     Value dc = m23.diagCol(mr);
-    EXPECT_EQ(dc.type(), ValueType::COMPLEX);
-    EXPECT_TRUE(dc.isSingleComplex());
+    EXPECT_EQ(dc.type(), ValueType::COMPLEX_SINGLE);
     EXPECT_EQ(dc.dims().rows(), 2u);
     EXPECT_EQ(dc.dims().cols(), 1u);
-    EXPECT_EQ(dc.complexData()[0], keel::c64(1.0, 2.0));
-    EXPECT_EQ(dc.complexData()[1], keel::c64(4.0, -1.0));
+    EXPECT_EQ(dc.complexSingleData()[0], keel::c32(1.0f, 2.0f));
+    EXPECT_EQ(dc.complexSingleData()[1], keel::c32(4.0f, -1.0f));
     EXPECT_TRUE(Value::matrix(0u, 3u, ValueType::DOUBLE, mr).diagCol(mr).dims() == Dims(keel::usize(0), keel::usize(1)));
 
     // sliceCols
     Value sc = m23.sliceCols(1u, 2u, mr);
-    EXPECT_EQ(sc.type(), ValueType::COMPLEX);
-    EXPECT_TRUE(sc.isSingleComplex());
+    EXPECT_EQ(sc.type(), ValueType::COMPLEX_SINGLE);
     EXPECT_EQ(sc.dims().rows(), 2u);
     EXPECT_EQ(sc.dims().cols(), 2u);
-    EXPECT_EQ(sc.complexData()[1], keel::c64(4.0, -1.0));
+    EXPECT_EQ(sc.complexSingleData()[1], keel::c32(4.0f, -1.0f));
     EXPECT_THROW((void)m23.sliceCols(2u, 2u, mr), Error);
 
     // fromDiagRect & sliceBlock

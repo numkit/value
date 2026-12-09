@@ -59,6 +59,7 @@ inline keel::c64 readElemAsComplex(const Value &v, keel::usize idx)
     switch (v.type()) {
     case ValueType::COMPLEX:
         return v.complexData()[idx];
+    case ValueType::COMPLEX_SINGLE:
     case ValueType::DOUBLE:
     case ValueType::LOGICAL:
     case ValueType::CHAR:
@@ -71,6 +72,14 @@ inline keel::c64 readElemAsComplex(const Value &v, keel::usize idx)
             keel::format_small<96>("Cannot read element as complex from type '{}'",
                                    mtypeName(v.type())).c_str());
     }
+}
+
+inline keel::c32 readElemAsComplexSingle(const Value &v, keel::usize idx)
+{
+    if (v.type() == ValueType::COMPLEX_SINGLE)
+        return v.complexSingleData()[idx];
+    const keel::c64 c = readElemAsComplex(v, idx);
+    return keel::c32(keel::as<keel::f32>(c.real()), keel::as<keel::f32>(c.imag()));
 }
 
 } // namespace numkit

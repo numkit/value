@@ -29,8 +29,9 @@ template<> struct value_type_for<keel::u16> { static constexpr ValueType type = 
 template<> struct value_type_for<keel::u32> { static constexpr ValueType type = ValueType::UINT32;  };
 template<> struct value_type_for<keel::u64> { static constexpr ValueType type = ValueType::UINT64;  };
 template<> struct value_type_for<keel::c64> { static constexpr ValueType type = ValueType::COMPLEX; };
+template<> struct value_type_for<keel::c32> { static constexpr ValueType type = ValueType::COMPLEX_SINGLE; };
 
-// Zero-header support for binary64 std::complex<double> ranges when callers use Eigen / STL complex.
+// Zero-header support for binary64 std::complex<double> / binary32 std::complex<float> ranges when callers use Eigen / STL complex.
 template <class C>
     requires(!keel::IsSame<keel::RemoveCvRef<C>, keel::c64>)
          && keel::IsTriviallyCopyable<C>
@@ -42,6 +43,18 @@ template <class C>
                 requires keel::IsSame<keel::RemoveCvRef<decltype(z.imag())>, keel::f64>;
             }
 struct value_type_for<C> { static constexpr ValueType type = ValueType::COMPLEX; };
+
+template <class C>
+    requires(!keel::IsSame<keel::RemoveCvRef<C>, keel::c32>)
+         && keel::IsTriviallyCopyable<C>
+         && (sizeof(C) == 2 * sizeof(keel::f32))
+         && requires(const C &z) {
+                typename C::value_type;
+                requires keel::IsSame<keel::RemoveCv<typename C::value_type>, keel::f32>;
+                requires keel::IsSame<keel::RemoveCvRef<decltype(z.real())>, keel::f32>;
+                requires keel::IsSame<keel::RemoveCvRef<decltype(z.imag())>, keel::f32>;
+            }
+struct value_type_for<C> { static constexpr ValueType type = ValueType::COMPLEX_SINGLE; };
 
 template <class T> inline constexpr bool is_array_ref_v = false;
 template <class U> inline constexpr bool is_array_ref_v<keel::ArrayRef<U>> = true;
@@ -64,18 +77,21 @@ template <> inline constexpr bool is_native_value_elem_v<keel::u16> = true;
 template <> inline constexpr bool is_native_value_elem_v<keel::u32> = true;
 template <> inline constexpr bool is_native_value_elem_v<keel::u64> = true;
 template <> inline constexpr bool is_native_value_elem_v<keel::c64> = true;
+template <> inline constexpr bool is_native_value_elem_v<keel::c32> = true;
 
 template <class Dst, class Src>
 inline Dst convertBufferElem(const Src &v) noexcept
 {
     using CleanSrc = keel::RemoveCvRef<Src>;
-    if constexpr (keel::IsSame<CleanSrc, keel::c64>) {
-        if constexpr (keel::IsSame<Dst, keel::c64>) return v;
+    if constexpr (keel::IsSame<CleanSrc, keel::c64> || keel::IsSame<CleanSrc, keel::c32>) {
+        if constexpr (keel::IsSame<Dst, keel::c64>) return keel::c64(keel::as<keel::f64>(v.real()), keel::as<keel::f64>(v.imag()));
+        else if constexpr (keel::IsSame<Dst, keel::c32>) return keel::c32(keel::as<keel::f32>(v.real()), keel::as<keel::f32>(v.imag()));
         else if constexpr (keel::IsFloatingPoint<Dst>) return keel::as<Dst>(v.real());
         else if constexpr (keel::IsSame<Dst, char>) return static_cast<char>(keel::round_saturate<keel::u8>(v.real()));
         else return keel::round_saturate<Dst>(v.real());
     } else {
         if constexpr (keel::IsSame<Dst, keel::c64>) return keel::c64(keel::as<keel::f64>(v), 0.0);
+        else if constexpr (keel::IsSame<Dst, keel::c32>) return keel::c32(keel::as<keel::f32>(v), 0.0f);
         else if constexpr (keel::IsFloatingPoint<Dst>) return keel::as<Dst>(v);
         else if constexpr (keel::IsSame<Dst, char>) {
             if constexpr (keel::IsFloatingPoint<CleanSrc>)
@@ -234,17 +250,11 @@ public:
     }
     static Value like(const Value &proto, keel::Allocator *alloc = nullptr)
     {
-        Value out = forDims(proto.dims(), proto.type(), alloc);
-        if (proto.isComplex() && proto.isSingleComplex())
-            out.setSingleComplex(true);
-        return out;
+        return forDims(proto.dims(), proto.type(), alloc);
     }
     static Value likeUninit(const Value &proto, keel::Allocator *alloc = nullptr)
     {
-        Value out = forDimsUninit(proto.dims(), proto.type(), alloc);
-        if (proto.isComplex() && proto.isSingleComplex())
-            out.setSingleComplex(true);
-        return out;
+        return forDimsUninit(proto.dims(), proto.type(), alloc);
     }
 
     template <class T>
@@ -388,6 +398,10 @@ public:
     static Value complexScalar(keel::f64 re, keel::f64 im, keel::Allocator *alloc = nullptr);
     static Value complexMatrix(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
     static Value complexMatrixUninit(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
+    static Value complexSingleScalar(keel::c32 v, keel::Allocator *alloc = nullptr);
+    static Value complexSingleScalar(keel::f32 re, keel::f32 im, keel::Allocator *alloc = nullptr);
+    static Value complexSingleMatrix(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
+    static Value complexSingleMatrixUninit(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
 
     // ── Factories — string ───────────────────────────────────
     static Value stringScalar(keel::StringRef s, keel::Allocator *alloc = nullptr);
@@ -412,8 +426,6 @@ public:
     bool isUnset() const { return heap_ == emptyTag(); }
     bool isDeleted() const { return heap_ == deletedTag(); }
     bool isComplex() const;
-    bool isSingleComplex() const;
-    void setSingleComplex(bool v);
     bool isLogical() const;
     bool isChar() const;
     bool isCell() const;
@@ -478,10 +490,14 @@ public:
 
     // ── Const typed access — complex ─────────────────────────
     const keel::c64 *complexData() const;
+    const keel::c32 *complexSingleData() const;
     keel::c64 toComplex() const;
+    keel::c32 toComplexSingle() const;
     keel::c64 complexElem(keel::usize i) const;
     keel::c64 complexElem(keel::usize r, keel::usize c) const;
-    /// Coercing complex element read: returns complexData()[i] if COMPLEX, else real value + 0i.
+    keel::c32 complexSingleElem(keel::usize i) const;
+    keel::c32 complexSingleElem(keel::usize r, keel::usize c) const;
+    /// Coercing complex element read: returns complex value if COMPLEX/COMPLEX_SINGLE, else real value + 0i.
     keel::c64 elemAsComplex(keel::usize i) const;
 
     // ── Generic typed pointer & matrix views/factories ───────
@@ -536,6 +552,7 @@ public:
     char      *charDataMut();
     void      *rawDataMut();
     keel::c64 *complexDataMut();
+    keel::c32 *complexSingleDataMut();
     keel::i8  *int8DataMut();
     keel::i16 *int16DataMut();
     keel::i32 *int32DataMut();
@@ -569,6 +586,8 @@ public:
     void copyAsSingle(keel::MutArrayRef<keel::f32> dst) const;
     void copyAsComplex(keel::c64 *dst) const;
     void copyAsComplex(keel::MutArrayRef<keel::c64> dst) const { copyAsComplex(dst.data()); }
+    void copyAsComplexSingle(keel::c32 *dst) const;
+    void copyAsComplexSingle(keel::MutArrayRef<keel::c32> dst) const { copyAsComplexSingle(dst.data()); }
     void copyAsLogicalBytes(keel::MutArrayRef<keel::u8> dst) const;
     void copyAsInt32(keel::MutArrayRef<keel::i32> dst) const;
     [[nodiscard]] bool tryCopyIndices1BasedTo0Based(keel::MutArrayRef<keel::usize> dst,
@@ -580,6 +599,7 @@ public:
     keel::ArrayRef<keel::f64> viewDouble(keel::ArenaTemp &scratch) const;
     keel::ArrayRef<keel::f32> viewSingle(keel::ArenaTemp &scratch) const;
     keel::ArrayRef<keel::c64> viewComplex(keel::ArenaTemp &scratch) const;
+    keel::ArrayRef<keel::c32> viewComplexSingle(keel::ArenaTemp &scratch) const;
     keel::ArrayRef<keel::u8>  viewLogicalBytes(keel::ArenaTemp &scratch) const;
     keel::ArrayRef<keel::i32> viewInt32(keel::ArenaTemp &scratch) const;
     [[nodiscard]] keel::Array<keel::f64> toDoubleArray(keel::Allocator *alloc = nullptr) const;
@@ -615,14 +635,15 @@ public:
             }
         };
         switch (target) {
-        case ValueType::DOUBLE:  fillTarget(out.doubleDataMut()); break;
-        case ValueType::SINGLE:  fillTarget(out.singleDataMut()); break;
-        case ValueType::COMPLEX: fillTarget(out.complexDataMut()); break;
+        case ValueType::DOUBLE:         fillTarget(out.doubleDataMut()); break;
+        case ValueType::SINGLE:         fillTarget(out.singleDataMut()); break;
+        case ValueType::COMPLEX:        fillTarget(out.complexDataMut()); break;
+        case ValueType::COMPLEX_SINGLE: fillTarget(out.complexSingleDataMut()); break;
         case ValueType::LOGICAL: {
             keel::u8 *od = out.logicalDataMut();
             for (keel::usize i = 0u; i < n; ++i) {
-                if constexpr (keel::IsSame<CleanSrc, keel::c64>)
-                    od[i] = (s[i].real() != 0.0 || s[i].imag() != 0.0) ? 1u : 0u;
+                if constexpr (keel::IsSame<CleanSrc, keel::c64> || keel::IsSame<CleanSrc, keel::c32>)
+                    od[i] = (s[i].real() != 0 || s[i].imag() != 0) ? 1u : 0u;
                 else
                     od[i] = (s[i] != CleanSrc{0}) ? 1u : 0u;
             }
@@ -673,6 +694,8 @@ public:
             if (target == ValueType::LOGICAL) {
                 if constexpr (keel::IsSame<CleanSrc, keel::c64>)
                     return logicalScalar(s[0].real() != 0.0 || s[0].imag() != 0.0, alloc);
+                else if constexpr (keel::IsSame<CleanSrc, keel::c32>)
+                    return logicalScalar(s[0].real() != 0.0f || s[0].imag() != 0.0f, alloc);
                 else
                     return logicalScalar(s[0] != CleanSrc{0}, alloc);
             }
@@ -683,14 +706,15 @@ public:
                 od[i + i * rows] = detail::convertBufferElem<Dst>(s[i]);
         };
         switch (target) {
-        case ValueType::DOUBLE:  fillDiag(out.doubleDataMut()); break;
-        case ValueType::SINGLE:  fillDiag(out.singleDataMut()); break;
-        case ValueType::COMPLEX: fillDiag(out.complexDataMut()); break;
+        case ValueType::DOUBLE:         fillDiag(out.doubleDataMut()); break;
+        case ValueType::SINGLE:         fillDiag(out.singleDataMut()); break;
+        case ValueType::COMPLEX:        fillDiag(out.complexDataMut()); break;
+        case ValueType::COMPLEX_SINGLE: fillDiag(out.complexSingleDataMut()); break;
         case ValueType::LOGICAL: {
             keel::u8 *od = out.logicalDataMut();
             for (keel::usize i = 0u; i < k; ++i) {
-                if constexpr (keel::IsSame<CleanSrc, keel::c64>)
-                    od[i + i * rows] = (s[i].real() != 0.0 || s[i].imag() != 0.0) ? 1u : 0u;
+                if constexpr (keel::IsSame<CleanSrc, keel::c64> || keel::IsSame<CleanSrc, keel::c32>)
+                    od[i + i * rows] = (s[i].real() != 0 || s[i].imag() != 0) ? 1u : 0u;
                 else
                     od[i + i * rows] = (s[i] != CleanSrc{0}) ? 1u : 0u;
             }
@@ -1087,6 +1111,7 @@ inline const T *Value::typedDataPtr() const
     else if constexpr (keel::IsSame<T, keel::u32>) return uint32Data();
     else if constexpr (keel::IsSame<T, keel::u64>) return uint64Data();
     else if constexpr (keel::IsSame<T, keel::c64>) return complexData();
+    else if constexpr (keel::IsSame<T, keel::c32>) return complexSingleData();
 }
 
 template <class T>
@@ -1103,6 +1128,7 @@ inline T *Value::typedDataMutPtr()
     else if constexpr (keel::IsSame<T, keel::u32>) return uint32DataMut();
     else if constexpr (keel::IsSame<T, keel::u64>) return uint64DataMut();
     else if constexpr (keel::IsSame<T, keel::c64>) return complexDataMut();
+    else if constexpr (keel::IsSame<T, keel::c32>) return complexSingleDataMut();
 }
 
 template <class Dst, class Fn>
@@ -1178,8 +1204,6 @@ inline Value Value::transformByElemWidthToDims(const Value &src, const Dims &out
     const keel::usize es = elementSize(src.type());
     if (es == 0u) return forDims(outDims, src.type(), alloc);
     Value out = forDims(outDims, src.type(), alloc);
-    if (src.isComplex() && src.isSingleComplex())
-        out.setSingleComplex(true);
     const keel::usize nIn = src.numel();
     const keel::usize nOut = out.numel();
     if (nIn == 0u || nOut == 0u) return out;

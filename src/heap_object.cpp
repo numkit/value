@@ -45,7 +45,6 @@ HeapObject *HeapObject::clone() const
     HeapGuard h(HeapObject::create(ca));
     h->type = type;
     h->dims = dims;
-    h->isSingleComplex = isSingleComplex;
     if (buffer) {
         const keel::usize es = elementSize(type);
         const keel::usize copyBytes =

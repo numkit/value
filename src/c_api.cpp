@@ -28,7 +28,8 @@ numkit::ValueType toValueType(numkit_dtype dt)
     switch (dt) {
     case NUMKIT_DTYPE_DOUBLE:      return ValueType::DOUBLE;
     case NUMKIT_DTYPE_SINGLE:      return ValueType::SINGLE;
-    case NUMKIT_DTYPE_COMPLEX:     return ValueType::COMPLEX;
+    case NUMKIT_DTYPE_COMPLEX:        return ValueType::COMPLEX;
+    case NUMKIT_DTYPE_COMPLEX_SINGLE: return ValueType::COMPLEX_SINGLE;
     case NUMKIT_DTYPE_LOGICAL:     return ValueType::LOGICAL;
     case NUMKIT_DTYPE_CHAR:        return ValueType::CHAR;
     case NUMKIT_DTYPE_STRING:      return ValueType::STRING;
@@ -55,7 +56,8 @@ numkit_dtype fromValueType(numkit::ValueType vt) noexcept
     switch (vt) {
     case ValueType::DOUBLE:      return NUMKIT_DTYPE_DOUBLE;
     case ValueType::SINGLE:      return NUMKIT_DTYPE_SINGLE;
-    case ValueType::COMPLEX:     return NUMKIT_DTYPE_COMPLEX;
+    case ValueType::COMPLEX:        return NUMKIT_DTYPE_COMPLEX;
+    case ValueType::COMPLEX_SINGLE: return NUMKIT_DTYPE_COMPLEX_SINGLE;
     case ValueType::LOGICAL:     return NUMKIT_DTYPE_LOGICAL;
     case ValueType::CHAR:        return NUMKIT_DTYPE_CHAR;
     case ValueType::STRING:      return NUMKIT_DTYPE_STRING;

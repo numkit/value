@@ -59,9 +59,10 @@ typedef enum numkit_dtype {
     NUMKIT_DTYPE_UINT64      = 13,
     NUMKIT_DTYPE_CELL        = 14,
     NUMKIT_DTYPE_STRUCT      = 15,
-    NUMKIT_DTYPE_FUNC_HANDLE = 16,
-    NUMKIT_DTYPE_OBJECT      = 17,
-    NUMKIT_DTYPE_UNKNOWN     = 255
+    NUMKIT_DTYPE_FUNC_HANDLE    = 16,
+    NUMKIT_DTYPE_OBJECT         = 17,
+    NUMKIT_DTYPE_COMPLEX_SINGLE = 18, /* interleaved float (re, im) pairs */
+    NUMKIT_DTYPE_UNKNOWN        = 255
 } numkit_dtype;
 
 /* Error reporting structure. `code == 0` indicates success. */

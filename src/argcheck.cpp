@@ -159,6 +159,13 @@ bool checkAllFinite(const Value &v) noexcept
         }
         return true;
     }
+    case ValueType::COMPLEX_SINGLE: {
+        const keel::c32 *p = v.complexSingleData();
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (!keel::is_finite(p[i].real()) || !keel::is_finite(p[i].imag())) return false;
+        }
+        return true;
+    }
     default:
         return false;
     }
@@ -197,6 +204,13 @@ bool checkAllNonNan(const Value &v) noexcept
     }
     case ValueType::COMPLEX: {
         const keel::c64 *p = v.complexData();
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (keel::is_nan(p[i].real()) || keel::is_nan(p[i].imag())) return false;
+        }
+        return true;
+    }
+    case ValueType::COMPLEX_SINGLE: {
+        const keel::c32 *p = v.complexSingleData();
         for (keel::usize i = 0u; i < n; ++i) {
             if (keel::is_nan(p[i].real()) || keel::is_nan(p[i].imag())) return false;
         }
@@ -248,6 +262,16 @@ bool checkAllInteger(const Value &v) noexcept
         }
         return true;
     }
+    case ValueType::COMPLEX_SINGLE: {
+        const keel::c32 *p = v.complexSingleData();
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (!keel::is_finite(p[i].real()) || p[i].imag() != 0.0f ||
+                p[i].real() != keel::floor(p[i].real())) {
+                return false;
+            }
+        }
+        return true;
+    }
     default:
         return false;
     }
@@ -264,7 +288,7 @@ void require(const Value &v,
              const ArgVoice &voice)
 {
     const ValueType vt = v.type();
-    if (vt == ValueType::COMPLEX) {
+    if (vt == ValueType::COMPLEX || vt == ValueType::COMPLEX_SINGLE) {
         if (hasAttr(attrs, Attr::ComplexUnsupported)) {
             detail::fail(keel::format_small<256>(
                              "{}: input {} ({}) is complex — complex kernels are not supported yet "

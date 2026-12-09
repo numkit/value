@@ -500,6 +500,29 @@ Value Value::complexMatrixUninit(keel::usize rows, keel::usize cols, keel::Alloc
 {
     return matrixUninit(rows, cols, ValueType::COMPLEX, mr);
 }
+Value Value::complexSingleScalar(keel::c32 v, keel::Allocator *mr)
+{
+    Value m;
+    HeapGuard h(HeapObject::create(mr));
+    h->type = ValueType::COMPLEX_SINGLE;
+    h->dims = {1, 1};
+    h->buffer = DataBuffer::create(sizeof(keel::c32), h->alloc);
+    *h->buffer->as<keel::c32>() = v;
+    m.heap_ = h.release();
+    return m;
+}
+Value Value::complexSingleScalar(keel::f32 re, keel::f32 im, keel::Allocator *mr)
+{
+    return complexSingleScalar(keel::c32(re, im), mr);
+}
+Value Value::complexSingleMatrix(keel::usize rows, keel::usize cols, keel::Allocator *mr)
+{
+    return matrix(rows, cols, ValueType::COMPLEX_SINGLE, mr);
+}
+Value Value::complexSingleMatrixUninit(keel::usize rows, keel::usize cols, keel::Allocator *mr)
+{
+    return matrixUninit(rows, cols, ValueType::COMPLEX_SINGLE, mr);
+}
 
 ValueType Value::type() const
 {
@@ -544,24 +567,14 @@ bool Value::isEmpty() const
 bool Value::isNumeric() const
 {
     ValueType t = type();
-    return t == ValueType::DOUBLE || t == ValueType::SINGLE || t == ValueType::COMPLEX || t == ValueType::INT8
-           || t == ValueType::INT16 || t == ValueType::INT32 || t == ValueType::INT64 || t == ValueType::UINT8
-           || t == ValueType::UINT16 || t == ValueType::UINT32 || t == ValueType::UINT64;
+    return t == ValueType::DOUBLE || t == ValueType::SINGLE
+           || t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE
+           || isIntegerType(t);
 }
 bool Value::isComplex() const
 {
-    return type() == ValueType::COMPLEX;
-}
-bool Value::isSingleComplex() const
-{
-    return isHeap() && heap_->type == ValueType::COMPLEX && heap_->isSingleComplex;
-}
-void Value::setSingleComplex(bool v)
-{
-    if (isHeap() && heap_->type == ValueType::COMPLEX) {
-        detach();
-        heap_->isSingleComplex = v;
-    }
+    const ValueType t = type();
+    return t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE;
 }
 bool Value::isLogical() const
 {

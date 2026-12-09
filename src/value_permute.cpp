@@ -124,7 +124,6 @@ Value Value::permute(keel::ArrayRef<keel::i32> order1Based, keel::Allocator *all
     if (isExactIdentity) return *this;
 
     Value r = Value::matrixNDUninit(outDimsArr, inNd, t, alloc);
-    r.setSingleComplex(isSingleComplex());
     if (numel() == 0u) return r;
 
     keel::permute_bytes_nd(
@@ -222,7 +221,6 @@ Value Value::flip(keel::i32 dim1Based, keel::Allocator *alloc) const
     keel::usize outDimArr[Dims::kMaxRank];
     for (keel::i32 i = 0; i < nd; ++i) outDimArr[i] = d.dim(i);
     Value r = Value::matrixNDUninit(outDimArr, nd, t, alloc);
-    r.setSingleComplex(isSingleComplex());
     if (numel() == 0u) return r;
 
     const keel::usize flipDim = (axis < nd) ? d.dim(axis) : 1u;

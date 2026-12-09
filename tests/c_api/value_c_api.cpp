@@ -505,3 +505,23 @@ TEST(NumkitValueCApi, NullAndInvalidDimsSafety)
 
     EXPECT_EQ(numkit_debug_live_values(), base);
 }
+
+TEST(NumkitValueCApi, ComplexSingleDtype)
+{
+    const keel::i64 base = numkit_debug_live_values();
+    numkit_error err{};
+    const keel::c32 src[2] = {{1.5f, -2.5f}, {3.0f, 4.25f}};
+    keel::usize dims[2] = {1u, 2u};
+    numkit_val *v = numkit_val_array_copy(src, NUMKIT_DTYPE_COMPLEX_SINGLE, dims, 2, &err);
+    ASSERT_NE(v, nullptr);
+    EXPECT_EQ(err.code, 0);
+    EXPECT_EQ(numkit_val_type(v), NUMKIT_DTYPE_COMPLEX_SINGLE);
+    EXPECT_EQ(numkit_val_raw_bytes(v), sizeof(keel::c32) * 2u);
+    const auto *p = static_cast<const keel::c32 *>(numkit_val_raw_data(v));
+    EXPECT_FLOAT_EQ(p[0].real(), 1.5f);
+    EXPECT_FLOAT_EQ(p[0].imag(), -2.5f);
+    EXPECT_FLOAT_EQ(p[1].real(), 3.0f);
+    EXPECT_FLOAT_EQ(p[1].imag(), 4.25f);
+    numkit_val_release(v);
+    EXPECT_EQ(numkit_debug_live_values(), base);
+}

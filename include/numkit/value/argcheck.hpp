@@ -570,8 +570,9 @@ inline Class classBitOf(ValueType t) noexcept
 {
     switch (t) {
     case ValueType::DOUBLE:      return ClsDbl;
-    case ValueType::SINGLE:      return ClsSgl;
-    case ValueType::COMPLEX:     return ClsCpx;
+    case ValueType::SINGLE:         return ClsSgl;
+    case ValueType::COMPLEX:
+    case ValueType::COMPLEX_SINGLE: return ClsCpx;
     case ValueType::INT8:        return ClsI8;
     case ValueType::INT16:       return ClsI16;
     case ValueType::INT32:       return ClsI32;

@@ -35,24 +35,26 @@ keel::String Value::debugString(keel::Allocator *alloc) const
             os.push_back(']');
         }
     }
-    if (t == ValueType::COMPLEX && numel() <= 20 && numel() > 0 && isHeap() && heap_->buffer) {
+    if ((t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE)
+        && numel() <= 20 && numel() > 0 && isHeap() && heap_->buffer) {
         os.append(" = ");
-        const keel::c64 *cd = complexData();
         if (isScalar()) {
-            os.append(fmtGeneral(cd[0].real()));
-            if (cd[0].imag() >= 0)
+            const keel::c64 z = toComplex();
+            os.append(fmtGeneral(z.real()));
+            if (z.imag() >= 0)
                 os.push_back('+');
-            os.append(fmtGeneral(cd[0].imag()));
+            os.append(fmtGeneral(z.imag()));
             os.push_back('i');
         } else {
             os.push_back('[');
             for (keel::usize i = 0; i < numel(); ++i) {
                 if (i)
                     os.append(", ");
-                os.append(fmtGeneral(cd[i].real()));
-                if (cd[i].imag() >= 0)
+                const keel::c64 z = elemAsComplex(i);
+                os.append(fmtGeneral(z.real()));
+                if (z.imag() >= 0)
                     os.push_back('+');
-                os.append(fmtGeneral(cd[i].imag()));
+                os.append(fmtGeneral(z.imag()));
                 os.push_back('i');
             }
             os.push_back(']');
@@ -232,7 +234,8 @@ keel::String Value::formatDisplay(keel::StringRef name, keel::Allocator *alloc) 
         }
         break;
     }
-    case ValueType::COMPLEX: {
+    case ValueType::COMPLEX:
+    case ValueType::COMPLEX_SINGLE: {
         if (isScalar()) {
             keel::format_into(os, "   {}\n", fmtComplex(toComplex()));
         } else {
@@ -242,7 +245,10 @@ keel::String Value::formatDisplay(keel::StringRef name, keel::Allocator *alloc) 
             keel::SmallArray<keel::usize, 32> colWidth(C, keel::usize{0});
             for (keel::usize r = 0; r < R; ++r) {
                 for (keel::usize c = 0; c < C; ++c) {
-                    keel::String cell = fmtComplex(complexElem(r, c));
+                    const keel::c64 z = (t == ValueType::COMPLEX)
+                        ? complexElem(r, c)
+                        : keel::c64(complexSingleElem(r, c).real(), complexSingleElem(r, c).imag());
+                    keel::String cell = fmtComplex(z);
                     colWidth[c] = keel::max(colWidth[c], cell.size());
                     cells[r * C + c] = keel::move(cell);
                 }

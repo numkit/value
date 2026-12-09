@@ -12,6 +12,7 @@ enum class ValueType : keel::u8 {
     EMPTY,
     DOUBLE,
     COMPLEX,
+    COMPLEX_SINGLE,
     LOGICAL,
     CHAR,
     CELL,

@@ -50,7 +50,6 @@ struct HeapObject
     keel::String *objClass = nullptr;
     keel::Array<keel::Arc<ObjectState>> objStates;
     bool objIsHandle = false;
-    bool isSingleComplex = false;
 
     // Capacity for appendScalar amortization
     keel::usize appendCapacity = 0;

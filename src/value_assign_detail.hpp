@@ -20,8 +20,11 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
     case ValueType::COMPLEX:
         dst.complexDataMut()[idx] = readElemAsComplex(val, valIdx);
         break;
+    case ValueType::COMPLEX_SINGLE:
+        dst.complexSingleDataMut()[idx] = readElemAsComplexSingle(val, valIdx);
+        break;
     case ValueType::LOGICAL: {
-        if (val.type() == ValueType::COMPLEX) // the reference engine errors; don't drop imag silently
+        if (val.isComplex()) // the reference engine errors; don't drop imag silently
             throw numkit::Error("Complex values cannot be converted to logicals.");
         keel::f64 dv = val.elemAsDouble(valIdx);
         if (dst.isLogicalScalar() && idx == 0)
@@ -68,8 +71,11 @@ inline void writeScalar(Value &dst, keel::usize idx, const Value &val)
     case ValueType::COMPLEX:
         dst.complexDataMut()[idx] = val.toComplex();
         break;
+    case ValueType::COMPLEX_SINGLE:
+        dst.complexSingleDataMut()[idx] = val.toComplexSingle();
+        break;
     case ValueType::LOGICAL:
-        if (val.type() == ValueType::COMPLEX) // the reference engine errors; don't drop imag silently
+        if (val.isComplex()) // the reference engine errors; don't drop imag silently
             throw numkit::Error("Complex values cannot be converted to logicals.");
         if (dst.isLogicalScalar() && idx == 0)
             dst.setLogicalFast(val.toScalar() != 0.0);
@@ -124,7 +130,8 @@ struct PrimAssignTag {
         else if constexpr (VT == ValueType::SINGLE)  return dst.singleDataMut();
         else if constexpr (VT == ValueType::LOGICAL) return dst.logicalDataMut();
         else if constexpr (VT == ValueType::CHAR)    return dst.charDataMut();
-        else if constexpr (VT == ValueType::COMPLEX) return dst.complexDataMut();
+        else if constexpr (VT == ValueType::COMPLEX)        return dst.complexDataMut();
+        else if constexpr (VT == ValueType::COMPLEX_SINGLE) return dst.complexSingleDataMut();
         else if constexpr (VT == ValueType::INT8)    return dst.int8DataMut();
         else if constexpr (VT == ValueType::INT16)   return dst.int16DataMut();
         else if constexpr (VT == ValueType::INT32)   return dst.int32DataMut();
@@ -141,7 +148,8 @@ struct PrimAssignTag {
         else if constexpr (VT == ValueType::SINGLE)  return src.singleData();
         else if constexpr (VT == ValueType::LOGICAL) return src.logicalData();
         else if constexpr (VT == ValueType::CHAR)    return src.charData();
-        else if constexpr (VT == ValueType::COMPLEX) return src.complexData();
+        else if constexpr (VT == ValueType::COMPLEX)        return src.complexData();
+        else if constexpr (VT == ValueType::COMPLEX_SINGLE) return src.complexSingleData();
         else if constexpr (VT == ValueType::INT8)    return src.int8Data();
         else if constexpr (VT == ValueType::INT16)   return src.int16Data();
         else if constexpr (VT == ValueType::INT32)   return src.int32Data();
@@ -155,7 +163,7 @@ struct PrimAssignTag {
     static void checkSourceType(const Value &val)
     {
         if constexpr (VT == ValueType::LOGICAL) {
-            if (val.type() == ValueType::COMPLEX)
+            if (val.isComplex())
                 throw numkit::Error("Complex values cannot be converted to logicals.");
         }
     }
@@ -175,6 +183,8 @@ struct PrimAssignTag {
             return val.toScalar();
         } else if constexpr (VT == ValueType::COMPLEX) {
             return val.toComplex();
+        } else if constexpr (VT == ValueType::COMPLEX_SINGLE) {
+            return val.toComplexSingle();
         } else if constexpr (VT == ValueType::LOGICAL) {
             return keel::as<keel::u8>(val.toScalar() != 0.0);
         } else {
@@ -188,6 +198,8 @@ struct PrimAssignTag {
     {
         if constexpr (VT == ValueType::COMPLEX)
             return readElemAsComplex(val, idx);
+        else if constexpr (VT == ValueType::COMPLEX_SINGLE)
+            return readElemAsComplexSingle(val, idx);
         else
             return fromDouble(val.elemAsDouble(idx));
     }
@@ -212,7 +224,8 @@ inline bool dispatchPrimitiveAssign(ValueType t, Fn &&fn)
     case ValueType::SINGLE:  fn(PrimAssignTag<keel::f32, ValueType::SINGLE>{});  return true;
     case ValueType::LOGICAL: fn(PrimAssignTag<keel::u8,  ValueType::LOGICAL>{}); return true;
     case ValueType::CHAR:    fn(PrimAssignTag<char,      ValueType::CHAR>{});    return true;
-    case ValueType::COMPLEX: fn(PrimAssignTag<keel::c64, ValueType::COMPLEX>{}); return true;
+    case ValueType::COMPLEX:        fn(PrimAssignTag<keel::c64, ValueType::COMPLEX>{});        return true;
+    case ValueType::COMPLEX_SINGLE: fn(PrimAssignTag<keel::c32, ValueType::COMPLEX_SINGLE>{}); return true;
     case ValueType::INT8:    fn(PrimAssignTag<keel::i8,  ValueType::INT8>{});    return true;
     case ValueType::INT16:   fn(PrimAssignTag<keel::i16, ValueType::INT16>{});   return true;
     case ValueType::INT32:   fn(PrimAssignTag<keel::i32, ValueType::INT32>{});   return true;
@@ -231,7 +244,7 @@ inline void assignInlineLogicalScalar(Value &dst, keel::usize total, const Value
 {
     if (total == 0)
         return;
-    if (rhs.type() == ValueType::COMPLEX)
+    if (rhs.isComplex())
         throw numkit::Error("Complex values cannot be converted to logicals.");
     const keel::f64 dv = rhs.isScalar() ? rhs.toScalar() : rhs.elemAsDouble(total - 1);
     dst.setLogicalFast(dv != 0.0);
