@@ -5,8 +5,9 @@
 
 #pragma once
 
-#include <cassert>
 #include <initializer_list>
+
+#include <keel/core.h>
 
 #include <keel/format.h>
 #include <keel/math.h>
@@ -748,7 +749,7 @@ inline void requireClassSet(const Value &x, ClassMask accept,
                             keel::StringRef argName = "A",
                             const RejectionVoice &voice = {})
 {
-    assert(keel::to_underlying(accept) != 0 && "empty class mask");
+    KEEL_ASSERT(keel::to_underlying(accept) != 0 && "empty class mask");
     const Class c = classBitOf(x.type());
     if (maskAccepts(accept, c))
         return;

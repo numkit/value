@@ -218,4 +218,33 @@ TEST(DatatypesTest, StructConstructionOrderAndChains)
     EXPECT_DOUBLE_EQ(numkit::getfieldChain(roundTrip, keel::ArrayRef<numkit::Value>(getArgs, 2u), mr).toScalar(), 20.0);
 }
 
+TEST(DatatypesTest, StorageViewsAndRealNumericVisitor)
+{
+    keel::Allocator *mr = keel::default_allocator();
+    numkit::Value a = numkit::Value::matrix(1u, 3u, numkit::ValueType::INT16, mr);
+    numkit::Value b = a;
+    numkit::Value c = numkit::Value::matrix(1u, 3u, numkit::ValueType::INT16, mr);
+    EXPECT_TRUE(a.sharesStorageWith(b));
+    EXPECT_FALSE(a.sharesStorageWith(c));
+
+    bool visited = a.visitRealNumericMut([]<class T>(keel::MutArrayRef<T> buf) {
+        buf[0u] = keel::as<T>(11);
+        buf[1u] = keel::as<T>(22);
+        buf[2u] = keel::as<T>(33);
+    });
+    EXPECT_TRUE(visited);
+    EXPECT_FALSE(a.sharesStorageWith(b));
+    EXPECT_EQ(a.int16Data()[1u], keel::i16{22});
+
+    const keel::ByteRef bv = a.byteView();
+    EXPECT_EQ(bv.size(), 6u);
+    keel::MutByteRef mbv = c.byteViewMut();
+    EXPECT_EQ(mbv.size(), 6u);
+    keel::mem_copy(mbv.data(), bv.data(), 6u);
+    EXPECT_EQ(c.int16Data()[2u], keel::i16{33});
+
+    numkit::Value cellVal = numkit::Value::cell(1u, 1u, mr);
+    EXPECT_FALSE(cellVal.visitRealNumericMut([](auto) {}));
+}
+
 } // namespace

@@ -545,6 +545,41 @@ public:
         return matrixUninit(rows, cols, detail::value_type_for<T>::type, alloc);
     }
 
+    // ── Const raw storage views & identity ───────────────────
+    /// Test whether two non-scalar Values alias the same underlying array or object storage.
+    [[nodiscard]] bool sharesStorageWith(const Value &other) const noexcept
+    {
+        if (isScalar() || other.isScalar())
+            return false;
+        if (type() == other.type() && isComplex() == other.isComplex()
+            && (isNumeric() || isLogical() || isChar()) && rawData() != nullptr) {
+            return rawData() == other.rawData();
+        }
+        return isObject() && other.isObject() && objectStateConst() != nullptr
+            && objectStateConst() == other.objectStateConst();
+    }
+    /// Immutable contiguous byte view over raw element storage (empty for scalars/empties without backing buffer).
+    [[nodiscard]] keel::ByteRef byteView() const noexcept
+    {
+        const void *ptr = rawData();
+        const keel::usize nb = rawBytes();
+        return (ptr != nullptr && nb > 0u)
+            ? keel::ByteRef(static_cast<const keel::u8 *>(ptr), nb)
+            : keel::ByteRef{};
+    }
+    /// Mutable detached contiguous byte view over raw element storage (calls detach for COW).
+    [[nodiscard]] keel::MutByteRef byteViewMut()
+    {
+        const keel::usize nb = rawBytes();
+        if (nb == 0u)
+            return keel::MutByteRef{};
+        void *ptr = rawDataMut();
+        return (ptr != nullptr) ? keel::MutByteRef(static_cast<keel::u8 *>(ptr), nb) : keel::MutByteRef{};
+    }
+    /// Visit mutable contiguous elements for any real numeric class (`DOUBLE`, `SINGLE`, `INT8..UINT64`).
+    template <class Fn>
+    bool visitRealNumericMut(Fn &&fn);
+
     // ── Mutable typed access (calls detach for COW) ──────────
     keel::f64 *doubleDataMut();
     keel::f32 *singleDataMut();
@@ -1220,6 +1255,25 @@ inline Value Value::transformByElemWidthToDims(const Value &src, const Dims &out
     default:  break;
     }
     return out;
+}
+
+template <class Fn>
+inline bool Value::visitRealNumericMut(Fn &&fn)
+{
+    const keel::usize n = numel();
+    switch (type()) {
+    case ValueType::DOUBLE: fn(keel::MutArrayRef<keel::f64>(doubleDataMut(), n)); return true;
+    case ValueType::SINGLE: fn(keel::MutArrayRef<keel::f32>(singleDataMut(), n)); return true;
+    case ValueType::INT8:   fn(keel::MutArrayRef<keel::i8>(int8DataMut(), n));   return true;
+    case ValueType::INT16:  fn(keel::MutArrayRef<keel::i16>(int16DataMut(), n)); return true;
+    case ValueType::INT32:  fn(keel::MutArrayRef<keel::i32>(int32DataMut(), n)); return true;
+    case ValueType::INT64:  fn(keel::MutArrayRef<keel::i64>(int64DataMut(), n)); return true;
+    case ValueType::UINT8:  fn(keel::MutArrayRef<keel::u8>(uint8DataMut(), n));  return true;
+    case ValueType::UINT16: fn(keel::MutArrayRef<keel::u16>(uint16DataMut(), n)); return true;
+    case ValueType::UINT32: fn(keel::MutArrayRef<keel::u32>(uint32DataMut(), n)); return true;
+    case ValueType::UINT64: fn(keel::MutArrayRef<keel::u64>(uint64DataMut(), n)); return true;
+    default:                return false;
+    }
 }
 
 template <class T>
