@@ -237,29 +237,55 @@ Value strvcat(keel::ArrayRef<Value> args, keel::Allocator *mr)
 
 // ── Struct field helpers ────────────────────────────────────────────────────
 
+static bool structHasField(const Value &s, keel::StringRef field)
+{
+    if (!s.isStruct()) return false;
+    if (s.isStructArray()) {
+        if (s.numel() == 0u) return false;
+        return s.structArrayElem(0u).contains(field);
+    }
+    return s.hasField(field);
+}
+
 Value isfield(const Value &s, keel::StringRef field, keel::Allocator *mr)
 {
-    if (!s.isStruct()) return Value::logicalScalar(false, mr);
-    if (s.isStructArray()) {
-        if (s.numel() == 0u) return Value::logicalScalar(false, mr);
-        const auto &elem0 = s.structArrayElem(0u);
-        return Value::logicalScalar(elem0.contains(field), mr);
-    }
-    return Value::logicalScalar(s.hasField(field), mr);
+    return Value::logicalScalar(structHasField(s, field), mr);
 }
 
 Value isfield(const Value &s, const Value &field, keel::Allocator *mr)
 {
-    return isfield(s, field.toString(), mr);
+    if (!s.isStruct()) return Value::logicalScalar(false, mr);
+    if (field.isCell() || (field.isString() && field.numel() != 1u)) {
+        const Dims &fd = field.dims();
+        const keel::i32 nd = fd.ndim();
+        keel::usize buf[Dims::kMaxRank];
+        for (keel::i32 i = 0; i < nd; ++i) buf[i] = fd.dim(i);
+        Value out = (nd <= 2)
+                        ? Value::matrix(fd.rows(), fd.cols(), ValueType::LOGICAL, mr)
+                        : Value::matrixND(buf, nd, ValueType::LOGICAL, mr);
+        keel::u8 *dst = out.logicalDataMut();
+        for (keel::usize i = 0u; i < field.numel(); ++i) {
+            if (field.isCell()) {
+                const Value &el = field.cellAt(i);
+                dst[i] = (el.isText() && structHasField(s, el.asStringRef())) ? keel::u8{1u} : keel::u8{0u};
+            } else {
+                dst[i] = structHasField(s, field.stringElemRef(i)) ? keel::u8{1u} : keel::u8{0u};
+            }
+        }
+        return out;
+    }
+    if (field.isText())
+        return isfield(s, field.asStringRef(), mr);
+    return Value::logicalScalar(false, mr);
 }
 
 Value getfield(const Value &s, keel::StringRef field, keel::Allocator *)
 {
     if (!s.isStruct())
         throw Error("getfield requires a struct", 0, 0, "getfield", "", "numkit:getfield:notStruct");
+    if (s.numel() == 0u)
+        throw Error("getfield: struct array is empty", 0, 0, "getfield", "", "numkit:getfield:emptyArray");
     if (s.isStructArray()) {
-        if (s.numel() == 0u)
-            throw Error("getfield: struct array is empty", 0, 0, "getfield", "", "numkit:getfield:emptyArray");
         const auto &elem0 = s.structArrayElem(0u);
         const Value *val = elem0.get(field);
         if (!val)
@@ -288,6 +314,9 @@ Value setfield(const Value &s, keel::StringRef field, const Value &val, keel::Al
     }
     if (out.isStructArray()) {
         out.setFieldAll(field, val);
+    } else if (out.numel() == 0u) {
+        out.growStructArrayTo(0u, mr);
+        out.field(field) = val;
     } else {
         out.field(field) = val;
     }
@@ -310,6 +339,22 @@ Value rmfield(const Value &s, keel::StringRef field, keel::Allocator *)
 
 Value rmfield(const Value &s, const Value &field, keel::Allocator *mr)
 {
+    if (!s.isStruct())
+        throw Error("rmfield requires a struct", 0, 0, "rmfield", "", "numkit:rmfield:notStruct");
+    if (field.isCell() || (field.isString() && field.numel() > 1u)) {
+        Value out = s;
+        for (keel::usize i = 0u; i < field.numel(); ++i) {
+            if (field.isCell()) {
+                const Value &el = field.cellAt(i);
+                if (!el.isText())
+                    throw Error("rmfield: field names must be text", 0, 0, "rmfield", "", "numkit:rmfield:badFieldName");
+                out.removeField(el.asStringRef());
+            } else {
+                out.removeField(field.stringElemRef(i));
+            }
+        }
+        return out;
+    }
     return rmfield(s, field.toString(), mr);
 }
 

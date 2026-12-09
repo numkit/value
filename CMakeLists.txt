@@ -42,6 +42,7 @@ add_library(numkit_value STATIC
     src/heap_object.cpp
     src/value_access.cpp
     src/value_casts_text.cpp
+    src/value_cell_struct.cpp
     src/value_concat.cpp
     src/value_containers.cpp
     src/value_core.cpp
