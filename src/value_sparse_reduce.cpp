@@ -222,6 +222,9 @@ Value sparseTimesFull(const Value &sp, const Value &fullVal, keel::Allocator *a)
 
 Value sparseCmpLogical(const Value &a, const Value &b, SparseBinaryOp op, keel::Allocator *aPtr)
 {
+    if ((op == SparseBinaryOp::AND || op == SparseBinaryOp::OR || op == SparseBinaryOp::XOR)
+        && (a.isComplex() || b.isComplex()))
+        throw Error("Complex values cannot be converted to logicals.");
     const keel::usize am = a.dims().rows(), an = a.dims().cols();
     const keel::usize bm = b.dims().rows(), bn = b.dims().cols();
     const bool aScalar = a.isScalar(), bScalar = b.isScalar();
@@ -296,7 +299,7 @@ Value sparseCmpLogical(const Value &a, const Value &b, SparseBinaryOp op, keel::
             dst[i + j * m] = evalPair(av[ai + aj * am], bv[bi + bj * bm]) ? 1u : 0u;
         }
     }
-    return bothSparse ? SparseValueAccess::makeLogical(SparseValueAccess::asLogical(denseOut, aPtr), 0u, aPtr) : denseOut;
+    return SparseValueAccess::makeLogical(SparseValueAccess::asLogical(denseOut, aPtr), 0u, aPtr);
 }
 
 keel::i64 parseSparseReduceDimOpt(const Value &v, const Value *opts, keel::usize nOpts)
@@ -329,6 +332,8 @@ Value sparseUnary(const Value &v, SparseUnaryOp op, keel::Allocator *alloc)
             ? SparseValueAccess::makeComplex(keel::sparse::scale(SparseValueAccess::asComplex(v, a), keel::c64(-1.0, 0.0), a), 0u, a)
             : SparseValueAccess::makeDouble(keel::sparse::scale(SparseValueAccess::asDouble(v, a), -1.0, a), 0u, a);
     case SparseUnaryOp::NOT: {
+        if (v.isComplex())
+            throw Error("Complex values cannot be converted to logicals.");
         Value out = Value::forDimsUninit(v.dims(), ValueType::LOGICAL, a);
         keel::u8 *dst = out.logicalDataMut();
         keel::fill_n(dst, v.numel(), keel::u8{1});

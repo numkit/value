@@ -18,6 +18,7 @@
 #include <numkit/value/coercions.hpp>
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/value_type.hpp>
@@ -85,8 +86,15 @@ Value numericConstructor(ValueType targetType, const Value &x, keel::Allocator *
         r.dataMut<T>()[0] = T{};
         return r;
     }
-    if (x.isString() && (targetType == ValueType::DOUBLE || targetType == ValueType::SINGLE))
+    if (x.isString() && targetType == ValueType::DOUBLE)
         return stringArrayToFloat<T>(targetType, x, mr);
+    if (x.isSparse()) {
+        if (targetType == ValueType::DOUBLE) return SparseValueAccess::toDouble(x, mr);
+        if (targetType == ValueType::SINGLE) return SparseValueAccess::toSingle(x, mr);
+        throw Error(keel::format("{}: sparse inputs cannot be converted to integer types",
+                                 mtypeName(targetType)),
+                    0, 0, mtypeName(targetType), "", "numkit:cast:sparseToInt");
+    }
     argcheck::require(x, mtypeName(targetType), "x", 1u, argcheck::kNumericLogicalChar);
     if (x.isComplex()) {
         if (targetType == ValueType::SINGLE) {
@@ -183,6 +191,8 @@ Value logical(const Value &x, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
     if (x.isLogical()) return x;
+    if (x.isSparse()) return SparseValueAccess::toLogical(x, p);
+    argcheck::require(x, "logical", "x", 1u, argcheck::kNumericLogicalChar);
     if (x.isScalar()) {
         if (x.isComplex()) {
             const keel::c64 c = x.toComplex();
@@ -290,6 +300,8 @@ Value cast(const Value &v, const Value &targetOrLike, const Value &proto, keel::
             r.promoteToComplex(mr);
         if (proto.type() == ValueType::COMPLEX_SINGLE && r.type() == ValueType::COMPLEX)
             r = narrowDoubleToSingleIf(r, true, mr);
+        if (proto.isSparse() && !r.isSparse())
+            r = numkit::sparse(keel::ArrayRef<Value>(&r, 1u), mr);
         return r;
     }
     if (!proto.isUnset())
@@ -303,6 +315,50 @@ Value typecast(const Value &x, keel::StringRef classname, keel::Allocator *mr)
     if (info.elemSize == 0u)
         throw Error(keel::format("typecast: unsupported class '{}'", classname),
                      0, 0, "typecast", "", "numkit:typecast:badClass");
+    if (x.isSparse())
+        throw Error("typecast: sparse inputs are not supported",
+                     0, 0, "typecast", "", "numkit:typecast:sparseUnsupported");
+
+    const Dims &xd = x.dims();
+    const bool isEmpty00 = (xd.ndim() == 2 && xd.rows() == 0u && xd.cols() == 0u);
+    if (!isEmpty00 && !xd.isVector())
+        throw Error("typecast: first input must be a full vector",
+                     0, 0, "typecast", "", "numkit:typecast:notVector");
+
+    if (x.type() == ValueType::COMPLEX || x.type() == ValueType::COMPLEX_SINGLE) {
+        const ValueType baseT = (x.type() == ValueType::COMPLEX) ? ValueType::DOUBLE : ValueType::SINGLE;
+        const keel::usize n = x.numel();
+        Value xr = Value::forDimsUninit(xd, baseT, mr);
+        Value xi = Value::forDimsUninit(xd, baseT, mr);
+        if (n > 0u) {
+            if (x.type() == ValueType::COMPLEX) {
+                const keel::c64 *cp = x.complexData();
+                keel::f64 *rp = xr.doubleDataMut(), *ip = xi.doubleDataMut();
+                for (keel::usize i = 0u; i < n; ++i) { rp[i] = cp[i].real(); ip[i] = cp[i].imag(); }
+            } else {
+                const keel::c32 *cp = x.complexSingleData();
+                keel::f32 *rp = xr.singleDataMut(), *ip = xi.singleDataMut();
+                for (keel::usize i = 0u; i < n; ++i) { rp[i] = cp[i].real(); ip[i] = cp[i].imag(); }
+            }
+        }
+        Value yr = typecast(xr, classname, mr);
+        if (info.vt != ValueType::DOUBLE && info.vt != ValueType::SINGLE)
+            return yr;
+        Value yi = typecast(xi, classname, mr);
+        const ValueType outCplx = (info.vt == ValueType::SINGLE) ? ValueType::COMPLEX_SINGLE : ValueType::COMPLEX;
+        Value out = Value::forDimsUninit(yr.dims(), outCplx, mr);
+        const keel::usize yn = yr.numel();
+        if (info.vt == ValueType::SINGLE) {
+            const keel::f32 *rp = yr.singleData(), *ip = yi.singleData();
+            keel::c32 *op = out.complexSingleDataMut();
+            for (keel::usize i = 0u; i < yn; ++i) op[i] = keel::c32(rp[i], ip[i]);
+        } else {
+            const keel::f64 *rp = yr.doubleData(), *ip = yi.doubleData();
+            keel::c64 *op = out.complexDataMut();
+            for (keel::usize i = 0u; i < yn; ++i) op[i] = keel::c64(rp[i], ip[i]);
+        }
+        return out;
+    }
 
     const keel::usize srcElemSize = elementSize(x.type());
     if (srcElemSize == 0u)
@@ -316,10 +372,9 @@ Value typecast(const Value &x, keel::StringRef classname, keel::Allocator *mr)
                      0, 0, "typecast", "", "numkit:typecast:badSize");
     const keel::usize newCount = totalBytes / info.elemSize;
 
-    const Dims &xd = x.dims();
     keel::usize outRows = 1u;
     keel::usize outCols = newCount;
-    if (xd.ndims() == 2 && xd.rows() == 0u && xd.cols() == 0u) {
+    if (isEmpty00) {
         outRows = 0u;
         outCols = 0u;
     } else if (xd.ndims() == 2 && xd.cols() == 1u && xd.rows() != 1u) {
@@ -342,10 +397,12 @@ Value typecast(const Value &x, const Value &datatype, keel::Allocator *mr)
 
 Value swapbytes(const Value &x, keel::Allocator *mr)
 {
+    if (x.isSparse())
+        throw Error("swapbytes: sparse inputs are not supported",
+                    0, 0, "swapbytes", "", "numkit:swapbytes:sparseUnsupported");
     switch (x.type()) {
     case ValueType::INT8:    return int8(x, mr);
     case ValueType::UINT8:   return uint8(x, mr);
-    case ValueType::LOGICAL: return logical(x, mr);
     case ValueType::INT16:   return swapBytesArray<keel::i16>(x, mr);
     case ValueType::UINT16:  return swapBytesArray<keel::u16>(x, mr);
     case ValueType::INT32:   return swapBytesArray<keel::i32>(x, mr);
@@ -354,8 +411,20 @@ Value swapbytes(const Value &x, keel::Allocator *mr)
     case ValueType::UINT64:  return swapBytesArray<keel::u64>(x, mr);
     case ValueType::SINGLE:  return swapBytesArray<keel::f32>(x, mr);
     case ValueType::DOUBLE:  return swapBytesArray<keel::f64>(x, mr);
+    case ValueType::COMPLEX:
+        return Value::transformSameType<keel::c64>(x, mr,
+            [](const keel::c64 *src, keel::c64 *dst, keel::usize n) {
+                for (keel::usize i = 0u; i < n; ++i)
+                    dst[i] = keel::c64(keel::byteswap(src[i].real()), keel::byteswap(src[i].imag()));
+            });
+    case ValueType::COMPLEX_SINGLE:
+        return Value::transformSameType<keel::c32>(x, mr,
+            [](const keel::c32 *src, keel::c32 *dst, keel::usize n) {
+                for (keel::usize i = 0u; i < n; ++i)
+                    dst[i] = keel::c32(keel::byteswap(src[i].real()), keel::byteswap(src[i].imag()));
+            });
     default:
-        throw Error("swapbytes: input must be a numeric or logical array",
+        throw Error("swapbytes: input must be a real or complex numeric array",
                      0, 0, "swapbytes", "", "numkit:swapbytes:badType");
     }
 }

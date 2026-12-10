@@ -384,6 +384,8 @@ void shiftdim(const Value &x, const Value &n, keel::MutArrayRef<Value> outs, kee
             argcheck::expectedReal(n, 2, "n", "shiftdim"), 2, "n", "shiftdim");
         if (!outs.empty())
             outs[0] = shiftdim(x, nVal, mr);
+        if (outs.size() > 1u)
+            outs[1] = Value::scalar(keel::as<keel::f64>(nVal), mr);
         return;
     }
     auto res = shiftdimAuto(x, mr);
@@ -420,14 +422,14 @@ Value ipermute(const Value &x, const Value &order, keel::Allocator *mr)
 Value horzcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
 {
     if (values.empty())
-        return Value();
+        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     return Value::horzcat(values.data(), values.size(), mr);
 }
 
 Value vertcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
 {
     if (values.empty())
-        return Value();
+        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     return Value::vertcat(values.data(), values.size(), mr);
 }
 
@@ -493,10 +495,25 @@ Value sub2ind(const Value &siz, keel::ArrayRef<Value> subs, keel::Allocator *mr)
         for (keel::usize i = 0u; i < d && i < nDims; ++i) s *= dims[i];
         return s;
     };
+    keel::Array<keel::usize> dimBounds(nSubs, scratch.allocator());
+    for (keel::usize d = 0u; d < nSubs; ++d) {
+        if (d + 1u < nSubs) {
+            dimBounds[d] = dims[d];
+        } else {
+            keel::usize b = 1u;
+            for (keel::usize i = d; i < nDims; ++i) b *= dims[i];
+            dimBounds[d] = b;
+        }
+    }
     for (keel::usize k = 0u; k < outN; ++k) {
         keel::usize lin = 0u;
         for (keel::usize d = 0u; d < nSubs; ++d) {
             const keel::f64 sd = subs[d].isScalar() ? subs[d].toScalar() : subViews[d][k];
+            if (!keel::is_finite(sd) || sd < 1.0 || keel::floor(sd) != sd ||
+                keel::as<keel::usize>(sd) > dimBounds[d]) {
+                throw Error("sub2ind: subscript out of range",
+                            0, 0, "sub2ind", "", "numkit:sub2ind:indexOutOfRange");
+            }
             const keel::usize idx = keel::as<keel::usize>(sd) - 1u;
             lin += idx * strideOfDim(d);
         }

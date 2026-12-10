@@ -233,6 +233,9 @@ static keel::i32 collectHigherDims(const Value *elems, keel::usize count, keel::
 
 Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
 {
+    if (count == 0u)
+        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+
     // OBJECT concatenation: [a b] of same-class objects → a 1×N row array.
     for (keel::usize i = 0; i < count; ++i)
         if (elems[i].isObject())

@@ -123,6 +123,61 @@ inline keel::ArrayRef<Value> extractTypeArg(keel::ArrayRef<Value> args, ValueTyp
     return args;
 }
 
+struct ProtoSpec {
+    ValueType type = ValueType::DOUBLE;
+    bool isSparse = false;
+    bool isComplex = false;
+    bool hasLike = false;
+};
+
+inline keel::ArrayRef<Value> extractProtoArg(keel::ArrayRef<Value> args,
+                                             ProtoSpec &spec,
+                                             keel::StringRef fn,
+                                             bool allowClassName = true)
+{
+    if (args.empty()) return args;
+
+    const Value &last = args[args.size() - 1u];
+    if (args.size() >= 2u) {
+        const Value &maybeLike = args[args.size() - 2u];
+        if (maybeLike.isText() && maybeLike.toString() == "like") {
+            const ValueType pt = last.type();
+            if (pt == ValueType::CELL || pt == ValueType::STRUCT || pt == ValueType::STRING ||
+                pt == ValueType::CHAR || pt == ValueType::FUNC_HANDLE || pt == ValueType::OBJECT) {
+                throw Error("Invalid prototype for 'like'", 0, 0, fn.data(), "", "numkit:badPrototype");
+            }
+            spec.hasLike = true;
+            spec.isSparse = last.isSparse();
+            spec.isComplex = last.isComplex();
+            if (pt == ValueType::COMPLEX) spec.type = ValueType::DOUBLE;
+            else if (pt == ValueType::COMPLEX_SINGLE) spec.type = ValueType::SINGLE;
+            else spec.type = pt;
+
+            keel::ArrayRef<Value> rem(args.data(), args.size() - 2u);
+            if (!rem.empty() && rem[rem.size() - 1u].isText()) {
+                throw Error("Cannot specify both a class name and 'like'",
+                            0, 0, fn.data(), "", "numkit:badClass");
+            }
+            return rem;
+        }
+    }
+
+    if (last.isText()) {
+        const keel::String cls = last.toString();
+        if (cls == "like")
+            throw Error("Missing prototype after 'like'", 0, 0, fn.data(), "", "numkit:badPrototype");
+        if (!allowClassName)
+            throw Error("Class name option is not supported for this function",
+                        0, 0, fn.data(), "", "numkit:badClass");
+        ValueType t;
+        if (!valueTypeFromName(cls, t))
+            throw Error("Unsupported data type class name", 0, 0, fn.data(), "", "numkit:badClass");
+        spec.type = t;
+        return keel::ArrayRef<Value>(args.data(), args.size() - 1u);
+    }
+    return args;
+}
+
 inline Value createMatrixND(const keel::usize *dims, keel::usize nDims,
                             ValueType type, keel::Allocator *mr = nullptr)
 {

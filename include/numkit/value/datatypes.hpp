@@ -79,18 +79,25 @@ namespace numkit {
 [[nodiscard]] Value eps(keel::Allocator *mr = nullptr);
 [[nodiscard]] Value eps(keel::StringRef className, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value eps(const Value &x, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value eps(const Value &x, const Value &proto, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value epsEntry(const Value &x = Value{}, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value epsEntry(const Value &x, const Value &proto, keel::Allocator *mr = nullptr);
 
 [[nodiscard]] Value realmin(keel::StringRef className = "double", keel::Allocator *mr = nullptr);
 [[nodiscard]] Value realmin(const Value &t, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value realmin(const Value &t, const Value &proto, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value realmax(keel::StringRef className = "double", keel::Allocator *mr = nullptr);
 [[nodiscard]] Value realmax(const Value &t, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value realmax(const Value &t, const Value &proto, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value intmin(keel::StringRef className = "int32", keel::Allocator *mr = nullptr);
 [[nodiscard]] Value intmin(const Value &t, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value intmin(const Value &t, const Value &proto, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value intmax(keel::StringRef className = "int32", keel::Allocator *mr = nullptr);
 [[nodiscard]] Value intmax(const Value &t, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value intmax(const Value &t, const Value &proto, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value flintmax(keel::StringRef className = "double", keel::Allocator *mr = nullptr);
 [[nodiscard]] Value flintmax(const Value &t, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value flintmax(const Value &t, const Value &proto, keel::Allocator *mr = nullptr);
 
 // ── Text Conversions ────────────────────────────────────────────────────────
 

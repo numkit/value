@@ -16,6 +16,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/dims_args.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 
@@ -23,22 +24,72 @@ namespace numkit {
 
 namespace {
 
+inline ValueType denseProtoType(const ProtoSpec &spec) noexcept
+{
+    if (spec.isComplex)
+        return (spec.type == ValueType::SINGLE) ? ValueType::COMPLEX_SINGLE : ValueType::COMPLEX;
+    return spec.type;
+}
+
+inline Value buildSparseProto(keel::usize rows, keel::usize cols, const ProtoSpec &spec,
+                              keel::f64 fillVal, bool diagOnly,
+                              const char *fn, keel::Allocator *mr)
+{
+    const bool isLogical = (spec.type == ValueType::LOGICAL);
+    if (!isLogical && spec.type != ValueType::DOUBLE) {
+        throw Error("Sparse matrices must be double or logical",
+                    0, 0, fn, "", "numkit:badPrototype");
+    }
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Allocator *sa = scratch.allocator();
+    keel::Array<keel::i64> ri(sa), ci(sa);
+    keel::Array<keel::c64> cv(sa);
+    if (diagOnly) {
+        const keel::usize k = keel::min(rows, cols);
+        ri.reserve(k);
+        ci.reserve(k);
+        cv.reserve(k);
+        const keel::c64 z(fillVal, 0.0);
+        for (keel::usize i = 0u; i < k; ++i) {
+            ri.push_back(keel::as<keel::i64>(i));
+            ci.push_back(keel::as<keel::i64>(i));
+            cv.push_back(z);
+        }
+    } else if (fillVal != 0.0) {
+        const keel::usize total = rows * cols;
+        ri.reserve(total);
+        ci.reserve(total);
+        cv.reserve(total);
+        const keel::c64 z(fillVal, 0.0);
+        for (keel::usize c = 0u; c < cols; ++c) {
+            for (keel::usize r = 0u; r < rows; ++r) {
+                ri.push_back(keel::as<keel::i64>(r));
+                ci.push_back(keel::as<keel::i64>(c));
+                cv.push_back(z);
+            }
+        }
+    }
+    return SparseValueAccess::buildFromTripletArrays(rows, cols, isLogical, spec.isComplex, ri, ci, cv, mr);
+}
+
 inline void fillOnes(Value &v, ValueType t)
 {
     const keel::usize n = v.numel();
     if (n == 0u) return;
     switch (t) {
-    case ValueType::DOUBLE:  { auto *p = v.doubleDataMut();  keel::fill(p, p + n, 1.0); break; }
-    case ValueType::SINGLE:  { auto *p = v.singleDataMut();  keel::fill(p, p + n, 1.0f); break; }
-    case ValueType::LOGICAL: { auto *p = v.logicalDataMut(); keel::fill(p, p + n, keel::u8{1}); break; }
-    case ValueType::INT8:    { auto *p = v.int8DataMut();    keel::fill(p, p + n, keel::i8{1}); break; }
-    case ValueType::INT16:   { auto *p = v.int16DataMut();   keel::fill(p, p + n, keel::i16{1}); break; }
-    case ValueType::INT32:   { auto *p = v.int32DataMut();   keel::fill(p, p + n, keel::i32{1}); break; }
-    case ValueType::INT64:   { auto *p = v.int64DataMut();   keel::fill(p, p + n, keel::i64{1}); break; }
-    case ValueType::UINT8:   { auto *p = v.uint8DataMut();   keel::fill(p, p + n, keel::u8{1}); break; }
-    case ValueType::UINT16:  { auto *p = v.uint16DataMut();  keel::fill(p, p + n, keel::u16{1}); break; }
-    case ValueType::UINT32:  { auto *p = v.uint32DataMut();  keel::fill(p, p + n, keel::u32{1}); break; }
-    case ValueType::UINT64:  { auto *p = v.uint64DataMut();  keel::fill(p, p + n, keel::u64{1}); break; }
+    case ValueType::DOUBLE:         { auto *p = v.doubleDataMut();        keel::fill(p, p + n, 1.0); break; }
+    case ValueType::SINGLE:         { auto *p = v.singleDataMut();        keel::fill(p, p + n, 1.0f); break; }
+    case ValueType::COMPLEX:        { auto *p = v.complexDataMut();       keel::fill(p, p + n, keel::c64{1.0, 0.0}); break; }
+    case ValueType::COMPLEX_SINGLE: { auto *p = v.complexSingleDataMut(); keel::fill(p, p + n, keel::c32{1.0f, 0.0f}); break; }
+    case ValueType::LOGICAL:        { auto *p = v.logicalDataMut();       keel::fill(p, p + n, keel::u8{1}); break; }
+    case ValueType::INT8:           { auto *p = v.int8DataMut();          keel::fill(p, p + n, keel::i8{1}); break; }
+    case ValueType::INT16:          { auto *p = v.int16DataMut();         keel::fill(p, p + n, keel::i16{1}); break; }
+    case ValueType::INT32:          { auto *p = v.int32DataMut();         keel::fill(p, p + n, keel::i32{1}); break; }
+    case ValueType::INT64:          { auto *p = v.int64DataMut();         keel::fill(p, p + n, keel::i64{1}); break; }
+    case ValueType::UINT8:          { auto *p = v.uint8DataMut();         keel::fill(p, p + n, keel::u8{1}); break; }
+    case ValueType::UINT16:         { auto *p = v.uint16DataMut();        keel::fill(p, p + n, keel::u16{1}); break; }
+    case ValueType::UINT32:         { auto *p = v.uint32DataMut();        keel::fill(p, p + n, keel::u32{1}); break; }
+    case ValueType::UINT64:         { auto *p = v.uint64DataMut();        keel::fill(p, p + n, keel::u64{1}); break; }
     default:
         throw Error("ones: unsupported type for fill",
                     0, 0, "ones", "", "numkit:ones:badType");
@@ -55,6 +106,12 @@ inline void nanInfFill(Value &v, keel::f64 fillD, keel::f32 fillS, ValueType t)
     } else if (t == ValueType::SINGLE) {
         auto *p = v.singleDataMut();
         keel::fill(p, p + n, fillS);
+    } else if (t == ValueType::COMPLEX) {
+        auto *p = v.complexDataMut();
+        keel::fill(p, p + n, keel::c64{fillD, 0.0});
+    } else if (t == ValueType::COMPLEX_SINGLE) {
+        auto *p = v.complexSingleDataMut();
+        keel::fill(p, p + n, keel::c32{fillS, 0.0f});
     }
 }
 
@@ -91,12 +148,17 @@ Value zerosND(const keel::usize *dims, keel::usize nDims, keel::Allocator *mr)
 
 Value zeros(keel::ArrayRef<Value> args, keel::Allocator *mr)
 {
-    ValueType t = ValueType::DOUBLE;
-    auto dimArgs = extractTypeArg(args, t);
+    ProtoSpec spec;
+    auto dimArgs = extractProtoArg(args, spec, "zeros");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto d = parseDimsArgsND(dimArgs, "zeros", scratch.allocator());
     stripTrailingOnes(d);
-    return createMatrixND(d.data(), d.size(), t, mr);
+    if (spec.isSparse) {
+        if (d.size() > 2u)
+            throw Error("zeros: N-D sparse arrays are not supported", 0, 0, "zeros", "", "numkit:zeros:sparseND");
+        return buildSparseProto(d[0], d[1], spec, 0.0, false, "zeros", mr);
+    }
+    return createMatrixND(d.data(), d.size(), denseProtoType(spec), mr);
 }
 
 Value ones(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *mr)
@@ -117,13 +179,19 @@ Value onesND(const keel::usize *dims, keel::usize nDims, keel::Allocator *mr)
 
 Value ones(keel::ArrayRef<Value> args, keel::Allocator *mr)
 {
-    ValueType t = ValueType::DOUBLE;
-    auto dimArgs = extractTypeArg(args, t);
+    ProtoSpec spec;
+    auto dimArgs = extractProtoArg(args, spec, "ones");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto d = parseDimsArgsND(dimArgs, "ones", scratch.allocator());
     stripTrailingOnes(d);
-    auto m = createMatrixND(d.data(), d.size(), t, mr);
-    fillOnes(m, t);
+    if (spec.isSparse) {
+        if (d.size() > 2u)
+            throw Error("ones: N-D sparse arrays are not supported", 0, 0, "ones", "", "numkit:ones:sparseND");
+        return buildSparseProto(d[0], d[1], spec, 1.0, false, "ones", mr);
+    }
+    const ValueType vt = denseProtoType(spec);
+    auto m = createMatrixND(d.data(), d.size(), vt, mr);
+    fillOnes(m, vt);
     return m;
 }
 
@@ -137,25 +205,33 @@ Value eye(keel::usize rows, keel::usize cols, keel::Allocator *mr)
 
 Value eye(keel::ArrayRef<Value> args, keel::Allocator *mr)
 {
-    argcheck::checkNargin(args.size(), 1u, 4u, "eye");
-    ValueType t = ValueType::DOUBLE;
-    auto dimArgs = extractTypeArg(args, t);
+    if (args.empty())
+        return Value::scalar(1.0, mr);
+    ProtoSpec spec;
+    auto dimArgs = extractProtoArg(args, spec, "eye");
+    if (dimArgs.size() > 2u || (dimArgs.size() == 1u && !dimArgs[0].isScalar() && dimArgs[0].numel() > 2u))
+        throw Error("eye: N-D inputs are not supported", 0, 0, "eye", "", "numkit:eye:nd");
     auto d = parseDimsArgs(dimArgs, "eye");
+    if (spec.isSparse)
+        return buildSparseProto(d.rows, d.cols, spec, 1.0, true, "eye", mr);
+    const ValueType t = denseProtoType(spec);
     if (t == ValueType::DOUBLE)
         return eye(d.rows, d.cols, mr);
     auto m = Value::matrix(d.rows, d.cols, t, mr);
     const keel::usize k = keel::min(d.rows, d.cols);
     switch (t) {
-    case ValueType::SINGLE: { auto *p = m.singleDataMut();  for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1.0f; break; }
-    case ValueType::LOGICAL:{ auto *p = m.logicalDataMut(); for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
-    case ValueType::INT8:   { auto *p = m.int8DataMut();    for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
-    case ValueType::INT16:  { auto *p = m.int16DataMut();   for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
-    case ValueType::INT32:  { auto *p = m.int32DataMut();   for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
-    case ValueType::INT64:  { auto *p = m.int64DataMut();   for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
-    case ValueType::UINT8:  { auto *p = m.uint8DataMut();   for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
-    case ValueType::UINT16: { auto *p = m.uint16DataMut();  for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
-    case ValueType::UINT32: { auto *p = m.uint32DataMut();  for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
-    case ValueType::UINT64: { auto *p = m.uint64DataMut();  for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
+    case ValueType::SINGLE:         { auto *p = m.singleDataMut();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1.0f; break; }
+    case ValueType::COMPLEX:        { auto *p = m.complexDataMut();       for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = keel::c64{1.0, 0.0}; break; }
+    case ValueType::COMPLEX_SINGLE: { auto *p = m.complexSingleDataMut(); for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = keel::c32{1.0f, 0.0f}; break; }
+    case ValueType::LOGICAL:        { auto *p = m.logicalDataMut();       for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
+    case ValueType::INT8:           { auto *p = m.int8DataMut();          for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
+    case ValueType::INT16:          { auto *p = m.int16DataMut();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
+    case ValueType::INT32:          { auto *p = m.int32DataMut();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
+    case ValueType::INT64:          { auto *p = m.int64DataMut();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
+    case ValueType::UINT8:          { auto *p = m.uint8DataMut();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
+    case ValueType::UINT16:         { auto *p = m.uint16DataMut();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
+    case ValueType::UINT32:         { auto *p = m.uint32DataMut();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
+    case ValueType::UINT64:         { auto *p = m.uint64DataMut();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
     default:
         throw Error("eye: unsupported type", 0, 0, "eye", "", "numkit:eye:badType");
     }
@@ -166,9 +242,19 @@ Value trueArray(keel::ArrayRef<Value> args, keel::Allocator *mr)
 {
     if (args.empty())
         return Value::logicalScalar(true, mr);
+    ProtoSpec spec;
+    spec.type = ValueType::LOGICAL;
+    auto dimArgs = extractProtoArg(args, spec, "true", false);
+    if (spec.hasLike && spec.type != ValueType::LOGICAL)
+        throw Error("true: 'like' prototype must be logical", 0, 0, "true", "", "numkit:true:badProto");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto d = parseDimsArgsND(args, "true", scratch.allocator());
+    auto d = parseDimsArgsND(dimArgs, "true", scratch.allocator());
     stripTrailingOnes(d);
+    if (spec.isSparse) {
+        if (d.size() > 2u)
+            throw Error("true: N-D sparse arrays are not supported", 0, 0, "true", "", "numkit:true:sparseND");
+        return buildSparseProto(d[0], d[1], spec, 1.0, false, "true", mr);
+    }
     auto v = createMatrixND(d.data(), d.size(), ValueType::LOGICAL, mr);
     keel::u8 *p = v.logicalDataMut();
     keel::fill(p, p + v.numel(), keel::u8{1});
@@ -179,9 +265,19 @@ Value falseArray(keel::ArrayRef<Value> args, keel::Allocator *mr)
 {
     if (args.empty())
         return Value::logicalScalar(false, mr);
+    ProtoSpec spec;
+    spec.type = ValueType::LOGICAL;
+    auto dimArgs = extractProtoArg(args, spec, "false", false);
+    if (spec.hasLike && spec.type != ValueType::LOGICAL)
+        throw Error("false: 'like' prototype must be logical", 0, 0, "false", "", "numkit:false:badProto");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto d = parseDimsArgsND(args, "false", scratch.allocator());
+    auto d = parseDimsArgsND(dimArgs, "false", scratch.allocator());
     stripTrailingOnes(d);
+    if (spec.isSparse) {
+        if (d.size() > 2u)
+            throw Error("false: N-D sparse arrays are not supported", 0, 0, "false", "", "numkit:false:sparseND");
+        return buildSparseProto(d[0], d[1], spec, 0.0, false, "false", mr);
+    }
     return createMatrixND(d.data(), d.size(), ValueType::LOGICAL, mr);
 }
 
@@ -189,17 +285,23 @@ Value nanArray(keel::ArrayRef<Value> args, keel::Allocator *mr)
 {
     if (args.empty())
         return Value::scalar(keel::Limits<keel::f64>::quiet_nan(), mr);
-    ValueType t = ValueType::DOUBLE;
-    auto dimArgs = extractTypeArg(args, t);
-    if (t != ValueType::DOUBLE && t != ValueType::SINGLE)
+    ProtoSpec spec;
+    auto dimArgs = extractProtoArg(args, spec, "nan");
+    if (spec.type != ValueType::DOUBLE && spec.type != ValueType::SINGLE)
         throw Error("nan: type must be 'double' or 'single' (NaN is float-only)",
                     0, 0, "nan", "", "numkit:nan:badType");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto d = parseDimsArgsND(dimArgs, "nan", scratch.allocator());
     stripTrailingOnes(d);
-    auto m = createMatrixND(d.data(), d.size(), t, mr);
-    nanInfFill(m, keel::Limits<keel::f64>::quiet_nan(),
-               keel::Limits<keel::f32>::quiet_nan(), t);
+    const keel::f64 nanD = keel::Limits<keel::f64>::quiet_nan();
+    if (spec.isSparse) {
+        if (d.size() > 2u)
+            throw Error("nan: N-D sparse arrays are not supported", 0, 0, "nan", "", "numkit:nan:sparseND");
+        return buildSparseProto(d[0], d[1], spec, nanD, false, "nan", mr);
+    }
+    const ValueType vt = denseProtoType(spec);
+    auto m = createMatrixND(d.data(), d.size(), vt, mr);
+    nanInfFill(m, nanD, keel::Limits<keel::f32>::quiet_nan(), vt);
     return m;
 }
 
@@ -207,17 +309,23 @@ Value infArray(keel::ArrayRef<Value> args, keel::Allocator *mr)
 {
     if (args.empty())
         return Value::scalar(keel::Limits<keel::f64>::infinity(), mr);
-    ValueType t = ValueType::DOUBLE;
-    auto dimArgs = extractTypeArg(args, t);
-    if (t != ValueType::DOUBLE && t != ValueType::SINGLE)
+    ProtoSpec spec;
+    auto dimArgs = extractProtoArg(args, spec, "inf");
+    if (spec.type != ValueType::DOUBLE && spec.type != ValueType::SINGLE)
         throw Error("inf: type must be 'double' or 'single' (Inf is float-only)",
                     0, 0, "inf", "", "numkit:inf:badType");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto d = parseDimsArgsND(dimArgs, "inf", scratch.allocator());
     stripTrailingOnes(d);
-    auto m = createMatrixND(d.data(), d.size(), t, mr);
-    nanInfFill(m, keel::Limits<keel::f64>::infinity(),
-               keel::Limits<keel::f32>::infinity(), t);
+    const keel::f64 infD = keel::Limits<keel::f64>::infinity();
+    if (spec.isSparse) {
+        if (d.size() > 2u)
+            throw Error("inf: N-D sparse arrays are not supported", 0, 0, "inf", "", "numkit:inf:sparseND");
+        return buildSparseProto(d[0], d[1], spec, infD, false, "inf", mr);
+    }
+    const ValueType vt = denseProtoType(spec);
+    auto m = createMatrixND(d.data(), d.size(), vt, mr);
+    nanInfFill(m, infD, keel::Limits<keel::f32>::infinity(), vt);
     return m;
 }
 

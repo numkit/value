@@ -126,6 +126,7 @@ add_library(numkit_value STATIC
     src/value_scanf.cpp
     src/value_shape.cpp
     src/value_sparse.cpp
+    src/value_sparse_graph.cpp
     src/value_sparse_index.cpp
     src/value_sparse_linalg.cpp
     src/value_sparse_ops.cpp

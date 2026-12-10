@@ -90,7 +90,7 @@ void repmat3DF64(const keel::f64 *src, keel::usize R, keel::usize C, keel::usize
     }
 }
 
-keel::Array<keel::usize> repelemMap(const Value &counts, keel::usize dimLen, const keel::ArenaTemp &arena)
+keel::Array<keel::usize> repelemMap(const Value &counts, keel::usize dimLen, keel::ArenaTemp &arena)
 {
     keel::Array<keel::usize> map(arena.allocator());
     auto checkCount = [](keel::f64 c) -> keel::usize {
@@ -100,24 +100,71 @@ keel::Array<keel::usize> repelemMap(const Value &counts, keel::usize dimLen, con
         return keel::as<keel::usize>(c);
     };
     if (counts.isScalar()) {
-        const keel::usize rep = checkCount(counts.toScalar());
+        const keel::usize rep = checkCount(argcheck::expectedReal(counts, 2, "counts", "repelem"));
         map.reserve(dimLen * rep);
         for (keel::usize i = 0u; i < dimLen; ++i)
             for (keel::usize k = 0u; k < rep; ++k) map.push_back(i);
         return map;
     }
-    if (counts.type() != ValueType::DOUBLE)
-        throw Error("repelem: count vector must be DOUBLE",
+    if (!counts.isNumeric() || counts.isComplex())
+        throw Error("repelem: count vector must be real numeric",
                     0, 0, "repelem", "", "numkit:repelem:type");
     if (counts.numel() != dimLen)
         throw Error("repelem: count vector length must equal the dimension size",
                     0, 0, "repelem", "", "numkit:repelem:countLen");
-    const keel::f64 *cd = counts.doubleData();
+    const keel::ArrayRef<keel::f64> cd = counts.viewDouble(arena);
     for (keel::usize i = 0u; i < dimLen; ++i) {
         const keel::usize rep = checkCount(cd[i]);
         for (keel::usize k = 0u; k < rep; ++k) map.push_back(i);
     }
     return map;
+}
+
+Value repelem2DByMap(const Value &x,
+                     keel::ArrayRef<keel::usize> rowMap,
+                     keel::ArrayRef<keel::usize> colMap,
+                     keel::Allocator *mr)
+{
+    if (x.isSparse())
+        return sparseRepelem(x, rowMap, colMap, mr);
+    const ValueType t = x.type();
+    const keel::usize R = x.dims().rows();
+    const keel::usize outR = rowMap.size(), outC = colMap.size();
+    if (tensor_detail::isCellOrString(t)) {
+        Value r = tensor_detail::makeCellOrString(t, outR, outC, mr);
+        if (outR == 0u || outC == 0u) return r;
+        for (keel::usize oc = 0u; oc < outC; ++oc) {
+            const keel::usize srcCol = colMap[oc];
+            for (keel::usize orow = 0u; orow < outR; ++orow)
+                tensor_detail::copyCellElem(r, oc * outR + orow, x, srcCol * R + rowMap[orow]);
+        }
+        return r;
+    }
+    if (x.isObject()) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<keel::usize> map(outR * outC, scratch.allocator());
+        for (keel::usize oc = 0u; oc < outC; ++oc) {
+            const keel::usize srcCol = colMap[oc];
+            for (keel::usize orow = 0u; orow < outR; ++orow)
+                map[oc * outR + orow] = srcCol * R + rowMap[orow];
+        }
+        return x.objectGather(map.data(), Dims(outR, outC), mr);
+    }
+    const keel::usize es = elementSize(t);
+    if (es == 0u)
+        throw Error(keel::format("repelem: unsupported input type '{}'", mtypeName(t)),
+                    0, 0, "repelem", "", "numkit:repelem:type");
+    auto r = Value::matrix(outR, outC, t, mr);
+    if (outR == 0u || outC == 0u) return r;
+    const auto *src = static_cast<const keel::u8 *>(x.rawData());
+    auto *dst = static_cast<keel::u8 *>(r.rawDataMut());
+    for (keel::usize oc = 0u; oc < outC; ++oc) {
+        const keel::usize srcCol = colMap[oc];
+        for (keel::usize orow = 0u; orow < outR; ++orow)
+            keel::mem_copy(dst + (oc * outR + orow) * es,
+                           src + (srcCol * R + rowMap[orow]) * es, es);
+    }
+    return r;
 }
 
 } // namespace
@@ -215,6 +262,7 @@ Value flip(const Value &x, const Value &dim, keel::Allocator *mr)
 
 Value fliplr(const Value &x, keel::Allocator *mr)
 {
+    if (x.isSparse()) return sparseFlip(x, 1, mr);
     const auto &dd = x.dims();
     if (tensor_detail::isCellOrString(x.type())) return flipCellStr(x, 1, "fliplr", mr);
     if (x.isObject() || dd.ndim() >= 4) return flipNDAlongAxis(x, 1, "fliplr", mr);
@@ -232,6 +280,7 @@ Value fliplr(const Value &x, keel::Allocator *mr)
 
 Value flipud(const Value &x, keel::Allocator *mr)
 {
+    if (x.isSparse()) return sparseFlip(x, 0, mr);
     const auto &dd = x.dims();
     if (tensor_detail::isCellOrString(x.type())) return flipCellStr(x, 0, "flipud", mr);
     if (x.isObject() || dd.ndim() >= 4) return flipNDAlongAxis(x, 0, "flipud", mr);
@@ -288,6 +337,7 @@ Value rot90(const Value &x, keel::i32 k, keel::Allocator *mr)
     keel::i32 kMod = k % 4;
     if (kMod < 0) kMod += 4;
 
+    if (x.isSparse()) return sparseRot90(x, kMod, mr);
     if (tensor_detail::isCellOrString(x.type())) return rot90CellStr(x, kMod, mr);
 
     const auto &dd = x.dims();
@@ -375,6 +425,10 @@ Value rot90(const Value &x, const Value &k, keel::Allocator *mr)
 
 Value repmat(const Value &x, keel::usize m, keel::usize n, keel::usize p, keel::Allocator *mr)
 {
+    if (x.isSparse()) {
+        const keel::usize tiles[3] = {m, n, p};
+        return sparseRepmat(x, keel::ArrayRef<keel::usize>(tiles, p > 1u ? 3u : 2u), mr);
+    }
     const ValueType t = x.type();
     if (t != ValueType::DOUBLE) {
         const keel::usize tiles[3] = {m, n, p};
@@ -398,6 +452,8 @@ Value repmat(const Value &x, keel::usize m, keel::usize n, keel::usize p, keel::
 
 Value repmatND(const Value &x, keel::ArrayRef<keel::usize> tiles, keel::Allocator *mr)
 {
+    if (x.isSparse())
+        return sparseRepmat(x, tiles, mr);
     const ValueType t = x.type();
     if (t == ValueType::FUNC_HANDLE)
         throw Error(keel::format("repmat: ND repmat does not support type '{}'", mtypeName(t)),
@@ -598,7 +654,7 @@ Value repmat(const Value &x, const Value &reps, keel::ArrayRef<Value> extraReps,
 
     const auto &inDims = x.dims();
     const keel::i32 outNdim = keel::max(inDims.ndim(), keel::as<keel::i32>(tiles.size()));
-    if (outNdim <= 3 && tiles.size() <= 3u && x.type() == ValueType::DOUBLE) {
+    if (outNdim <= 3 && tiles.size() <= 3u && x.type() == ValueType::DOUBLE && !x.isSparse()) {
         const keel::usize m = tiles[0];
         const keel::usize n = (tiles.size() >= 2u) ? tiles[1] : 1u;
         const keel::usize p = (tiles.size() >= 3u) ? tiles[2] : 1u;
@@ -613,25 +669,16 @@ Value repelem(const Value &x, keel::usize n, keel::Allocator *mr)
     if (d.ndim() > 2 || (d.rows() != 1u && d.cols() != 1u && !x.isScalar()))
         throw Error("repelem: 1-arg form requires a vector input",
                     0, 0, "repelem", "", "numkit:repelem:notVector");
-    if (x.type() != ValueType::DOUBLE)
-        throw Error("repelem: only DOUBLE inputs are supported",
-                    0, 0, "repelem", "", "numkit:repelem:type");
-
+    keel::ArenaTemp arena = keel::get_scratch(mr);
+    const bool isCol = (d.cols() == 1u && d.rows() != 1u);
+    keel::Array<keel::usize> singleMap(1u, keel::usize{0}, arena.allocator());
     const keel::usize inN = x.numel();
-    const keel::usize outN = inN * n;
-    const bool isCol = (d.rows() > 1u && d.cols() == 1u);
-    auto r = isCol ? Value::matrix(outN, 1u, ValueType::DOUBLE, mr)
-                   : Value::matrix(1u, outN, ValueType::DOUBLE, mr);
-    if (outN == 0u) return r;
-
-    const keel::f64 *src = x.doubleData();
-    keel::f64 *dst = r.doubleDataMut();
-    for (keel::usize i = 0u; i < inN; ++i) {
-        const keel::f64 v = src[i];
-        for (keel::usize k = 0u; k < n; ++k)
-            dst[i * n + k] = v;
-    }
-    return r;
+    keel::Array<keel::usize> vecMap(inN * n, arena.allocator());
+    for (keel::usize i = 0u; i < inN; ++i)
+        for (keel::usize k = 0u; k < n; ++k) vecMap[i * n + k] = i;
+    return isCol
+        ? repelem2DByMap(x, vecMap.as_ref(), singleMap.as_ref(), mr)
+        : repelem2DByMap(x, singleMap.as_ref(), vecMap.as_ref(), mr);
 }
 
 Value repelem(const Value &x, keel::usize m, keel::usize n, keel::Allocator *mr)
@@ -640,87 +687,43 @@ Value repelem(const Value &x, keel::usize m, keel::usize n, keel::Allocator *mr)
     if (d.ndim() > 2)
         throw Error("repelem: 3-arg form is 2-D only",
                     0, 0, "repelem", "", "numkit:repelem:rank");
-    if (x.type() != ValueType::DOUBLE)
-        throw Error("repelem: only DOUBLE inputs are supported",
-                    0, 0, "repelem", "", "numkit:repelem:type");
-
     const keel::usize R = d.rows(), C = d.cols();
-    const keel::usize outR = R * m, outC = C * n;
-    auto r = Value::matrix(outR, outC, ValueType::DOUBLE, mr);
-    if (outR == 0u || outC == 0u) return r;
-
-    const keel::f64 *src = x.doubleData();
-    keel::f64 *dst = r.doubleDataMut();
-    for (keel::usize oc = 0u; oc < outC; ++oc) {
-        const keel::usize srcCol = oc / n;
-        for (keel::usize orow = 0u; orow < outR; ++orow) {
-            const keel::usize srcRow = orow / m;
-            dst[oc * outR + orow] = src[srcCol * R + srcRow];
-        }
-    }
-    return r;
+    keel::ArenaTemp arena = keel::get_scratch(mr);
+    keel::Array<keel::usize> rMap(R * m, arena.allocator()), cMap(C * n, arena.allocator());
+    for (keel::usize i = 0u; i < R; ++i)
+        for (keel::usize k = 0u; k < m; ++k) rMap[i * m + k] = i;
+    for (keel::usize j = 0u; j < C; ++j)
+        for (keel::usize k = 0u; k < n; ++k) cMap[j * n + k] = j;
+    return repelem2DByMap(x, rMap.as_ref(), cMap.as_ref(), mr);
 }
 
 Value repelem(const Value &x, const Value &counts, keel::Allocator *mr)
 {
-    if (counts.isScalar())
-        return repelem(x, keel::as<keel::usize>(counts.toScalar()), mr);
-
     const auto &d = x.dims();
     if (d.ndim() > 2 || (d.rows() != 1u && d.cols() != 1u && !x.isScalar()))
         throw Error("repelem: vector-count form requires a vector input",
                     0, 0, "repelem", "", "numkit:repelem:notVector");
-    if (x.type() != ValueType::DOUBLE)
-        throw Error("repelem: only DOUBLE inputs are supported",
-                    0, 0, "repelem", "", "numkit:repelem:type");
-
     keel::ArenaTemp arena = keel::get_scratch(mr);
-    auto map = repelemMap(counts, x.numel(), arena);
-    const keel::usize outN = map.size();
-    const bool isCol = (d.rows() > 1u && d.cols() == 1u);
-    auto r = isCol ? Value::matrix(outN, 1u, ValueType::DOUBLE, mr)
-                   : Value::matrix(1u, outN, ValueType::DOUBLE, mr);
-    if (outN == 0u) return r;
-
-    const keel::f64 *src = x.doubleData();
-    keel::f64 *dst = r.doubleDataMut();
-    for (keel::usize k = 0u; k < outN; ++k) dst[k] = src[map[k]];
-    return r;
+    auto vecMap = repelemMap(counts, x.numel(), arena);
+    keel::Array<keel::usize> singleMap(1u, keel::usize{0}, arena.allocator());
+    const bool isCol = (d.cols() == 1u && d.rows() != 1u);
+    return isCol
+        ? repelem2DByMap(x, vecMap.as_ref(), singleMap.as_ref(), mr)
+        : repelem2DByMap(x, singleMap.as_ref(), vecMap.as_ref(), mr);
 }
 
 Value repelem(const Value &x, const Value &rCounts, const Value &cCounts, keel::Allocator *mr)
 {
     if (cCounts.isUnset())
-        return narrowComplex(repelem(x, rCounts, mr), mr);
-    if (rCounts.isScalar() && cCounts.isScalar())
-        return narrowComplex(
-            repelem(x, keel::as<keel::usize>(rCounts.toScalar()),
-                    keel::as<keel::usize>(cCounts.toScalar()), mr), mr);
-
+        return repelem(x, rCounts, mr);
     const auto &d = x.dims();
     if (d.ndim() > 2)
         throw Error("repelem: 3-arg form is 2-D only",
                     0, 0, "repelem", "", "numkit:repelem:rank");
-    if (x.type() != ValueType::DOUBLE)
-        throw Error("repelem: only DOUBLE inputs are supported",
-                    0, 0, "repelem", "", "numkit:repelem:type");
-
-    const keel::usize R = d.rows(), C = d.cols();
     keel::ArenaTemp arena = keel::get_scratch(mr);
-    auto rowMap = repelemMap(rCounts, R, arena);
-    auto colMap = repelemMap(cCounts, C, arena);
-    const keel::usize outR = rowMap.size(), outC = colMap.size();
-    auto r = Value::matrix(outR, outC, ValueType::DOUBLE, mr);
-    if (outR == 0u || outC == 0u) return r;
-
-    const keel::f64 *src = x.doubleData();
-    keel::f64 *dst = r.doubleDataMut();
-    for (keel::usize oc = 0u; oc < outC; ++oc) {
-        const keel::usize srcCol = colMap[oc];
-        for (keel::usize orow = 0u; orow < outR; ++orow)
-            dst[oc * outR + orow] = src[srcCol * R + rowMap[orow]];
-    }
-    return r;
+    auto rowMap = repelemMap(rCounts, d.rows(), arena);
+    auto colMap = repelemMap(cCounts, d.cols(), arena);
+    return repelem2DByMap(x, rowMap.as_ref(), colMap.as_ref(), mr);
 }
 
 Value transpose2D(const Value &x, const char *fnName, keel::Allocator *mr)

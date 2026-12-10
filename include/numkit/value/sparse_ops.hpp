@@ -10,6 +10,7 @@ namespace numkit {
 struct SparseData {
     bool isLogical = false;
     bool isComplex = false;
+    bool isSingle  = false;
     keel::usize nzmax = 0;
     keel::sparse::SparseMatrix<keel::f64> d;
     keel::sparse::SparseMatrix<keel::c64> c;
@@ -38,6 +39,10 @@ struct SparseValueAccess {
                                                                         keel::Allocator *alloc = nullptr);
 
     [[nodiscard]] static Value toFull(const Value &v, keel::Allocator *alloc = nullptr);
+    [[nodiscard]] static Value toSingle(const Value &v, keel::Allocator *alloc = nullptr);
+    [[nodiscard]] static Value toDouble(const Value &v, keel::Allocator *alloc = nullptr);
+    [[nodiscard]] static Value toLogical(const Value &v, keel::Allocator *alloc = nullptr);
+    [[nodiscard]] static Value fromDense(const Value &v, keel::Allocator *alloc = nullptr);
     [[nodiscard]] static keel::f64 elemDouble(const Value &v, keel::usize row, keel::usize col);
     [[nodiscard]] static keel::c64 elemComplex(const Value &v, keel::usize row, keel::usize col);
     [[nodiscard]] static Value buildFromTripletArrays(keel::usize outM, keel::usize outN,
@@ -91,6 +96,18 @@ void sparseCopyAsLogicalBytes(const Value &v, keel::u8 *dst, keel::usize maxCoun
 [[nodiscard]] Value sparseTranspose(const Value &v, bool conjugate,
                                     keel::Allocator *alloc = nullptr);
 [[nodiscard]] Value sparseReshape(const Value &v, keel::usize rows, keel::usize cols,
+                                  keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value sparseFlip(const Value &v, keel::i32 axis,
+                               keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value sparseRot90(const Value &v, keel::i32 kMod,
+                                keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value sparseRepmat(const Value &v, keel::ArrayRef<keel::usize> tiles,
+                                 keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value sparseCircshift(const Value &v, keel::i64 kRow, keel::i64 kCol,
+                                    keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value sparseRepelem(const Value &v,
+                                  keel::ArrayRef<keel::usize> rowMap,
+                                  keel::ArrayRef<keel::usize> colMap,
                                   keel::Allocator *alloc = nullptr);
 void sparseFormatDisplay(const Value &v, keel::String &os);
 void sparseFind(const Value &v, keel::usize k, bool findLast,
@@ -194,9 +211,28 @@ enum class SparseBinaryOp : keel::u8 {
                                    keel::Allocator *alloc = nullptr);
 [[nodiscard]] Value sparseChol(const Value &a, bool lower, keel::usize &outFailPos,
                                keel::Allocator *alloc = nullptr);
+void sparseCholOrd(const Value &a, bool lower, bool vectorPerm,
+                   keel::usize &outFailPos, Value &outR, Value &outP,
+                   keel::Allocator *alloc = nullptr);
 void sparseLu(const Value &a, keel::usize nargout,
               Value &outL, Value &outU, Value &outP, Value &outQ,
-              bool vectorPerm, keel::Allocator *alloc = nullptr);
+              bool vectorPerm, keel::Allocator *alloc = nullptr,
+              Value *outD = nullptr);
+[[nodiscard]] Value sparseConvertFromDense(const Value &d, keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value sparseAmd(const Value &a, const Value &opts, keel::Allocator *alloc = nullptr);
+void sparseSymamd(const Value &a, const Value &knobs, keel::MutArrayRef<Value> outs,
+                  keel::Allocator *alloc = nullptr);
+void sparseColamd(const Value &a, const Value &knobs, keel::MutArrayRef<Value> outs,
+                  keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value sparseSprank(const Value &a, keel::Allocator *alloc = nullptr);
+void sparseDmperm(const Value &a, keel::MutArrayRef<Value> outs,
+                  keel::Allocator *alloc = nullptr);
+void sparseEtree(const Value &a, const Value &mode, keel::MutArrayRef<Value> outs,
+                 keel::Allocator *alloc = nullptr);
+void sparseSymbfact(const Value &a, const Value &kind, const Value &mode,
+                    keel::MutArrayRef<Value> outs, keel::Allocator *alloc = nullptr);
+void sparseIlu(const Value &a, const Value &opts, keel::MutArrayRef<Value> outs,
+               keel::Allocator *alloc = nullptr);
 void sparseQr(const Value &a, keel::usize nargout,
               Value &outQ, Value &outR, Value &outE,
               bool vectorPerm, bool econ = false, keel::Allocator *alloc = nullptr);

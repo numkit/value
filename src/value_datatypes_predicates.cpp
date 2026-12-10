@@ -12,6 +12,7 @@
 #include <keel/string.h>
 #include <keel/vmath.h>
 
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/error.hpp>
@@ -22,9 +23,49 @@
 namespace numkit {
 namespace {
 
-inline bool typeHasMissing(ValueType t) noexcept
+bool typeHasMissing(ValueType t) noexcept
 {
-    return t == ValueType::DOUBLE || t == ValueType::SINGLE;
+    return t == ValueType::DOUBLE || t == ValueType::SINGLE
+        || t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE;
+}
+
+void collectTextIndicators(const Value &ind, keel::Allocator *alloc,
+                           keel::Array<keel::String> &outStrs, bool &outHasMissing)
+{
+    outHasMissing = false;
+    if (ind.isString()) {
+        for (keel::usize k = 0u; k < ind.numel(); ++k) {
+            if (ind.stringIsMissing(k))
+                outHasMissing = true;
+            else
+                outStrs.push_back(keel::String::from(ind.stringElemRef(k), alloc));
+        }
+        return;
+    }
+    if (ind.isChar()) {
+        if (ind.dims().ndim() > 2 || (!ind.isEmpty() && ind.dims().rows() != 1u))
+            throw Error("ismissing: char indicator must be a row vector",
+                        0, 0, "ismissing", "", "numkit:ismissing:badIndicator");
+        outStrs.push_back(ind.toString(alloc));
+        return;
+    }
+    if (ind.isCell()) {
+        for (keel::usize k = 0u; k < ind.numel(); ++k) {
+            const Value &c = ind.cellAt(k);
+            if (c.isChar()) {
+                outStrs.push_back(c.toString(alloc));
+            } else if (c.isString() && c.isScalar()) {
+                if (c.stringIsMissing(0u)) outHasMissing = true;
+                else outStrs.push_back(keel::String::from(c.stringElemRef(0u), alloc));
+            } else {
+                throw Error("ismissing: invalid indicator element in cell",
+                            0, 0, "ismissing", "", "numkit:ismissing:badIndicator");
+            }
+        }
+        return;
+    }
+    throw Error("ismissing: text array requires text missing-value indicators",
+                0, 0, "ismissing", "", "numkit:ismissing:badIndicator");
 }
 
 } // namespace
@@ -44,6 +85,7 @@ Value issparse(const Value &x, keel::Allocator *mr)   { return Value::logicalSca
 
 Value isnan(const Value &x, keel::Allocator *mr)
 {
+    argcheck::require(x, "isnan", "x", 1u, argcheck::kNumericLogicalChar);
     keel::Allocator *p = mr;
     if (x.isSparse())
         return sparseFloatPredicate(x, SparseFloatPred::ISNAN, p);
@@ -62,6 +104,7 @@ Value isnan(const Value &x, keel::Allocator *mr)
 
 Value isinf(const Value &x, keel::Allocator *mr)
 {
+    argcheck::require(x, "isinf", "x", 1u, argcheck::kNumericLogicalChar);
     keel::Allocator *p = mr;
     if (x.isSparse())
         return sparseFloatPredicate(x, SparseFloatPred::ISINF, p);
@@ -80,6 +123,7 @@ Value isinf(const Value &x, keel::Allocator *mr)
 
 Value isfinite(const Value &x, keel::Allocator *mr)
 {
+    argcheck::require(x, "isfinite", "x", 1u, argcheck::kNumericLogicalChar);
     keel::Allocator *p = mr;
     if (x.isSparse())
         return sparseFloatPredicate(x, SparseFloatPred::ISFINITE, p);
@@ -104,22 +148,71 @@ Value ismissing(const Value &x, keel::Allocator *mr)
 Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
-    if (x.isString() && indicator.isEmpty()) {
-        if (x.isScalar())
-            return Value::logicalScalar(x.stringIsMissing(0u), p);
+    const bool have_ind = !indicator.isUnset();
+    const keel::usize n = x.numel();
+
+    if (x.isString()) {
         auto r = createLike(x, ValueType::LOGICAL, p);
+        if (n == 0u) return r;
         keel::u8 *out = r.logicalDataMut();
-        for (keel::usize i = 0u; i < x.numel(); ++i)
-            out[i] = x.stringIsMissing(i) ? 1u : 0u;
+        if (!have_ind) {
+            for (keel::usize i = 0u; i < n; ++i)
+                out[i] = x.stringIsMissing(i) ? 1u : 0u;
+            return r;
+        }
+        keel::ArenaTemp scratch = keel::get_scratch(p);
+        keel::Array<keel::String> indStrs(scratch.allocator());
+        bool indHasMissing = false;
+        collectTextIndicators(indicator, scratch.allocator(), indStrs, indHasMissing);
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (x.stringIsMissing(i)) {
+                out[i] = indHasMissing ? 1u : 0u;
+            } else {
+                const keel::StringRef s = x.stringElemRef(i);
+                bool tf = false;
+                for (keel::usize k = 0u; k < indStrs.size(); ++k) {
+                    if (s == indStrs[k].as_ref()) { tf = true; break; }
+                }
+                out[i] = tf ? 1u : 0u;
+            }
+        }
         return r;
     }
+
+    if (x.isCell()) {
+        auto r = createLike(x, ValueType::LOGICAL, p);
+        if (n == 0u) return r;
+        keel::u8 *out = r.logicalDataMut();
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (!x.cellAt(i).isChar())
+                throw Error("ismissing: cell array input must be a cell array of character vectors",
+                            0, 0, "ismissing", "", "numkit:ismissing:badCell");
+        }
+        if (!have_ind) {
+            for (keel::usize i = 0u; i < n; ++i)
+                out[i] = (x.cellAt(i).numel() == 0u) ? 1u : 0u;
+            return r;
+        }
+        keel::ArenaTemp scratch = keel::get_scratch(p);
+        keel::Array<keel::String> indStrs(scratch.allocator());
+        bool indHasMissing = false;
+        collectTextIndicators(indicator, scratch.allocator(), indStrs, indHasMissing);
+        for (keel::usize i = 0u; i < n; ++i) {
+            const keel::String cs = x.cellAt(i).toString(scratch.allocator());
+            bool tf = false;
+            for (keel::usize k = 0u; k < indStrs.size(); ++k) {
+                if (cs.as_ref() == indStrs[k].as_ref()) { tf = true; break; }
+            }
+            out[i] = tf ? 1u : 0u;
+        }
+        return r;
+    }
+
     auto r = createLike(x, ValueType::LOGICAL, p);
-    const keel::usize n = x.numel();
     if (n == 0u) return r;
 
     keel::u8 *out = r.logicalDataMut();
     keel::ArenaTemp scratch = keel::get_scratch(p);
-    const bool have_ind = (!indicator.isEmpty());
     keel::Array<keel::f64> ind_vals(scratch.allocator());
     if (have_ind) {
         ind_vals.reserve(indicator.numel());
@@ -129,8 +222,10 @@ Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
     const bool float_class = typeHasMissing(x.type());
     if (!have_ind) {
         if (float_class) {
-            if (x.type() == ValueType::DOUBLE) keel::vmath::is_nan_mask<keel::f64>(x.doubleData(), out, n);
-            else keel::vmath::is_nan_mask<keel::f32>(x.singleData(), out, n);
+            if (x.type() == ValueType::DOUBLE)              keel::vmath::is_nan_mask<keel::f64>(x.doubleData(), out, n);
+            else if (x.type() == ValueType::SINGLE)         keel::vmath::is_nan_mask<keel::f32>(x.singleData(), out, n);
+            else if (x.type() == ValueType::COMPLEX)        keel::vmath::is_nan_mask<keel::c64>(x.complexData(), out, n);
+            else                                            keel::vmath::is_nan_mask<keel::c32>(x.complexSingleData(), out, n);
         } else {
             keel::fill(out, out + n, keel::u8{0u});
         }
@@ -159,24 +254,51 @@ Value anymissing(const Value &x, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
     const keel::usize n = x.numel();
-    if (n == 0u || !typeHasMissing(x.type()))
+    if (n == 0u) return Value::logicalScalar(false, p);
+    if (x.isString()) {
+        for (keel::usize i = 0u; i < n; ++i)
+            if (x.stringIsMissing(i)) return Value::logicalScalar(true, p);
         return Value::logicalScalar(false, p);
-    if (x.type() == ValueType::DOUBLE) {
-        const keel::f64 *src = x.doubleData();
-        for (keel::usize i = 0u; i < n; ++i)
-            if (keel::is_nan(src[i])) return Value::logicalScalar(true, p);
-    } else {
-        const keel::f32 *src = x.singleData();
-        for (keel::usize i = 0u; i < n; ++i)
-            if (keel::is_nan(src[i])) return Value::logicalScalar(true, p);
     }
-    return Value::logicalScalar(false, p);
+    if (x.isCell()) {
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (!x.cellAt(i).isChar())
+                throw Error("anymissing: cell array input must be a cell array of character vectors",
+                            0, 0, "anymissing", "", "numkit:anymissing:badCell");
+        }
+        for (keel::usize i = 0u; i < n; ++i)
+            if (x.cellAt(i).numel() == 0u) return Value::logicalScalar(true, p);
+        return Value::logicalScalar(false, p);
+    }
+    if (x.isSparse()) {
+        const SparseData *sd = SparseValueAccess::constData(x);
+        if (!sd || sd->isLogical) return Value::logicalScalar(false, p);
+        if (sd->isComplex) {
+            for (keel::usize k = 0u; k < sd->c.values.size(); ++k)
+                if (keel::is_nan(sd->c.values[k].real()) || keel::is_nan(sd->c.values[k].imag()))
+                    return Value::logicalScalar(true, p);
+        } else {
+            for (keel::usize k = 0u; k < sd->d.values.size(); ++k)
+                if (keel::is_nan(sd->d.values[k]))
+                    return Value::logicalScalar(true, p);
+        }
+        return Value::logicalScalar(false, p);
+    }
+    if (!typeHasMissing(x.type()))
+        return Value::logicalScalar(false, p);
+    if (x.type() == ValueType::DOUBLE)
+        return Value::logicalScalar(keel::vmath::any_nan<keel::f64>(x.doubleData(), n), p);
+    if (x.type() == ValueType::SINGLE)
+        return Value::logicalScalar(keel::vmath::any_nan<keel::f32>(x.singleData(), n), p);
+    if (x.type() == ValueType::COMPLEX)
+        return Value::logicalScalar(keel::vmath::any_nan<keel::c64>(x.complexData(), n), p);
+    return Value::logicalScalar(keel::vmath::any_nan<keel::c32>(x.complexSingleData(), n), p);
 }
 
 Value isvector(const Value &x, keel::Allocator *mr)
 {
     const auto &d = x.dims();
-    return Value::logicalScalar(d.ndim() <= 2 && (d.rows() == 1u || d.cols() == 1u) && x.numel() > 0u, mr);
+    return Value::logicalScalar(d.ndim() <= 2 && (d.rows() == 1u || d.cols() == 1u), mr);
 }
 
 Value isrow(const Value &x, keel::Allocator *mr)
@@ -222,8 +344,8 @@ Value isuniform(const Value &x, keel::Allocator *mr)
 
 Value allfinite(const Value &x, keel::Allocator *mr)
 {
+    argcheck::require(x, "allfinite", "x", 1u, argcheck::kNumericLogicalChar);
     if (x.isEmpty()) return Value::logicalScalar(true, mr);
-    if (!x.isNumeric()) return Value::logicalScalar(false, mr);
     if (x.isScalar()) {
         if (x.isComplex()) {
             const auto c = x.toComplex();
@@ -242,7 +364,8 @@ Value allfinite(const Value &x, keel::Allocator *mr)
 
 Value anynan(const Value &x, keel::Allocator *mr)
 {
-    if (x.isEmpty() || !x.isNumeric()) return Value::logicalScalar(false, mr);
+    argcheck::require(x, "anynan", "x", 1u, argcheck::kNumericLogicalChar);
+    if (x.isEmpty()) return Value::logicalScalar(false, mr);
     if (x.isScalar()) {
         if (x.isComplex()) {
             const auto c = x.toComplex();

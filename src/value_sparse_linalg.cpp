@@ -276,17 +276,123 @@ Value sparseChol(const Value &a, bool lower, keel::usize &outFailPos, keel::Allo
     return SparseValueAccess::makeDouble(keel::move(res->R), 0u, mr);
 }
 
-void sparseLu(const Value &a, keel::usize nargout,
-              Value &outL, Value &outU, Value &outP, Value &outQ,
-              bool vectorPerm, keel::Allocator *alloc)
+void sparseCholOrd(const Value &a, bool lower, bool vectorPerm,
+                   keel::usize &outFailPos, Value &outR, Value &outP,
+                   keel::Allocator *alloc)
 {
     keel::Allocator *mr = pickAlloc(alloc);
-    const bool useColOrder = (nargout >= 4u);
+    outFailPos = 0u;
+    if (a.dims().rows() != a.dims().cols())
+        throw Error("chol: matrix must be square.", 0, 0, "chol", "", "numkit:chol:notSquare");
+    const keel::usize n = a.dims().rows();
+    keel::Array<keel::i64> perm(mr);
     if (a.isComplex()) {
-        auto res = keel::sparse::lu(SparseValueAccess::asComplex(a, mr), useColOrder, mr);
+        auto mat = SparseValueAccess::asComplex(a, mr);
+        keel::sparse::amd_order(mat, perm, mr);
+        keel::Array<keel::i64> invPerm(n, keel::i64{0}, mr);
+        for (keel::usize k = 0u; k < n; ++k) invPerm[keel::as<keel::usize>(perm[k])] = keel::as<keel::i64>(k);
+        keel::Array<keel::i64> rr(mr), cc(mr);
+        keel::Array<keel::c64> vv(mr);
+        for (keel::usize j = 0u; j < n; ++j) {
+            const keel::i64 pj = invPerm[j];
+            for (keel::i64 p = mat.col_ptr[j]; p < mat.col_ptr[j + 1u]; ++p) {
+                rr.push_back(invPerm[keel::as<keel::usize>(mat.row_idx[keel::as<keel::usize>(p)])]);
+                cc.push_back(pj);
+                vv.push_back(mat.values[keel::as<keel::usize>(p)]);
+            }
+        }
+        auto ap = SparseValueAccess::triplets<keel::c64>(n, n, rr.as_ref(), cc.as_ref(), vv.as_ref(), mr, "chol");
+        auto res = keel::sparse::chol(ap, lower, mr);
+        if (!res.is_ok())
+            throw Error("chol: sparse Cholesky failed.", 0, 0, "chol", "", "numkit:chol:failed");
+        outFailPos = res->fail_pos;
+        outR = SparseValueAccess::makeComplex(keel::move(res->R), 0u, mr);
+    } else {
+        auto mat = SparseValueAccess::asDouble(a, mr);
+        keel::sparse::amd_order(mat, perm, mr);
+        keel::Array<keel::i64> invPerm(n, keel::i64{0}, mr);
+        for (keel::usize k = 0u; k < n; ++k) invPerm[keel::as<keel::usize>(perm[k])] = keel::i64(k);
+        keel::Array<keel::i64> rr(mr), cc(mr);
+        keel::Array<keel::f64> vv(mr);
+        for (keel::usize j = 0u; j < n; ++j) {
+            const keel::i64 pj = invPerm[j];
+            for (keel::i64 p = mat.col_ptr[j]; p < mat.col_ptr[j + 1u]; ++p) {
+                rr.push_back(invPerm[keel::as<keel::usize>(mat.row_idx[keel::as<keel::usize>(p)])]);
+                cc.push_back(pj);
+                vv.push_back(mat.values[keel::as<keel::usize>(p)]);
+            }
+        }
+        auto ap = SparseValueAccess::triplets<keel::f64>(n, n, rr.as_ref(), cc.as_ref(), vv.as_ref(), mr, "chol");
+        auto res = keel::sparse::chol(ap, lower, mr);
+        if (!res.is_ok())
+            throw Error("chol: sparse Cholesky failed.", 0, 0, "chol", "", "numkit:chol:failed");
+        outFailPos = res->fail_pos;
+        outR = SparseValueAccess::makeDouble(keel::move(res->R), 0u, mr);
+    }
+    outP = vectorPerm
+        ? buildPermVector1(perm.as_ref(), true, mr)
+        : SparseValueAccess::makeDouble(buildPermMatrix<keel::f64>(n, perm.as_ref(), false, mr), 0u, mr);
+}
+
+void sparseLu(const Value &a, keel::usize nargout,
+              Value &outL, Value &outU, Value &outP, Value &outQ,
+              bool vectorPerm, keel::Allocator *alloc, Value *outD)
+{
+    keel::Allocator *mr = pickAlloc(alloc);
+    const keel::usize m = a.dims().rows(), n = a.dims().cols();
+    const bool useColOrder = (nargout >= 4u);
+    Value aScaled = a;
+    if (nargout >= 5u && outD != nullptr) {
+        keel::Array<keel::f64> rowScale(m, 0.0, mr);
+        const SparseData *sd = SparseValueAccess::constData(a);
+        if (sd->isComplex) {
+            for (keel::usize j = 0u; j < n; ++j)
+                for (keel::i64 p = sd->c.col_ptr[j]; p < sd->c.col_ptr[j + 1u]; ++p) {
+                    const keel::usize r = keel::as<keel::usize>(sd->c.row_idx[keel::as<keel::usize>(p)]);
+                    rowScale[r] = keel::max(rowScale[r], keel::abs(sd->c.values[keel::as<keel::usize>(p)]));
+                }
+        } else {
+            for (keel::usize j = 0u; j < n; ++j)
+                for (keel::i64 p = sd->d.col_ptr[j]; p < sd->d.col_ptr[j + 1u]; ++p) {
+                    const keel::usize r = keel::as<keel::usize>(sd->d.row_idx[keel::as<keel::usize>(p)]);
+                    rowScale[r] = keel::max(rowScale[r], keel::abs(sd->d.values[keel::as<keel::usize>(p)]));
+                }
+        }
+        keel::Array<keel::i64> dr(mr), dc(mr);
+        keel::Array<keel::f64> dv(mr);
+        dr.reserve(m); dc.reserve(m); dv.reserve(m);
+        for (keel::usize i = 0u; i < m; ++i) {
+            if (rowScale[i] == 0.0) rowScale[i] = 1.0;
+            dr.push_back(keel::as<keel::i64>(i));
+            dc.push_back(keel::as<keel::i64>(i));
+            dv.push_back(rowScale[i]);
+        }
+        *outD = SparseValueAccess::makeDouble(
+            SparseValueAccess::triplets<keel::f64>(m, m, dr.as_ref(), dc.as_ref(), dv.as_ref(), mr, "lu"), 0u, mr);
+        if (sd->isComplex) {
+            auto cMat = SparseValueAccess::asComplex(a, mr);
+            for (keel::usize j = 0u; j < n; ++j)
+                for (keel::i64 p = cMat.col_ptr[j]; p < cMat.col_ptr[j + 1u]; ++p) {
+                    const keel::usize pu = keel::as<keel::usize>(p);
+                    cMat.values[pu] /= rowScale[keel::as<keel::usize>(cMat.row_idx[pu])];
+                }
+            aScaled = SparseValueAccess::makeComplex(keel::move(cMat), 0u, mr);
+        } else {
+            auto dMat = SparseValueAccess::asDouble(a, mr);
+            for (keel::usize j = 0u; j < n; ++j)
+                for (keel::i64 p = dMat.col_ptr[j]; p < dMat.col_ptr[j + 1u]; ++p) {
+                    const keel::usize pu = keel::as<keel::usize>(p);
+                    dMat.values[pu] /= rowScale[keel::as<keel::usize>(dMat.row_idx[pu])];
+                }
+            aScaled = SparseValueAccess::makeDouble(keel::move(dMat), 0u, mr);
+        }
+    }
+
+    if (aScaled.isComplex()) {
+        auto res = keel::sparse::lu(SparseValueAccess::asComplex(aScaled, mr), useColOrder, mr);
         if (!res.is_ok())
             throw Error("lu: sparse LU failed.", 0, 0, "lu", "", "numkit:lu:failed");
-        auto P = buildPermMatrix<keel::f64>(a.dims().rows(), res->p.as_ref(), true, mr);
+        auto P = buildPermMatrix<keel::f64>(m, res->p.as_ref(), true, mr);
         if (nargout <= 2u) {
             auto PtC = keel::sparse::cast<keel::c64>(keel::sparse::transpose(P, false, mr), mr);
             outL = SparseValueAccess::makeComplex(SparseValueAccess::unwrap(keel::sparse::spgemm(PtC, res->L, mr), "lu"), 0u, mr);
@@ -295,19 +401,19 @@ void sparseLu(const Value &a, keel::usize nargout,
         }
         outL = SparseValueAccess::makeComplex(keel::move(res->L), 0u, mr);
         outU = SparseValueAccess::makeComplex(keel::move(res->U), 0u, mr);
-        outP = vectorPerm ? buildPermVector1(res->p.as_ref(), false, mr)
+        outP = vectorPerm ? buildPermVector1(res->p.as_ref(), true, mr)
                           : SparseValueAccess::makeDouble(keel::move(P), 0u, mr);
         if (nargout >= 4u)
             outQ = vectorPerm ? buildPermVector1(res->q.as_ref(), true, mr)
                               : SparseValueAccess::makeDouble(
-                                    buildPermMatrix<keel::f64>(a.dims().cols(), res->q.as_ref(), false, mr), 0u, mr);
+                                    buildPermMatrix<keel::f64>(n, res->q.as_ref(), false, mr), 0u, mr);
         return;
     }
 
-    auto res = keel::sparse::lu(SparseValueAccess::asDouble(a, mr), useColOrder, mr);
+    auto res = keel::sparse::lu(SparseValueAccess::asDouble(aScaled, mr), useColOrder, mr);
     if (!res.is_ok())
         throw Error("lu: sparse LU failed.", 0, 0, "lu", "", "numkit:lu:failed");
-    auto P = buildPermMatrix<keel::f64>(a.dims().rows(), res->p.as_ref(), true, mr);
+    auto P = buildPermMatrix<keel::f64>(m, res->p.as_ref(), true, mr);
     if (nargout <= 2u) {
         auto Pt = keel::sparse::transpose(P, false, mr);
         outL = SparseValueAccess::makeDouble(SparseValueAccess::unwrap(keel::sparse::spgemm(Pt, res->L, mr), "lu"), 0u, mr);
@@ -316,12 +422,12 @@ void sparseLu(const Value &a, keel::usize nargout,
     }
     outL = SparseValueAccess::makeDouble(keel::move(res->L), 0u, mr);
     outU = SparseValueAccess::makeDouble(keel::move(res->U), 0u, mr);
-    outP = vectorPerm ? buildPermVector1(res->p.as_ref(), false, mr)
+    outP = vectorPerm ? buildPermVector1(res->p.as_ref(), true, mr)
                       : SparseValueAccess::makeDouble(keel::move(P), 0u, mr);
     if (nargout >= 4u)
         outQ = vectorPerm ? buildPermVector1(res->q.as_ref(), true, mr)
                           : SparseValueAccess::makeDouble(
-                                buildPermMatrix<keel::f64>(a.dims().cols(), res->q.as_ref(), false, mr), 0u, mr);
+                                buildPermMatrix<keel::f64>(n, res->q.as_ref(), false, mr), 0u, mr);
 }
 
 void sparseQr(const Value &a, keel::usize nargout,
@@ -399,6 +505,16 @@ Value sparseDiag(const Value &a, keel::i64 k, keel::Allocator *alloc)
     keel::Allocator *mr = pickAlloc(alloc);
     const SparseData *sd = SparseValueAccess::constData(a);
     const keel::usize r = a.dims().rows(), c = a.dims().cols();
+    if (r == 0u && c == 0u) {
+        if (sd && sd->isLogical)
+            return SparseValueAccess::makeLogical(keel::sparse::SparseMatrix<keel::u8>(0u, 0u, mr), 0u, mr);
+        if (a.isComplex()) {
+            Value z = SparseValueAccess::makeComplex(keel::sparse::SparseMatrix<keel::c64>(0u, 0u, mr), 0u, mr);
+            return (sd && sd->isSingle) ? SparseValueAccess::toSingle(z, mr) : z;
+        }
+        Value z = SparseValueAccess::makeDouble(keel::sparse::SparseMatrix<keel::f64>(0u, 0u, mr), 0u, mr);
+        return (sd && sd->isSingle) ? SparseValueAccess::toSingle(z, mr) : z;
+    }
     const keel::i64 ak = k < 0 ? -k : k;
     if (a.dims().isVector()) {
         const keel::usize n = a.numel();

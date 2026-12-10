@@ -226,12 +226,25 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
         return true;
     }
     if (t == ValueType::STRUCT) {
-        auto &fa = a.structFields(), &fb = b.structFields();
-        if (fa.size() != fb.size()) return false;
-        for (auto entry : fa) {
-            const Value *bv = fb.get(entry.key);
-            if (!bv) return false;
-            if (!valuesEqual(entry.value, *bv, nanEqual, mr)) return false;
+        if (n == 0u) {
+            const auto fa = a.fieldNamesInOrder(mr);
+            const auto fb = b.fieldNamesInOrder(mr);
+            if (fa.size() != fb.size()) return false;
+            for (const auto &name : fa)
+                if (!b.hasField(name.as_ref())) return false;
+            return true;
+        }
+        const bool aArr = a.isStructArray();
+        const bool bArr = b.isStructArray();
+        for (keel::usize i = 0u; i < n; ++i) {
+            const auto &ma = aArr ? a.structArrayElem(i) : a.structFields();
+            const auto &mb = bArr ? b.structArrayElem(i) : b.structFields();
+            if (ma.size() != mb.size()) return false;
+            for (auto entry : ma) {
+                const Value *bv = mb.get(entry.key);
+                if (!bv) return false;
+                if (!valuesEqual(entry.value, *bv, nanEqual, mr)) return false;
+            }
         }
         return true;
     }

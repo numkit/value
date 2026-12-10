@@ -364,6 +364,11 @@ Value structure(keel::Allocator *mr) { return Value::structure(mr); }
 
 Value structure(keel::ArrayRef<Value> nameValuePairs, keel::Allocator *mr)
 {
+    if (nameValuePairs.size() == 1u) {
+        if (nameValuePairs[0].isStruct()) return nameValuePairs[0];
+        if (nameValuePairs[0].isNumeric() && nameValuePairs[0].isEmpty())
+            return Value::structArray(0u, 0u, mr);
+    }
     if (nameValuePairs.size() % 2u != 0u) throw Error("struct: field name/value arguments must come in pairs", 0, 0, "struct", "", "numkit:struct:oddArgs");
     keel::usize arrRows = 1u, arrCols = 1u;
     bool hasCell = false, hasNonScalarCell = false;

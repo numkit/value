@@ -1,4 +1,5 @@
 #include "value_internal.hpp"
+#include <numkit/value/sparse_ops.hpp>
 
 #include <keel/algo.h>
 #include <keel/arena.h>
@@ -11,11 +12,15 @@ namespace numkit {
 
 namespace {
 
-void validatePermOrder(const keel::i32 *perm, keel::usize n, const char *fn)
+void validatePermOrder(const keel::i32 *perm, keel::usize n, keel::i32 arrNdims, const char *fn)
 {
     if (n == 0u) {
         throw Error(keel::format("{}: perm vector must not be empty", fn),
                     0, 0, fn, "", keel::format("numkit:{}:emptyPerm", fn));
+    }
+    if (keel::as<keel::i32>(n) < arrNdims) {
+        throw Error(keel::format("{}: order must have at least {} elements", fn, arrNdims),
+                    0, 0, fn, "", keel::format("numkit:{}:tooFewDims", fn));
     }
     if (n > Dims::kMaxRank) {
         throw Error(keel::format("{}: perm length exceeds 32", fn),
@@ -50,9 +55,8 @@ bool typeHasMissing(ValueType t) noexcept
 Value Value::permute(keel::ArrayRef<keel::i32> order1Based, keel::Allocator *alloc) const
 {
     const keel::usize n = order1Based.size();
-    validatePermOrder(order1Based.data(), n, "permute");
-
     const auto &dd = dims();
+    validatePermOrder(order1Based.data(), n, dd.ndim(), "permute");
     const keel::i32 inNd = keel::max<keel::i32>(dd.ndim(), keel::as<keel::i32>(n));
     if (inNd > Dims::kMaxRank) {
         throw Error("permute: rank exceeds 32",
@@ -137,7 +141,7 @@ Value Value::permute(keel::ArrayRef<keel::i32> order1Based, keel::Allocator *all
 Value Value::ipermute(keel::ArrayRef<keel::i32> order1Based, keel::Allocator *alloc) const
 {
     const keel::usize n = order1Based.size();
-    validatePermOrder(order1Based.data(), n, "ipermute");
+    validatePermOrder(order1Based.data(), n, dims().ndim(), "ipermute");
     keel::i32 inv[Dims::kMaxRank];
     for (keel::usize i = 0u; i < n; ++i)
         inv[order1Based[i] - 1] = keel::as<keel::i32>(i + 1u);
@@ -158,6 +162,9 @@ Value Value::flip(keel::i32 dim1Based, keel::Allocator *alloc) const
     } else {
         axis = dim1Based - 1;
     }
+
+    if (isSparse())
+        return sparseFlip(*this, axis, alloc);
 
     const ValueType t = type();
     if (t == ValueType::CELL || t == ValueType::STRING) {

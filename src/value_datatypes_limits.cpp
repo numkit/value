@@ -36,6 +36,17 @@ inline Value typedScalar(ValueType vt, T v, keel::Allocator *mr)
     return r;
 }
 
+inline keel::String readLikeClass(const Value &t, const Value &proto, bool expectInt, const char *fn)
+{
+    if (!t.isText() || t.toString() != "like")
+        throw Error("Expected 'like' followed by prototype", 0, 0, fn, "", "numkit:invalidClassName");
+    const ValueType pt = proto.type();
+    if (expectInt ? !isIntegerType(pt) : !isFloatType(pt))
+        throw Error("Prototype has unsupported class for this limit function",
+                    0, 0, fn, "", "numkit:invalidClassName");
+    return keel::String::from(mtypeName(pt));
+}
+
 } // namespace
 
 Value flintmax(const Value &t, keel::Allocator *mr)
@@ -46,6 +57,12 @@ Value flintmax(const Value &t, keel::Allocator *mr)
     if (name == "double")
         return Value::scalar(9007199254740992.0, mr);
     throw Error("flintmax: type must be 'double' or 'single'");
+}
+
+Value flintmax(const Value &t, const Value &proto, keel::Allocator *mr)
+{
+    if (proto.isUnset()) return flintmax(t, mr);
+    return flintmax(readLikeClass(t, proto, false, "flintmax"), mr);
 }
 
 Value intmax(const Value &t, keel::Allocator *mr)
@@ -62,6 +79,12 @@ Value intmax(const Value &t, keel::Allocator *mr)
     throw Error("intmax: unsupported integer class");
 }
 
+Value intmax(const Value &t, const Value &proto, keel::Allocator *mr)
+{
+    if (proto.isUnset()) return intmax(t, mr);
+    return intmax(readLikeClass(t, proto, true, "intmax"), mr);
+}
+
 Value intmin(const Value &t, keel::Allocator *mr)
 {
     auto name = readTypeName(t, "int32");
@@ -74,6 +97,12 @@ Value intmin(const Value &t, keel::Allocator *mr)
     if (name == "uint32") return typedScalar<keel::u32>(ValueType::UINT32, keel::as<keel::u32>(0), mr);
     if (name == "uint64") return typedScalar<keel::u64>(ValueType::UINT64, keel::as<keel::u64>(0), mr);
     throw Error("intmin: unsupported integer class");
+}
+
+Value intmin(const Value &t, const Value &proto, keel::Allocator *mr)
+{
+    if (proto.isUnset()) return intmin(t, mr);
+    return intmin(readLikeClass(t, proto, true, "intmin"), mr);
 }
 
 Value eps(keel::Allocator *mr)
@@ -134,8 +163,21 @@ Value eps(const Value &x, keel::Allocator *mr)
                 0, 0, "eps", "", "numkit:eps:invalidClassName");
 }
 
+Value eps(const Value &x, const Value &proto, keel::Allocator *mr)
+{
+    if (proto.isUnset()) return eps(x, mr);
+    return eps(readLikeClass(x, proto, false, "eps"), mr);
+}
+
 Value epsEntry(const Value &x, keel::Allocator *mr)
 {
+    return x.isUnset() ? eps(mr) : eps(x, mr);
+}
+
+Value epsEntry(const Value &x, const Value &proto, keel::Allocator *mr)
+{
+    if (!proto.isUnset())
+        return eps(x, proto, mr);
     return x.isUnset() ? eps(mr) : eps(x, mr);
 }
 
@@ -149,6 +191,12 @@ Value realmax(const Value &t, keel::Allocator *mr)
     throw Error("realmax: type must be 'double' or 'single'");
 }
 
+Value realmax(const Value &t, const Value &proto, keel::Allocator *mr)
+{
+    if (proto.isUnset()) return realmax(t, mr);
+    return realmax(readLikeClass(t, proto, false, "realmax"), mr);
+}
+
 Value realmin(const Value &t, keel::Allocator *mr)
 {
     auto name = readTypeName(t, "double");
@@ -157,6 +205,12 @@ Value realmin(const Value &t, keel::Allocator *mr)
     if (name == "double")
         return Value::scalar(keel::Limits<keel::f64>::kMin, mr);
     throw Error("realmin: type must be 'double' or 'single'");
+}
+
+Value realmin(const Value &t, const Value &proto, keel::Allocator *mr)
+{
+    if (proto.isUnset()) return realmin(t, mr);
+    return realmin(readLikeClass(t, proto, false, "realmin"), mr);
 }
 
 Value flintmax(keel::StringRef className, keel::Allocator *mr) { return flintmax(Value::fromString(className, mr), mr); }
