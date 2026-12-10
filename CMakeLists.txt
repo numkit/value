@@ -31,7 +31,7 @@ if(NOT TARGET keel::keel)
         FetchContent_Declare(
             keel
             GIT_REPOSITORY https://github.com/keelcpp/keel.git
-            GIT_TAG        02202e9f389157740048dea77bf31900fdf70337
+            GIT_TAG        2714eebb64c58fbcd5ca1da3249ca150557042a1
         )
         FetchContent_MakeAvailable(keel)
     endif()
@@ -63,7 +63,7 @@ if(NOT TARGET keel::vmath)
     FetchContent_Declare(
         keel_vmath
         GIT_REPOSITORY https://github.com/keelcpp/vmath.git
-        GIT_TAG        5bd213c6f79a5c634cd3b7a82864fadb0005c7db
+        GIT_TAG        0c21e75b894d1137bef770674c647553232aba7a
     )
     FetchContent_MakeAvailable(keel_vmath)
 endif()
@@ -92,7 +92,7 @@ if(NOT TARGET keel::sparse)
     FetchContent_Declare(
         keel_sparse
         GIT_REPOSITORY https://github.com/keelcpp/sparse.git
-        GIT_TAG        ae07139425d7bbac496eb769714facee64faf2fd
+        GIT_TAG        027c70c7d0a8d1714c01997b7a0716042b2160bc
     )
     FetchContent_MakeAvailable(keel_sparse)
 endif()
