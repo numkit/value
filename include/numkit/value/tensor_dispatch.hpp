@@ -231,6 +231,8 @@ Value unaryComplex(const Value &a, Op op, keel::Allocator *mr = nullptr)
             throw numkit::Error("Integers can only be combined with integers of the same class");
         return ta;
     }
+    if ((ai && bS) || (bi && aS))
+        throw numkit::Error("Integers can only be combined with integers of the same class, or scalar double values");
     if (ai && (bf || tb == ValueType::LOGICAL)) return ta;
     if (bi && (af || ta == ValueType::LOGICAL)) return tb;
     if (aS || bS) return ValueType::SINGLE;
@@ -282,6 +284,29 @@ decltype(auto) dispatchIntegerType(ValueType vt, Fn &&fn)
     default:
         throw Error("internal: expected integer ValueType");
     }
+}
+
+template <typename T>
+    requires keel::IsIntegral<T>
+[[nodiscard]] constexpr T satIntPow(T x, T y) noexcept
+{
+    if (y >= T{0}) {
+        T acc = T{1};
+        T base = x;
+        keel::u64 exp = keel::as<keel::u64>(y);
+        while (exp > 0ULL) {
+            if ((exp & 1ULL) != 0ULL)
+                acc = keel::sat_mul(acc, base);
+            exp >>= 1ULL;
+            if (exp > 0ULL)
+                base = keel::sat_mul(base, base);
+        }
+        return acc;
+    }
+    const keel::f64 res = keel::round(keel::pow(keel::as<keel::f64>(x), keel::as<keel::f64>(y)));
+    if (res > keel::as<keel::f64>(keel::Limits<T>::kMax)) return keel::Limits<T>::kMax;
+    if (res < keel::as<keel::f64>(keel::Limits<T>::kMin)) return keel::Limits<T>::kMin;
+    return keel::as<T>(res);
 }
 
 template <typename Fn>

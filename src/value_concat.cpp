@@ -1,4 +1,6 @@
 #include "value_internal.hpp"
+#include <numkit/value/datatypes.hpp>
+#include <numkit/value/sparse_ops.hpp>
 
 namespace numkit {
 
@@ -29,117 +31,6 @@ inline keel::u8 readElemAsLogical(const Value &v, keel::usize idx)
 } // namespace
 
 // ============================================================
-// Colon range: start:step:stop → row vector
-// ============================================================
-keel::usize Value::colonCount(keel::f64 start, keel::f64 step, keel::f64 stop)
-{
-    if (keel::is_nan(start) || keel::is_nan(step) || keel::is_nan(stop))
-        return 0; // MATLAB: NaN in colon produces empty
-    if (keel::is_inf(start) || keel::is_inf(stop))
-        throw numkit::Error("Maximum variable size allowed by the program is exceeded");
-    if (step == 0.0)
-        throw numkit::Error("Colon step cannot be zero");
-    if (keel::is_inf(step))
-        return (step > 0 && stop >= start) || (step < 0 && stop <= start) ? 1 : 0;
-    if ((step > 0 && stop < start) || (step < 0 && stop > start))
-        return 0;
-    // FP-noise tolerance: scale-relative epsilon. Avoids dropping the
-    // last element when (stop-start)/step lands a few ULP shy of an
-    // integer (e.g. 0:0.1:1 gives 11, not 10), without overshooting on
-    // clean integer steps (e.g. 1:2:10 gives 5, not 6 — see Value's
-    // own gtest and MATLAB parity).
-    const keel::f64 rng = (stop - start) / step;
-    const keel::f64 tol = 3.0 * keel::Limits<keel::f64>::kEpsilon
-                           * keel::max(keel::abs(start), keel::abs(stop))
-                           / keel::abs(step);
-    keel::f64 n = keel::floor(rng + tol) + 1;
-    if (n < 0)
-        n = 0;
-    keel::f64 last = start + (n - 1) * step;
-    // Trim only when truly past the stop (beyond tol).
-    if (step > 0 && last > stop + tol * keel::abs(step))
-        n--;
-    if (step < 0 && last < stop - tol * keel::abs(step))
-        n--;
-    if (n < 0)
-        n = 0;
-    return keel::as<keel::usize>(n);
-}
-
-Value Value::colonRange(keel::f64 start, keel::f64 stop, keel::Allocator *mr)
-{
-    return colonRange(start, 1.0, stop, mr);
-}
-
-Value Value::colonRange(keel::f64 start, keel::f64 step, keel::f64 stop, keel::Allocator *mr)
-{
-    keel::usize count = Value::colonCount(start, step, stop);
-    auto result = Value::matrix(1, count, ValueType::DOUBLE, mr);
-    if (count > 0) {
-        keel::f64 *d = result.doubleDataMut();
-        for (keel::usize i = 0; i < count; ++i)
-            d[i] = start + keel::as<keel::f64>(i) * step;
-        if (count >= 2) {
-            keel::f64 last = start + keel::as<keel::f64>(count - 1) * step;
-            if ((step > 0 && last > stop) || (step < 0 && last < stop))
-                d[count - 1] = stop;
-        }
-    }
-    return result;
-}
-
-Value Value::colonRangeTyped(keel::f64 start, keel::f64 stop, ValueType t,
-                              keel::Allocator *mr)
-{
-    return colonRangeTyped(start, 1.0, stop, t, mr);
-}
-
-Value Value::colonRangeTyped(keel::f64 start, keel::f64 step, keel::f64 stop,
-                              ValueType t, keel::Allocator *mr)
-{
-    if (t == ValueType::DOUBLE)
-        return colonRange(start, step, stop, mr);
-    keel::usize count = Value::colonCount(start, step, stop);
-    Value result = Value::matrix(1, count, t, mr);
-    if (count == 0) return result;
-    auto write_loop = [&](auto *dp, auto /*tag*/) {
-        using T = keel::RemovePointer<decltype(dp)>;
-        for (keel::usize i = 0; i < count; ++i)
-            dp[i] = static_cast<T>(start + keel::as<keel::f64>(i) * step);
-        if (count >= 2) {
-            keel::f64 last = start + keel::as<keel::f64>(count - 1) * step;
-            if ((step > 0 && last > stop) || (step < 0 && last < stop))
-                dp[count - 1] = static_cast<T>(stop);
-        }
-    };
-    switch (t) {
-      case ValueType::CHAR: {
-        char *cp = result.charDataMut();
-        for (keel::usize i = 0; i < count; ++i) {
-            keel::f64 v = keel::floor(start + keel::as<keel::f64>(i) * step);
-            if (v < 0.0) v = 0.0;
-            else if (v > 255.0) v = 255.0;
-            cp[i] = keel::as<char>(keel::as<keel::u8>(v));
-        }
-        break;
-      }
-      case ValueType::SINGLE:  write_loop(result.singleDataMut(),  keel::f32{});    break;
-      case ValueType::LOGICAL: write_loop(result.logicalDataMut(), keel::u8{});  break;
-      case ValueType::INT8:    write_loop(result.int8DataMut(),    keel::i8{});   break;
-      case ValueType::INT16:   write_loop(result.int16DataMut(),   keel::i16{});  break;
-      case ValueType::INT32:   write_loop(result.int32DataMut(),   keel::i32{});  break;
-      case ValueType::INT64:   write_loop(result.int64DataMut(),   keel::i64{});  break;
-      case ValueType::UINT8:   write_loop(result.uint8DataMut(),   keel::u8{});  break;
-      case ValueType::UINT16:  write_loop(result.uint16DataMut(),  keel::u16{}); break;
-      case ValueType::UINT32:  write_loop(result.uint32DataMut(),  keel::u32{}); break;
-      case ValueType::UINT64:  write_loop(result.uint64DataMut(),  keel::u64{}); break;
-      default:
-        throw numkit::Error("colonRangeTyped: unsupported output type");
-    }
-    return result;
-}
-
-// ============================================================
 // Concat helpers: type promotion and element access
 // ============================================================
 
@@ -157,11 +48,12 @@ static ValueType promoteNumericType(const Value *elems, keel::usize count)
     bool hasInt = false;
     ValueType firstInt = ValueType::DOUBLE;
     for (keel::usize i = 0; i < count; ++i) {
-        if (elems[i].isEmpty())
-            continue;
         const ValueType t = elems[i].type();
         if (isIntegerType(t)) {
-            if (!hasInt) { hasInt = true; firstInt = t; }
+            if (!hasInt) {
+                hasInt = true;
+                firstInt = t;
+            }
             continue;
         }
         switch (t) {
@@ -187,49 +79,102 @@ static ValueType promoteNumericType(const Value *elems, keel::usize count)
         }
     }
     if (hasInt)
-        return firstInt;          // integer class dominates (cast the rest)
+        return firstInt;
     if (hasComplex)
         return hasSingle ? ValueType::COMPLEX_SINGLE : ValueType::COMPLEX;
     if (hasSingle)
         return ValueType::SINGLE;
     if (hasDouble)
         return ValueType::DOUBLE;
-    return ValueType::LOGICAL; // all-logical stays logical
+    return ValueType::LOGICAL;
 }
 
-// Cast a DOUBLE working buffer to an integer class with MATLAB's conversion
-// (round half away from zero, then saturate to the class range). Used to finish
-// an integer concatenation that was computed in double precision.
-static Value castConcatToInteger(const Value &d, ValueType vt,
-                                 keel::Allocator *mr)
+template <typename DstInt>
+inline DstInt readElemAsInteger(const Value &v, keel::usize i) noexcept
 {
-    const auto &dd = d.dims();
-    keel::usize dBuf[Dims::kMaxRank];
-    const keel::i32 nd = dd.ndim();
-    for (keel::i32 i = 0; i < nd; ++i)
-        dBuf[i] = dd.dim(i);
-    Value r = Value::matrixND(dBuf, nd, vt, mr);
-    const keel::usize n = d.numel();
-    const keel::f64 *src = d.doubleData();
-    auto fill = [&](auto *dst) {
-        using T = keel::RemovePointer<keel::RemoveCvRef<decltype(dst)>>;
-        for (keel::usize i = 0; i < n; ++i)
-            dst[i] = keel::round_sat<T>(src[i]);
+    auto clampSigned = [](keel::i64 val) noexcept -> DstInt {
+        if constexpr (keel::IsSigned<DstInt>) {
+            constexpr keel::i64 lo = keel::Limits<DstInt>::kMin;
+            constexpr keel::i64 hi = keel::Limits<DstInt>::kMax;
+            if (val <= lo) return keel::as<DstInt>(lo);
+            if (val >= hi) return keel::as<DstInt>(hi);
+            return keel::as<DstInt>(val);
+        } else {
+            if (val <= 0) return DstInt{0};
+            constexpr keel::u64 hi = keel::Limits<DstInt>::kMax;
+            const keel::u64 uv = keel::as<keel::u64>(val);
+            return (uv >= hi) ? keel::as<DstInt>(hi) : keel::as<DstInt>(uv);
+        }
     };
-    switch (vt) {
-    case ValueType::INT8:   fill(r.int8DataMut());   break;
-    case ValueType::INT16:  fill(r.int16DataMut());  break;
-    case ValueType::INT32:  fill(r.int32DataMut());  break;
-    case ValueType::INT64:  fill(r.int64DataMut());  break;
-    case ValueType::UINT8:  fill(r.uint8DataMut());  break;
-    case ValueType::UINT16: fill(r.uint16DataMut()); break;
-    case ValueType::UINT32: fill(r.uint32DataMut()); break;
-    case ValueType::UINT64: fill(r.uint64DataMut()); break;
-    default: break;
+    auto clampUnsigned = [](keel::u64 val) noexcept -> DstInt {
+        constexpr keel::u64 hi = keel::as<keel::u64>(keel::Limits<DstInt>::kMax);
+        return (val >= hi) ? keel::Limits<DstInt>::kMax : keel::as<DstInt>(val);
+    };
+    switch (v.type()) {
+        case ValueType::INT8:   return clampSigned(keel::as<keel::i64>(v.int8Data()[i]));
+        case ValueType::INT16:  return clampSigned(keel::as<keel::i64>(v.int16Data()[i]));
+        case ValueType::INT32:  return clampSigned(keel::as<keel::i64>(v.int32Data()[i]));
+        case ValueType::INT64:  return clampSigned(v.int64Data()[i]);
+        case ValueType::UINT8:  return clampUnsigned(keel::as<keel::u64>(v.uint8Data()[i]));
+        case ValueType::UINT16: return clampUnsigned(keel::as<keel::u64>(v.uint16Data()[i]));
+        case ValueType::UINT32: return clampUnsigned(keel::as<keel::u64>(v.uint32Data()[i]));
+        case ValueType::UINT64: return clampUnsigned(v.uint64Data()[i]);
+        case ValueType::LOGICAL: return v.logicalData()[i] ? DstInt{1} : DstInt{0};
+        default: return keel::round_sat<DstInt>(v.elemAsDouble(i));
     }
-    return r;
 }
 
+template<typename T, typename ReadFunc>
+static void copyBlock(T *dst, keel::usize dstRows, keel::usize dstCols,
+                      const Value &src, keel::usize srcRows, keel::usize srcCols, keel::usize srcPages,
+                      keel::usize rowOff, keel::usize colOff, keel::usize pages,
+                      ReadFunc read)
+{
+    keel::usize dstSlice = dstRows * dstCols;
+    keel::usize srcSlice = srcRows * srcCols;
+    for (keel::usize p = 0; p < pages; ++p) {
+        const keel::usize sp = (srcPages <= 1) ? 0 : p;
+        for (keel::usize c = 0; c < srcCols; ++c)
+            for (keel::usize r = 0; r < srcRows; ++r)
+                dst[(rowOff + r) + (colOff + c) * dstRows + p * dstSlice] =
+                    read(src, r + c * srcRows + sp * srcSlice);
+    }
+}
+
+inline void copyConcatBlockTyped(Value &result, keel::usize rows, keel::usize cols,
+                                 const Value &src, keel::usize eR, keel::usize eC, keel::usize eP,
+                                 keel::usize rowOff, keel::usize colOff, keel::usize pages,
+                                 keel::usize (&higherDims)[Dims::kMaxRank])
+{
+    (void)higherDims;
+    const ValueType wt = result.type();
+    if (wt == ValueType::COMPLEX)
+        copyBlock(result.complexDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsComplex);
+    else if (wt == ValueType::COMPLEX_SINGLE)
+        copyBlock(result.complexSingleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsComplexSingle);
+    else if (wt == ValueType::SINGLE)
+        copyBlock(result.singleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, [](const Value &v, keel::usize i) { return keel::as<keel::f32>(v.elemAsDouble(i)); });
+    else if (wt == ValueType::LOGICAL)
+        copyBlock(result.logicalDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsLogical);
+    else if (wt == ValueType::INT8)
+        copyBlock(result.int8DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i8>);
+    else if (wt == ValueType::INT16)
+        copyBlock(result.int16DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i16>);
+    else if (wt == ValueType::INT32)
+        copyBlock(result.int32DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i32>);
+    else if (wt == ValueType::INT64)
+        copyBlock(result.int64DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i64>);
+    else if (wt == ValueType::UINT8)
+        copyBlock(result.uint8DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u8>);
+    else if (wt == ValueType::UINT16)
+        copyBlock(result.uint16DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u16>);
+    else if (wt == ValueType::UINT32)
+        copyBlock(result.uint32DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u32>);
+    else if (wt == ValueType::UINT64)
+        copyBlock(result.uint64DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u64>);
+    else
+        copyBlock(result.doubleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, [](const Value &v, keel::usize i) { return v.elemAsDouble(i); });
+}
 
 // Get dimensions for a concat element: rows, cols, outer slice product (axes >= 2).
 // Scalars are treated as 1×1×1.
@@ -286,126 +231,6 @@ static keel::i32 collectHigherDims(const Value *elems, keel::usize count, keel::
     return maxNd;
 }
 
-// Copy elements from source into a column-major destination buffer.
-// Template avoids duplicating the loop structure for double vs keel::c64.
-template<typename T, typename ReadFunc>
-static void copyBlock(T *dst, keel::usize dstRows, keel::usize dstCols,
-                      const Value &src, keel::usize srcRows, keel::usize srcCols, keel::usize srcPages,
-                      keel::usize rowOff, keel::usize colOff, keel::usize pages,
-                      ReadFunc read)
-{
-    keel::usize dstSlice = dstRows * dstCols;
-    keel::usize srcSlice = srcRows * srcCols;
-    for (keel::usize p = 0; p < pages; ++p) {
-        const keel::usize sp = (srcPages <= 1) ? 0 : p;
-        for (keel::usize c = 0; c < srcCols; ++c)
-            for (keel::usize r = 0; r < srcRows; ++r)
-                dst[(rowOff + r) + (colOff + c) * dstRows + p * dstSlice] =
-                    read(src, r + c * srcRows + sp * srcSlice);
-    }
-}
-
-// ============================================================
-// Horizontal concatenation: [a, b, c]
-// Concatenates along dimension 2 (columns).
-// Rows and pages must match across all elements.
-// ============================================================
-// Concatenate struct operands (probed R2025b): every non-empty operand
-// must be a struct (anything else is a conversion error:
-// "Conversion to struct from <class> is not possible"); the field SETS
-// must match (order-insensitive — the result keeps the FIRST operand's
-// field order; mismatch is the reference's structFieldBad diagnostic);
-// empties are neutral. Struct arrays concatenate element-wise with the
-// usual dimension rules.
-Value Value::concatStructs(const Value *elems, keel::usize count, bool vertical,
-                           keel::Allocator *mr)
-{
-    if (!mr)
-        mr = keel::default_allocator();
-    keel::SmallArray<const Value *, 8> ops(mr);
-    for (keel::usize i = 0; i < count; ++i) {
-        if (elems[i].isEmpty())
-            continue;
-        if (!elems[i].isStruct())
-            throw numkit::Error(
-                keel::format_small<128>("Conversion to struct from {} is not possible",
-                                        mtypeName(elems[i].type())).c_str());
-        ops.push_back(&elems[i]);
-    }
-    if (ops.empty())
-        return Value::matrix(0, 0, ValueType::DOUBLE, mr);
-
-    const keel::Array<keel::String> fields0 = ops[0]->fieldNamesInOrder();
-    {
-        keel::Array<keel::String> sorted0 = fields0.clone(mr);
-        keel::sort(sorted0);
-        for (keel::usize k = 1; k < ops.size(); ++k) {
-            keel::Array<keel::String> fk = ops[k]->fieldNamesInOrder();
-            keel::sort(fk);
-            bool same = (fk.size() == sorted0.size());
-            if (same) {
-                for (keel::usize j = 0; j < fk.size(); ++j) {
-                    if (fk[j] != sorted0[j]) {
-                        same = false;
-                        break;
-                    }
-                }
-            }
-            if (!same)
-                throw numkit::Error(
-                    "Names of fields in structure arrays being concatenated "
-                    "do not match. Concatenation of structure arrays "
-                    "requires that these arrays have the same set of "
-                    "fields.");
-        }
-    }
-
-    auto srcElem = [](const Value &v, keel::usize flat) -> const keel::HashMap<keel::String, Value> & {
-        return v.isStructArray() ? v.structArrayElem(flat) : v.structFields();
-    };
-
-    keel::usize totalA = 0, b = 0;
-    bool bSet = false;
-    for (const Value *op : ops) {
-        const keel::usize r = op->dims().rows(), c = op->dims().cols();
-        totalA += vertical ? r : c;
-        if (op->numel() == 0) {
-            b = keel::max(b, vertical ? c : r);
-        } else {
-            const keel::usize other = vertical ? c : r;
-            if (bSet && b != other)
-                throw numkit::Error(
-                    "Dimensions of arrays being concatenated are not "
-                    "consistent");
-            b = other;
-            bSet = true;
-        }
-    }
-    // Shape: vertical → (totalA × b); horizontal → (b × totalA).
-    const keel::usize rows = vertical ? totalA : b;
-    const keel::usize cols = vertical ? b : totalA;
-    Value out = Value::structArray(rows, cols, mr);
-    keel::usize off = 0;
-    for (const Value *op : ops) {
-        const keel::usize r = op->dims().rows(), c = op->dims().cols();
-        for (keel::usize cc = 0; cc < c; ++cc) {
-            for (keel::usize rr = 0; rr < r; ++rr) {
-                const keel::usize src = cc * r + rr;
-                const keel::usize dst = vertical ? cc * rows + (off + rr)
-                                            : (off + cc) * rows + rr;
-                const auto &m = srcElem(*op, src);
-                for (const keel::String &name : fields0) {
-                    if (const Value *vp = m.get(name))
-                        out.setField(dst, name, *vp);
-                }
-            }
-        }
-        off += vertical ? r : c;
-    }
-    return out;
-}
-
-
 Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
 {
     // OBJECT concatenation: [a b] of same-class objects → a 1×N row array.
@@ -418,7 +243,48 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
         if (elems[i].isStruct())
             return concatStructs(elems, count, /*vertical=*/false, mr);
 
-    // String array horzcat: ["a", "b", "c"] → 1×3 string
+    // Cell horzcat (precedes String and Char): wrap non-cell elements as 1x1 cells
+    bool hasCellH = false;
+    for (keel::usize i = 0; i < count; ++i)
+        if (elems[i].type() == ValueType::CELL) {
+            hasCellH = true;
+            break;
+        }
+    if (hasCellH) {
+        keel::usize totalCols = 0, rows = 0;
+        bool rowsSet = false;
+        for (keel::usize i = 0; i < count; ++i) {
+            if (elems[i].isCell()) {
+                keel::usize eR, eC, eP;
+                getElemDims(elems[i], eR, eC, eP);
+                totalCols += eC;
+                if (elems[i].isEmpty()) rows = keel::max(rows, eR);
+                else matchDim(rows, eR, rowsSet);
+            } else if (!elems[i].isEmpty()) {
+                totalCols += 1;
+                matchDim(rows, 1, rowsSet);
+            }
+        }
+        auto result = Value::cell(rows, totalCols, mr);
+        keel::usize colOff = 0;
+        for (keel::usize i = 0; i < count; ++i) {
+            if (elems[i].isCell()) {
+                if (elems[i].isEmpty()) continue;
+                keel::usize eR = elems[i].dims().rows();
+                keel::usize eC = elems[i].dims().cols();
+                for (keel::usize c = 0; c < eC; ++c)
+                    for (keel::usize r = 0; r < eR; ++r)
+                        result.cellAt((colOff + c) * rows + r) = elems[i].cellAt(c * eR + r);
+                colOff += eC;
+            } else if (!elems[i].isEmpty()) {
+                result.cellAt(colOff * rows) = elems[i];
+                colOff += 1;
+            }
+        }
+        return result;
+    }
+
+    // String array horzcat: ["a", "b", "c"] -> 1x3 string
     bool hasString = false;
     for (keel::usize i = 0; i < count; ++i)
         if (!elems[i].isEmpty() && elems[i].type() == ValueType::STRING) {
@@ -426,25 +292,43 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
             break;
         }
     if (hasString) {
-        keel::usize totalCols = 0;
+        keel::usize rows = 0, totalCols = 0;
+        bool rowsSet = false;
         for (keel::usize i = 0; i < count; ++i) {
             if (elems[i].isEmpty())
                 continue;
-            if (elems[i].isString())
-                totalCols += elems[i].dims().cols();
-            else
-                totalCols += 1; // scalar char or other → one string element
-        }
-        auto result = Value::stringArray(1, totalCols);
-        keel::usize pos = 0;
-        for (keel::usize i = 0; i < count; ++i) {
-            if (elems[i].isEmpty())
-                continue;
-            if (elems[i].isString()) {
-                for (keel::usize j = 0; j < elems[i].numel(); ++j)
-                    result.stringElemSet(pos++, elems[i].stringElem(j));
+            keel::usize eR, eC, eP;
+            getElemDims(elems[i], eR, eC, eP);
+            if (elems[i].isString() || (!elems[i].isChar() && !elems[i].isScalar())) {
+                totalCols += eC;
+                matchDim(rows, eR, rowsSet);
             } else {
-                result.stringElemSet(pos++, elems[i].toString());
+                totalCols += 1;
+                matchDim(rows, 1, rowsSet);
+            }
+        }
+        auto result = Value::stringArray(rows, totalCols, mr);
+        keel::usize colOff = 0;
+        for (keel::usize i = 0; i < count; ++i) {
+            if (elems[i].isEmpty())
+                continue;
+            keel::usize eR, eC, eP;
+            getElemDims(elems[i], eR, eC, eP);
+            if (elems[i].isString()) {
+                for (keel::usize c = 0; c < eC; ++c)
+                    for (keel::usize r = 0; r < eR; ++r)
+                        result.copyStringSlot((colOff + c) * rows + r, elems[i], c * eR + r);
+                colOff += eC;
+            } else if (elems[i].isChar() || elems[i].isScalar()) {
+                Value sv = numkit::toString(elems[i], mr);
+                result.copyStringSlot(colOff * rows, sv, 0);
+                colOff += 1;
+            } else {
+                Value sv = numkit::toString(elems[i], mr);
+                for (keel::usize c = 0; c < eC; ++c)
+                    for (keel::usize r = 0; r < eR; ++r)
+                        result.copyStringSlot((colOff + c) * rows + r, sv, c * eR + r);
+                colOff += eC;
             }
         }
         return result;
@@ -453,12 +337,15 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
     // Char concatenation path
     bool hasChar = false;
     for (keel::usize i = 0; i < count; ++i)
-        if (!elems[i].isEmpty() && elems[i].type() == ValueType::CHAR) {
+        if (elems[i].type() == ValueType::CHAR) {
             hasChar = true;
             break;
         }
 
     if (hasChar) {
+        for (keel::usize i = 0; i < count; ++i)
+            if (elems[i].isLogical())
+                throw numkit::Error("Conversion to char from logical is not possible");
         keel::usize rows = 0, totalCols = 0;
         bool rowsSet = false, multiRow = false, sameRows = true;
         for (keel::usize i = 0; i < count; ++i) {
@@ -479,7 +366,6 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
             } else if (elems[i].isScalar()) {
                 result.push_back(keel::as<char>(keel::round_i32(elems[i].toScalar())));
             } else {
-                // Non-scalar double/logical: convert each element to char
                 const keel::f64 *d = elems[i].doubleData();
                 for (keel::usize k = 0; k < elems[i].numel(); ++k)
                     result.push_back(keel::as<char>(keel::round_i32(d[k])));
@@ -493,44 +379,10 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
         return Value::fromString(result, mr);
     }
 
-    // Cell horzcat: [c1, c2] concatenates cell contents side by side
-    // (MATLAB semantics; was a "Concatenation not supported" error).
-    bool hasCellH = false;
-    for (keel::usize i = 0; i < count; ++i)
-        if (!elems[i].isEmpty() && elems[i].type() == ValueType::CELL) {
-            hasCellH = true;
-            break;
-        }
-    if (hasCellH) {
-        keel::usize totalCols = 0, rows = 0;
-        bool rowsSet = false;
-        for (keel::usize i = 0; i < count; ++i) {
-            keel::usize eR, eC, eP;
-            getElemDims(elems[i], eR, eC, eP);
-            totalCols += eC;
-            if (elems[i].isEmpty()) {
-                rows = keel::max(rows, eR);
-            } else {
-                matchDim(rows, eR, rowsSet);
-            }
-        }
-        auto result = Value::cell(rows, totalCols, mr);
-        keel::usize colOff = 0;
-        for (keel::usize i = 0; i < count; ++i) {
-            if (elems[i].isEmpty() || elems[i].type() != ValueType::CELL)
-                continue;
-            keel::usize eR = elems[i].dims().rows();
-            keel::usize eC = elems[i].dims().cols();
-            for (keel::usize c = 0; c < eC; ++c)
-                for (keel::usize r = 0; r < eR; ++r)
-                    result.cellAt((colOff + c) * rows + r) =
-                        elems[i].cellAt(c * eR + r);
-            colOff += eC;
-        }
-        return result;
-    }
-
     // Collect dimensions
+    for (keel::usize i = 0; i < count; ++i)
+        if (elems[i].isSparse())
+            return sparseConcat(elems, count, 1u, mr);
     keel::usize totalCols = 0, emptyCols = 0, rows = 0, pages = 1;
     bool rowsSet = false, pagesSet = false;
 
@@ -554,12 +406,15 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
     if (!rowsSet)
         totalCols += emptyCols;
     if (totalCols == 0) {
-        // All-empty concat returns a PROPER empty (never an unset Value —
-        // the old fallthrough left the assignment target unbound).
-        return Value::matrix(rows, 0, ValueType::DOUBLE, mr);
+        ValueType et = promoteNumericType(elems, count);
+        return Value::matrix(rows, 0, et, mr);
     }
     // rows can only still be 0 for an ALL-empty concat with columns
     // (e.g. [zeros(0,1), zeros(0,1)] -> 0x2): MATLAB keeps the 0 height.
+
+    for (keel::usize i = 0; i < count; ++i)
+        if (elems[i].isSparse())
+            return sparseConcat(elems, count, 0u, mr);
 
     keel::usize outDimsBuf[Dims::kMaxRank] = {0};
     const keel::i32 outNd = collectHigherDims(elems, count, outDimsBuf);
@@ -570,12 +425,9 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
         pages = checkedMulSize(pages, outDimsBuf[k]);
 
     ValueType outType = promoteNumericType(elems, count);
-    // Integer output computed in DOUBLE then cast (round+saturate).
-    const bool intOut = isIntegerType(outType);
-    const ValueType workType = intOut ? ValueType::DOUBLE : outType;
-    auto result = (outNd > 3)  ? Value::matrixND(outDimsBuf, outNd, workType, mr)
-                : (pages > 1) ? Value::matrix3d(rows, totalCols, pages, workType, mr)
-                              : Value::matrix(rows, totalCols, workType, mr);
+    auto result = (outNd > 3)  ? Value::matrixND(outDimsBuf, outNd, outType, mr)
+                : (pages > 1) ? Value::matrix3d(rows, totalCols, pages, outType, mr)
+                              : Value::matrix(rows, totalCols, outType, mr);
 
     keel::usize colOff = 0;
     for (keel::usize i = 0; i < count; ++i) {
@@ -583,25 +435,10 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
             continue;
         keel::usize eR, eC, eP;
         getElemDims(elems[i], eR, eC, eP);
-
-        if (workType == ValueType::COMPLEX)
-            copyBlock(result.complexDataMut(), rows, totalCols,
-                      elems[i], eR, eC, eP, 0, colOff, pages, readElemAsComplex);
-        else if (workType == ValueType::COMPLEX_SINGLE)
-            copyBlock(result.complexSingleDataMut(), rows, totalCols,
-                      elems[i], eR, eC, eP, 0, colOff, pages, readElemAsComplexSingle);
-        else if (workType == ValueType::SINGLE)
-            copyBlock(result.singleDataMut(), rows, totalCols,
-                      elems[i], eR, eC, eP, 0, colOff, pages, [](const Value &v, keel::usize i) { return keel::as<keel::f32>(v.elemAsDouble(i)); });
-        else if (workType == ValueType::LOGICAL)
-            copyBlock(result.logicalDataMut(), rows, totalCols,
-                      elems[i], eR, eC, eP, 0, colOff, pages, readElemAsLogical);
-        else
-            copyBlock(result.doubleDataMut(), rows, totalCols,
-                      elems[i], eR, eC, eP, 0, colOff, pages, [](const Value &v, keel::usize i) { return v.elemAsDouble(i); });
+        copyConcatBlockTyped(result, rows, totalCols, elems[i], eR, eC, eP, 0, colOff, pages, outDimsBuf);
         colOff += eC;
     }
-    return intOut ? castConcatToInteger(result, outType, mr) : result;
+    return result;
 }
 
 // ============================================================
@@ -653,17 +490,58 @@ Value Value::vertcat(const Value *elems, keel::usize count, keel::Allocator *mr)
         // All-empty concat returns a PROPER empty, never an unset Value.
         if (hasCell)
             return Value::matrix(0, cols, ValueType::CELL, mr);
+        for (keel::usize i = 0; i < count; ++i)
+            if (elems[i].isSparse())
+                return sparseConcat(elems, count, 0u, mr);
         return Value::matrix(0, cols, ValueType::DOUBLE, mr);
+    }
+
+    // Cell vertcat (precedes String and Char): wrap non-cell elements as 1x1 cells
+    if (hasCell) {
+        keel::usize cellRows = 0, cellCols = 0;
+        bool cSet = false;
+        for (keel::usize i = 0; i < count; ++i) {
+            if (elems[i].isCell()) {
+                keel::usize eR, eC, eP;
+                getElemDims(elems[i], eR, eC, eP);
+                cellRows += eR;
+                if (!elems[i].isEmpty()) matchDim(cellCols, eC, cSet);
+                else cellCols = keel::max(cellCols, eC);
+            } else if (!elems[i].isEmpty()) {
+                cellRows += 1;
+                matchDim(cellCols, 1, cSet);
+            }
+        }
+        auto result = Value::cell(cellRows, cellCols, mr);
+        keel::usize rowOff = 0;
+        for (keel::usize i = 0; i < count; ++i) {
+            if (elems[i].isCell()) {
+                if (elems[i].isEmpty()) continue;
+                keel::usize eR = elems[i].dims().rows();
+                keel::usize eC = elems[i].dims().cols();
+                for (keel::usize c = 0; c < eC; ++c)
+                    for (keel::usize r = 0; r < eR; ++r)
+                        result.cellAt(c * cellRows + (rowOff + r)) = elems[i].cellAt(c * eR + r);
+                rowOff += eR;
+            } else if (!elems[i].isEmpty()) {
+                result.cellAt(rowOff) = elems[i];
+                rowOff += 1;
+            }
+        }
+        return result;
     }
 
     // Char vertcat
     bool hasChar = false;
     for (keel::usize i = 0; i < count; ++i)
-        if (!elems[i].isEmpty() && elems[i].type() == ValueType::CHAR) {
+        if (elems[i].type() == ValueType::CHAR) {
             hasChar = true;
             break;
         }
     if (hasChar) {
+        for (keel::usize i = 0; i < count; ++i)
+            if (elems[i].isLogical())
+                throw numkit::Error("Conversion to char from logical is not possible");
         auto result = Value::matrix(totalRows, cols, ValueType::CHAR, mr);
         char *dst = result.charDataMut();
         keel::usize rowOff = 0;
@@ -678,31 +556,12 @@ Value Value::vertcat(const Value *elems, keel::usize count, keel::Allocator *mr)
                     for (keel::usize r = 0; r < eR; ++r)
                         dst[c * totalRows + rowOff + r] = src[c * eR + r];
             } else {
-                // Double/logical to char conversion
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
                         dst[c * totalRows + rowOff + r] =
                             keel::as<char>(keel::round_i32(
                                 elems[i].elemAsDouble(c * eR + r)));
             }
-            rowOff += eR;
-        }
-        return result;
-    }
-
-    // Cell vertcat: combine rows into a 2D cell (column-major)
-    if (hasCell) {
-        auto result = Value::cell(totalRows, cols, mr);
-        keel::usize rowOff = 0;
-        for (keel::usize i = 0; i < count; ++i) {
-            if (elems[i].isEmpty())
-                continue;
-            keel::usize eR = elems[i].dims().rows();
-            keel::usize eC = elems[i].dims().cols();
-            for (keel::usize c = 0; c < eC; ++c)
-                for (keel::usize r = 0; r < eR; ++r)
-                    result.cellAt((c) * totalRows + (rowOff + r)) =
-                        elems[i].cellAt(c * eR + r);
             rowOff += eR;
         }
         return result;
@@ -729,14 +588,13 @@ Value Value::vertcat(const Value *elems, keel::usize count, keel::Allocator *mr)
             if (elems[i].type() == ValueType::STRING) {
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
-                        result.stringElemSet((c) * totalRows + (rowOff + r),
-                                              elems[i].stringElem(c * eR + r));
+                        result.copyStringSlot((c) * totalRows + (rowOff + r),
+                                              elems[i], c * eR + r);
             } else if (elems[i].isChar() || elems[i].isScalar()) {
-                // single char / numeric scalar → broadcast 1 string per cell.
-                const keel::String s = elems[i].toString();
+                Value sv = numkit::toString(elems[i], mr);
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
-                        result.stringElemSet((c) * totalRows + (rowOff + r), s);
+                        result.copyStringSlot((c) * totalRows + (rowOff + r), sv, 0);
             } else {
                 throw numkit::Error(
                     "String concatenation: row element must be string, char, or scalar");
@@ -745,6 +603,10 @@ Value Value::vertcat(const Value *elems, keel::usize count, keel::Allocator *mr)
         }
         return result;
     }
+
+    for (keel::usize i = 0; i < count; ++i)
+        if (elems[i].isSparse())
+            return sparseConcat(elems, count, 0u, mr);
 
     keel::usize outDimsBuf[Dims::kMaxRank] = {0};
     const keel::i32 outNd = collectHigherDims(elems, count, outDimsBuf);
@@ -755,11 +617,9 @@ Value Value::vertcat(const Value *elems, keel::usize count, keel::Allocator *mr)
         pages = checkedMulSize(pages, outDimsBuf[k]);
 
     ValueType outType = promoteNumericType(elems, count);
-    const bool intOut = isIntegerType(outType);
-    const ValueType workType = intOut ? ValueType::DOUBLE : outType;
-    auto result = (outNd > 3)  ? Value::matrixND(outDimsBuf, outNd, workType, mr)
-                : (pages > 1) ? Value::matrix3d(totalRows, cols, pages, workType, mr)
-                              : Value::matrix(totalRows, cols, workType, mr);
+    auto result = (outNd > 3)  ? Value::matrixND(outDimsBuf, outNd, outType, mr)
+                : (pages > 1) ? Value::matrix3d(totalRows, cols, pages, outType, mr)
+                              : Value::matrix(totalRows, cols, outType, mr);
 
     keel::usize rowOff = 0;
     for (keel::usize i = 0; i < count; ++i) {
@@ -767,25 +627,10 @@ Value Value::vertcat(const Value *elems, keel::usize count, keel::Allocator *mr)
             continue;
         keel::usize eR, eC, eP;
         getElemDims(elems[i], eR, eC, eP);
-
-        if (workType == ValueType::COMPLEX)
-            copyBlock(result.complexDataMut(), totalRows, cols,
-                      elems[i], eR, eC, eP, rowOff, 0, pages, readElemAsComplex);
-        else if (workType == ValueType::COMPLEX_SINGLE)
-            copyBlock(result.complexSingleDataMut(), totalRows, cols,
-                      elems[i], eR, eC, eP, rowOff, 0, pages, readElemAsComplexSingle);
-        else if (workType == ValueType::SINGLE)
-            copyBlock(result.singleDataMut(), totalRows, cols,
-                      elems[i], eR, eC, eP, rowOff, 0, pages, [](const Value &v, keel::usize i) { return keel::as<keel::f32>(v.elemAsDouble(i)); });
-        else if (workType == ValueType::LOGICAL)
-            copyBlock(result.logicalDataMut(), totalRows, cols,
-                      elems[i], eR, eC, eP, rowOff, 0, pages, readElemAsLogical);
-        else
-            copyBlock(result.doubleDataMut(), totalRows, cols,
-                      elems[i], eR, eC, eP, rowOff, 0, pages, [](const Value &v, keel::usize i) { return v.elemAsDouble(i); });
+        copyConcatBlockTyped(result, totalRows, cols, elems[i], eR, eC, eP, rowOff, 0, pages, outDimsBuf);
         rowOff += eR;
     }
-    return intOut ? castConcatToInteger(result, outType, mr) : result;
+    return result;
 }
 
 

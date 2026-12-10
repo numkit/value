@@ -175,6 +175,7 @@ struct BuiltinClass
     keel::Array<keel::String> hidden;
     keel::Array<PropMeta>     propMeta;
     keel::Array<MethodMeta>   methodMeta;
+    keel::Array<keel::String> events;
     keel::HashMap<keel::String, keel::Arc<const UserFunction>> methodFns;
 };
 

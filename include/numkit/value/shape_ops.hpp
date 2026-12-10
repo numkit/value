@@ -32,7 +32,7 @@ inline bool broadcastDimsND(const Dims &a, const Dims &b, Dims &out)
         const keel::usize da = (i < na) ? a.dim(i) : 1;
         const keel::usize db = (i < nb) ? b.dim(i) : 1;
         if (da != db && da != 1 && db != 1) return false;
-        buf[i] = keel::max(da, db);
+        buf[i] = (da == 1u) ? db : da;
     }
     out = Dims(buf, nOut);
     return true;

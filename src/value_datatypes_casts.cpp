@@ -7,7 +7,9 @@
 #include <keel/complex.h>
 #include <keel/core.h>
 #include <keel/format.h>
+#include <keel/math.h>
 #include <keel/memory.h>
+#include <keel/number.h>
 #include <keel/ref.h>
 #include <keel/string.h>
 #include <keel/vmath.h>
@@ -23,6 +25,58 @@
 namespace numkit {
 namespace {
 
+keel::f64 parseStringNum(keel::StringRef raw) noexcept
+{
+    keel::usize b = 0u, e = raw.size();
+    auto isWs = [](char ch) noexcept {
+        return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f' || ch == '\v';
+    };
+    while (b < e && isWs(raw[b])) ++b;
+    while (e > b && isWs(raw[e - 1u])) --e;
+    if (b >= e) return keel::Limits<keel::f64>::quiet_nan();
+    const keel::StringRef t = raw.substr(b, e - b);
+    auto lowerEq = [](keel::StringRef s, const char *lit, keel::usize len) noexcept {
+        if (s.size() != len) return false;
+        for (keel::usize i = 0u; i < len; ++i) {
+            const char c = (s[i] >= 'A' && s[i] <= 'Z') ? static_cast<char>(s[i] + ('a' - 'A')) : s[i];
+            if (c != lit[i]) return false;
+        }
+        return true;
+    };
+    if (lowerEq(t, "inf", 3u) || lowerEq(t, "+inf", 4u))
+        return keel::Limits<keel::f64>::infinity();
+    if (lowerEq(t, "-inf", 4u))
+        return -keel::Limits<keel::f64>::infinity();
+    if (lowerEq(t, "nan", 3u) || lowerEq(t, "+nan", 4u) || lowerEq(t, "-nan", 4u))
+        return keel::Limits<keel::f64>::quiet_nan();
+    auto r = keel::parse_f64(t);
+    return r.is_ok() ? r.value() : keel::Limits<keel::f64>::quiet_nan();
+}
+
+template <typename T>
+Value stringArrayToFloat(ValueType targetType, const Value &x, keel::Allocator *mr)
+{
+    const keel::usize n = x.numel();
+    if (n == 0u) return createLike(x, targetType, mr);
+    if (x.isScalar()) {
+        const keel::f64 v = x.stringIsMissing(0u)
+                                ? keel::Limits<keel::f64>::quiet_nan()
+                                : parseStringNum(x.stringElemRef(0u));
+        auto r = Value::matrix(1u, 1u, targetType, mr);
+        r.dataMut<T>()[0] = keel::as<T>(v);
+        return r;
+    }
+    Value out = createLikeUninit(x, targetType, mr);
+    T *dst = out.dataMut<T>();
+    for (keel::usize i = 0u; i < n; ++i) {
+        const keel::f64 v = x.stringIsMissing(i)
+                                ? keel::Limits<keel::f64>::quiet_nan()
+                                : parseStringNum(x.stringElemRef(i));
+        dst[i] = keel::as<T>(v);
+    }
+    return out;
+}
+
 template <typename T>
 Value numericConstructor(ValueType targetType, const Value &x, keel::Allocator *mr)
 {
@@ -31,6 +85,8 @@ Value numericConstructor(ValueType targetType, const Value &x, keel::Allocator *
         r.dataMut<T>()[0] = T{};
         return r;
     }
+    if (x.isString() && (targetType == ValueType::DOUBLE || targetType == ValueType::SINGLE))
+        return stringArrayToFloat<T>(targetType, x, mr);
     argcheck::require(x, mtypeName(targetType), "x", 1u, argcheck::kNumericLogicalChar);
     if (x.isComplex()) {
         if (targetType == ValueType::SINGLE) {
@@ -127,14 +183,41 @@ Value logical(const Value &x, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
     if (x.isLogical()) return x;
-    if (x.isScalar()) return Value::logicalScalar(x.toScalar() != 0.0, p);
+    if (x.isScalar()) {
+        if (x.isComplex()) {
+            const keel::c64 c = x.toComplex();
+            if (c.imag() != 0.0)
+                throw Error("Complex values cannot be converted to logicals",
+                            0, 0, "logical", "", "numkit:logical:complex");
+            if (keel::is_nan(c.real()))
+                throw Error("NaN values cannot be converted to logical values",
+                            0, 0, "logical", "", "numkit:logical:nan");
+            return Value::logicalScalar(c.real() != 0.0, p);
+        }
+        if (x.type() == ValueType::DOUBLE || x.type() == ValueType::SINGLE) {
+            const keel::f64 d = x.toScalar();
+            if (keel::is_nan(d))
+                throw Error("NaN values cannot be converted to logical values",
+                            0, 0, "logical", "", "numkit:logical:nan");
+            return Value::logicalScalar(d != 0.0, p);
+        }
+        return Value::logicalScalar(x.toScalar() != 0.0, p);
+    }
     const keel::usize n = x.numel();
     if (n == 0u) return createLike(x, ValueType::LOGICAL, p);
     Value r = createLikeUninit(x, ValueType::LOGICAL, p);
     if (x.type() == ValueType::DOUBLE) {
-        keel::vmath::nonzero_to_u8<keel::f64>(x.doubleData(), r.logicalDataMut(), n);
+        const keel::f64 *src = x.doubleData();
+        if (keel::any_of(keel::ArrayRef<keel::f64>(src, n), [](keel::f64 v) { return keel::is_nan(v); }))
+            throw Error("NaN values cannot be converted to logical values",
+                        0, 0, "logical", "", "numkit:logical:nan");
+        keel::vmath::nonzero_to_u8<keel::f64>(src, r.logicalDataMut(), n);
     } else if (x.type() == ValueType::SINGLE) {
-        keel::vmath::nonzero_to_u8<keel::f32>(x.singleData(), r.logicalDataMut(), n);
+        const keel::f32 *src = x.singleData();
+        if (keel::any_of(keel::ArrayRef<keel::f32>(src, n), [](keel::f32 v) { return keel::is_nan(v); }))
+            throw Error("NaN values cannot be converted to logical values",
+                        0, 0, "logical", "", "numkit:logical:nan");
+        keel::vmath::nonzero_to_u8<keel::f32>(src, r.logicalDataMut(), n);
     } else if (x.type() == ValueType::COMPLEX) {
         const keel::c64 *cd = x.complexData();
         keel::u8 *dst = r.logicalDataMut();
@@ -142,6 +225,9 @@ Value logical(const Value &x, keel::Allocator *mr)
             if (cd[i].imag() != 0.0)
                 throw Error("Complex values cannot be converted to logicals",
                             0, 0, "logical", "", "numkit:logical:complex");
+            if (keel::is_nan(cd[i].real()))
+                throw Error("NaN values cannot be converted to logical values",
+                            0, 0, "logical", "", "numkit:logical:nan");
             dst[i] = cd[i].real() != 0.0 ? 1u : 0u;
         }
     } else if (x.type() == ValueType::COMPLEX_SINGLE) {
@@ -151,14 +237,21 @@ Value logical(const Value &x, keel::Allocator *mr)
             if (cd[i].imag() != 0.0f)
                 throw Error("Complex values cannot be converted to logicals",
                             0, 0, "logical", "", "numkit:logical:complex");
+            if (keel::is_nan(cd[i].real()))
+                throw Error("NaN values cannot be converted to logical values",
+                            0, 0, "logical", "", "numkit:logical:nan");
             dst[i] = cd[i].real() != 0.0f ? 1u : 0u;
         }
     } else {
         keel::ArenaTemp scratch = keel::get_scratch(p);
         const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
         keel::u8 *dst = r.logicalDataMut();
-        for (keel::usize i = 0u; i < n; ++i)
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (keel::is_nan(xv[i]))
+                throw Error("NaN values cannot be converted to logical values",
+                            0, 0, "logical", "", "numkit:logical:nan");
             dst[i] = xv[i] != 0.0 ? 1u : 0u;
+        }
     }
     return r;
 }

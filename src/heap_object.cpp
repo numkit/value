@@ -37,6 +37,10 @@ HeapObject::~HeapObject() noexcept
     allocDelete(funcName);
     allocDelete(funcSource);
     allocDelete(objClass);
+    if (sparseData) {
+        destroySparseData(sparseData, alloc);
+        sparseData = nullptr;
+    }
 }
 
 HeapObject *HeapObject::clone() const
@@ -75,6 +79,8 @@ HeapObject *HeapObject::clone() const
                 h->objStates.push_back(st->deepCopy(ca));
         }
     }
+    if (sparseData)
+        h->sparseData = cloneSparseData(sparseData, ca);
     return h.release();
 }
 

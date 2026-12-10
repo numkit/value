@@ -63,9 +63,38 @@ if(NOT TARGET keel::vmath)
     FetchContent_Declare(
         keel_vmath
         GIT_REPOSITORY https://github.com/keelcpp/vmath.git
-        GIT_TAG        1fe2953c76dadc39da091b17ed4247f76ae247cd
+        GIT_TAG        5bd213c6f79a5c634cd3b7a82864fadb0005c7db
     )
     FetchContent_MakeAvailable(keel_vmath)
+endif()
+
+if(NOT TARGET keel::sparse)
+    find_package(keel_sparse QUIET CONFIG)
+    if(TARGET keel::keel_sparse AND NOT TARGET keel::sparse)
+        add_library(keel::sparse ALIAS keel::keel_sparse)
+    endif()
+endif()
+if(NOT TARGET keel::sparse)
+    if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_SPARSE)
+        foreach(_sparse_cand
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../../keelcpp/sparse"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../keelcpp/sparse"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/sparse"
+        )
+            if(EXISTS "${_sparse_cand}/CMakeLists.txt")
+                set(FETCHCONTENT_SOURCE_DIR_KEEL_SPARSE "${_sparse_cand}" CACHE PATH "Local keel_sparse checkout")
+                break()
+            endif()
+        endforeach()
+    endif()
+    include(FetchContent)
+    set(KEEL_SPARSE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        keel_sparse
+        GIT_REPOSITORY https://github.com/keelcpp/sparse.git
+        GIT_TAG        ae07139425d7bbac496eb769714facee64faf2fd
+    )
+    FetchContent_MakeAvailable(keel_sparse)
 endif()
 
 add_library(numkit_value STATIC
@@ -77,6 +106,7 @@ add_library(numkit_value STATIC
     src/value_access.cpp
     src/value_casts_text.cpp
     src/value_cell_struct.cpp
+    src/value_colon.cpp
     src/value_concat.cpp
     src/value_containers.cpp
     src/value_core.cpp
@@ -95,6 +125,11 @@ add_library(numkit_value STATIC
     src/value_printf.cpp
     src/value_scanf.cpp
     src/value_shape.cpp
+    src/value_sparse.cpp
+    src/value_sparse_index.cpp
+    src/value_sparse_linalg.cpp
+    src/value_sparse_ops.cpp
+    src/value_sparse_reduce.cpp
     src/value_tensor_construct.cpp
     src/value_tensor_find.cpp
     src/value_tensor_pad.cpp
@@ -114,7 +149,7 @@ target_include_directories(numkit_value PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 
-target_link_libraries(numkit_value PUBLIC keel::keel keel::vmath)
+target_link_libraries(numkit_value PUBLIC keel::keel keel::vmath keel::sparse)
 
 if(NUMKIT_WITH_SIMD)
     target_compile_definitions(numkit_value PUBLIC NUMKIT_WITH_SIMD=1)

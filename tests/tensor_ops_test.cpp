@@ -144,6 +144,7 @@ TEST(TensorOpsTest, SortFindAndSparse)
     numkit::Value d = makeMat2x2(4.0, 0.0, 0.0, 9.0, mr);
     numkit::Value spArgs[1] = {d};
     numkit::Value sp = numkit::sparse(spArgs, mr);
+    EXPECT_TRUE(sp.isSparse());
     EXPECT_EQ(sp.type(), numkit::ValueType::DOUBLE);
     numkit::Value L = numkit::ichol(sp, numkit::Value(), mr);
     EXPECT_EQ(L.type(), numkit::ValueType::DOUBLE);
@@ -160,10 +161,47 @@ TEST(TensorOpsTest, SortFindAndSparse)
         numkit::Value::fromRow(keel::ArrayRef<keel::f64>(vv, 2u), mr)
     };
     numkit::Value sp2 = numkit::sparse(tripArgs, mr);
+    EXPECT_TRUE(sp2.isSparse());
+    EXPECT_EQ(sp2.sparseNnz(), 2u);
     EXPECT_EQ(sp2.dims().rows(), 2u);
     EXPECT_EQ(sp2.dims().cols(), 2u);
-    EXPECT_DOUBLE_EQ(sp2.doubleData()[0], 5.0);
-    EXPECT_DOUBLE_EQ(sp2.doubleData()[3], 7.0);
+    numkit::Value sp2Full = numkit::full(sp2, mr);
+    EXPECT_DOUBLE_EQ(sp2Full.doubleData()[0], 5.0);
+    EXPECT_DOUBLE_EQ(sp2Full.doubleData()[3], 7.0);
+}
+
+TEST(TensorOpsTest, SortCellstrAndStringArray)
+{
+    keel::Allocator *mr = keel::default_allocator();
+
+    numkit::Value c = numkit::Value::cell(1u, 3u, mr);
+    c.cellAt(0u) = numkit::Value::fromString("pear", mr);
+    c.cellAt(1u) = numkit::Value::fromString("apple", mr);
+    c.cellAt(2u) = numkit::Value::fromString("banana", mr);
+    auto [sc, ci] = numkit::sort(c, 2, false, numkit::NanPlace::Auto, mr);
+    EXPECT_EQ(sc.cellAt(0u).toString(), "apple");
+    EXPECT_EQ(sc.cellAt(1u).toString(), "banana");
+    EXPECT_EQ(sc.cellAt(2u).toString(), "pear");
+    EXPECT_DOUBLE_EQ(ci.doubleData()[0], 2.0);
+    EXPECT_DOUBLE_EQ(ci.doubleData()[1], 3.0);
+    EXPECT_DOUBLE_EQ(ci.doubleData()[2], 1.0);
+
+    numkit::Value s = numkit::Value::stringArray(3u, 1u, mr);
+    s.stringElemSet(0u, "zeta");
+    s.stringElemSet(1u, "alpha");
+    s.stringElemSet(2u, "beta");
+    auto [ss, si] = numkit::sort(s, 1, true, numkit::NanPlace::Auto, mr);
+    EXPECT_EQ(ss.stringElem(0u), "zeta");
+    EXPECT_EQ(ss.stringElem(1u), "beta");
+    EXPECT_EQ(ss.stringElem(2u), "alpha");
+    EXPECT_DOUBLE_EQ(si.doubleData()[0], 1.0);
+    EXPECT_DOUBLE_EQ(si.doubleData()[1], 3.0);
+    EXPECT_DOUBLE_EQ(si.doubleData()[2], 2.0);
+
+    numkit::Value badCell = numkit::Value::cell(1u, 2u, mr);
+    badCell.cellAt(0u) = numkit::Value::fromString("ok", mr);
+    badCell.cellAt(1u) = numkit::Value::scalar(42.0, mr);
+    EXPECT_THROW((void)numkit::sort(badCell, 2, false, numkit::NanPlace::Auto, mr), numkit::Error);
 }
 
 } // namespace

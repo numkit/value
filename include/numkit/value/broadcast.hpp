@@ -51,25 +51,14 @@ inline constexpr keel::u32 kElementwiseMaxWorkers = 6u;
 {
     if (ar != br && ar != 1u && br != 1u) return false;
     if (ac != bc && ac != 1u && bc != 1u) return false;
-    outR = keel::max(ar, br);
-    outC = keel::max(ac, bc);
+    outR = (ar == 1u) ? br : ar;
+    outC = (ac == 1u) ? bc : ac;
     return true;
 }
 
 /// Shape-preserving empty result for a binary op where at least one operand is empty.
 [[nodiscard]] inline Value emptyResultForBinary(const Value &a, const Value &b,
-                                                ValueType outType, keel::Allocator *mr = nullptr)
-{
-    const bool aShaper = !a.isScalar();
-    const bool bShaper = !b.isScalar();
-    if (aShaper && bShaper && a.dims() != b.dims()) {
-        auto msg = keel::format("Matrix dimensions must agree. a=[{}x{}], b=[{}x{}]",
-                                a.dims().rows(), a.dims().cols(), b.dims().rows(), b.dims().cols());
-        throw numkit::Error(msg.c_str());
-    }
-    const Value &shape = aShaper ? a : (bShaper ? b : a);
-    return createLike(shape, outType, mr);
-}
+                                                ValueType outType, keel::Allocator *mr = nullptr);
 
 /// Arithmetic output type promotion: complex > single > integer > double.
 [[nodiscard]] inline ValueType arithOutType(const Value &a, const Value &b) noexcept
@@ -105,6 +94,14 @@ inline void validateBroadcastDimsOrThrow(const Value &a, const Value &b, Dims &o
                             a.dims().rows(), a.dims().cols(),
                             b.dims().rows(), b.dims().cols(), lineTag);
     throw numkit::Error(msg.c_str());
+}
+
+[[nodiscard]] inline Value emptyResultForBinary(const Value &a, const Value &b,
+                                                ValueType outType, keel::Allocator *mr)
+{
+    Dims outD;
+    validateBroadcastDimsOrThrow(a, b, outD, "emptyResultForBinary");
+    return createForDims(outD, outType, mr);
 }
 
 [[nodiscard]] inline keel::vmath::CoalescedBroadcast coalesceValueBroadcast(const Dims &da,
@@ -159,6 +156,43 @@ inline void runValueUnaryMap(const Tin *src, Tout *dst, keel::usize n, Op op,
     parThresh = keel::Limits<keel::usize>::kMax;
 #endif
     keel::vmath::unary_map(src, dst, n, keel::move(op), parThresh, kElementwiseMaxWorkers);
+}
+
+[[nodiscard]] inline Value allocStringForDims(const Dims &d, keel::Allocator *mr)
+{
+    const keel::i32 nd = d.ndim();
+    if (nd >= 4) {
+        keel::usize buf[Dims::kMaxRank];
+        for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
+        return Value::stringArrayND(buf, nd, mr);
+    }
+    if (nd == 3) return Value::stringArray3D(d.rows(), d.cols(), d.pages(), mr);
+    return Value::stringArray(d.rows(), d.cols(), mr);
+}
+
+template <typename Fn>
+inline void forEachBroadcastND(const Dims &da, const Dims &db, const Dims &outD, Fn &&fn)
+{
+    const keel::usize total = outD.numel();
+    const keel::i32 nd = outD.ndim();
+    keel::usize coords[Dims::kMaxRank] = {}, stA[Dims::kMaxRank] = {}, stB[Dims::kMaxRank] = {};
+    keel::usize sA = 1u, sB = 1u;
+    for (keel::i32 k = 0; k < nd; ++k) {
+        const keel::usize dimA = (k < da.ndim()) ? da.dim(k) : 1u;
+        const keel::usize dimB = (k < db.ndim()) ? db.dim(k) : 1u;
+        stA[k] = (dimA == 1u) ? 0u : sA; sA *= dimA;
+        stB[k] = (dimB == 1u) ? 0u : sB; sB *= dimB;
+    }
+    keel::usize ia = 0u, ib = 0u;
+    for (keel::usize outIdx = 0u; outIdx < total; ++outIdx) {
+        fn(outIdx, ia, ib);
+        for (keel::i32 d = 0; d < nd; ++d) {
+            if (++coords[d] < outD.dim(d)) { ia += stA[d]; ib += stB[d]; break; }
+            ia -= (outD.dim(d) - 1u) * stA[d];
+            ib -= (outD.dim(d) - 1u) * stB[d];
+            coords[d] = 0u;
+        }
+    }
 }
 
 } // namespace numkit

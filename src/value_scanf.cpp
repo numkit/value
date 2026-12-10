@@ -214,6 +214,7 @@ ScanfOut scanfCycle(keel::StringRef input, keel::StringRef fmt, keel::usize limi
 {
     keel::usize inPos = 0u;
     keel::usize count = 0u;
+    bool mismatch = false;
 
     while (count < limit && inPos < input.size()) {
         const keel::usize beforeIn = inPos;
@@ -363,12 +364,19 @@ ScanfOut scanfCycle(keel::StringRef input, keel::StringRef fmt, keel::usize limi
             }
         }
 
+        if (!ok) {
+            if (inPos < input.size())
+                mismatch = true;
+            else if (count == beforeCount)
+                inPos = beforeIn;
+            break;
+        }
         if (count == beforeCount) {
             inPos = beforeIn;
             break;
         }
     }
-    return ScanfOut{count, inPos};
+    return ScanfOut{count, inPos, mismatch};
 }
 
 Value makeColumn(const keel::f64 *vals, keel::usize n, keel::Allocator *mr)
@@ -462,11 +470,11 @@ void sscanf(keel::ArrayRef<Value> args, keel::MutArrayRef<Value> outs, keel::All
         sz = parseReadSize(args[2], "sscanf");
 
     const keel::String fmt = args[1].toString();
-    ScanfOut r{0u, 0u};
+    ScanfOut r{0u, 0u, false};
     scanfEmit(args[0].toString(), fmt, sz, outs, r, mr);
 
     if (outs.size() > 2u)
-        outs[2] = Value::fromString("", mr);
+        outs[2] = Value::fromString(r.mismatch ? "Matching failure in format." : "", mr);
     if (outs.size() > 3u)
         outs[3] = Value::scalar(keel::as<keel::f64>(r.bytesConsumed + 1u), mr);
 }

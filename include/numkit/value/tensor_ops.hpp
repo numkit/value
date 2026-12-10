@@ -51,6 +51,10 @@ void size(const Value &x,
           const Value &dim,
           keel::MutArrayRef<Value> outs,
           keel::Allocator *mr = nullptr);
+void size(const Value &x,
+          keel::ArrayRef<Value> dims,
+          keel::MutArrayRef<Value> outs,
+          keel::Allocator *mr = nullptr);
 [[nodiscard]] keel::Tuple<Value, Value> sizePair(const Value &x, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value length(const Value &x, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value numel(const Value &x, keel::Allocator *mr = nullptr);
@@ -256,6 +260,9 @@ void sortrows(const Value &x,
                              const Value &mode = Value::Empty,
                              keel::Allocator *mr = nullptr);
 [[nodiscard]] Value issortedrows(const Value &x, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value issortedrows(const Value &x,
+                                 keel::ArrayRef<Value> opts,
+                                 keel::Allocator *mr = nullptr);
 
 [[nodiscard]] keel::Tuple<Value, Value> topkrows(const Value &x,
                                                  keel::usize k,

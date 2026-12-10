@@ -31,18 +31,54 @@ Value toString(const Value &x, keel::Allocator *mr)
         char buf[64];
         return keel::String::from(keel::format_f64_general_to(d, 6, buf));
     };
+    auto fmtIntElem = [](const Value &v, keel::usize idx) -> keel::String {
+        switch (v.type()) {
+            case ValueType::INT8:   return keel::format("{}", keel::as<keel::i64>(v.int8Data()[idx]));
+            case ValueType::INT16:  return keel::format("{}", keel::as<keel::i64>(v.int16Data()[idx]));
+            case ValueType::INT32:  return keel::format("{}", keel::as<keel::i64>(v.int32Data()[idx]));
+            case ValueType::INT64:  return keel::format("{}", v.int64Data()[idx]);
+            case ValueType::UINT8:  return keel::format("{}", keel::as<keel::u64>(v.uint8Data()[idx]));
+            case ValueType::UINT16: return keel::format("{}", keel::as<keel::u64>(v.uint16Data()[idx]));
+            case ValueType::UINT32: return keel::format("{}", keel::as<keel::u64>(v.uint32Data()[idx]));
+            case ValueType::UINT64: return keel::format("{}", v.uint64Data()[idx]);
+            default:                return {};
+        }
+    };
     if (x.isString())
         return x;
     if (x.isChar())
         return Value::stringScalar(x.asStringRef(), p);
-    if (x.isNumeric()) {
+    if (isIntegerType(x.type())) {
         if (x.isScalar())
-            return Value::stringScalar(fmtNum(x.toScalar()), p);
+            return Value::stringScalar(fmtIntElem(x, 0u).as_ref(), p);
+        auto result = Value::stringArray(x.dims().rows(), x.dims().cols(), p);
+        for (keel::usize i = 0u; i < x.numel(); ++i)
+            result.stringElemSet(i, fmtIntElem(x, i).as_ref());
+        return result;
+    }
+    if (x.isNumeric()) {
+        if (x.isScalar()) {
+            if (x.isComplex()) {
+                const keel::c64 c = x.toComplex();
+                if (keel::is_nan(c.real()) || keel::is_nan(c.imag()))
+                    return Value::stringMissing(p);
+                if (c.imag() != 0.0)
+                    throw Error("Cannot convert complex with nonzero imaginary part to string",
+                                0, 0, "string", "", "numkit:string:complexImag");
+                return Value::stringScalar(fmtNum(c.real()), p);
+            }
+            const keel::f64 d = x.toScalar();
+            return keel::is_nan(d) ? Value::stringMissing(p) : Value::stringScalar(fmtNum(d), p);
+        }
         auto result = Value::stringArray(x.dims().rows(), x.dims().cols(), p);
         if (x.isComplex()) {
             keel::ArenaTemp scratch = keel::get_scratch(p);
             const keel::ArrayRef<keel::c64> cd = x.viewComplex(scratch);
             for (keel::usize i = 0u; i < cd.size(); ++i) {
+                if (keel::is_nan(cd[i].real()) || keel::is_nan(cd[i].imag())) {
+                    result.stringSetMissing(i);
+                    continue;
+                }
                 if (cd[i].imag() != 0.0) {
                     throw Error("Cannot convert complex with nonzero imaginary part to string",
                                 0, 0, "string", "", "numkit:string:complexImag");
@@ -53,8 +89,12 @@ Value toString(const Value &x, keel::Allocator *mr)
         }
         keel::ArenaTemp scratch = keel::get_scratch(p);
         const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
-        for (keel::usize i = 0u; i < x.numel(); ++i)
-            result.stringElemSet(i, fmtNum(xv[i]));
+        for (keel::usize i = 0u; i < x.numel(); ++i) {
+            if (keel::is_nan(xv[i]))
+                result.stringSetMissing(i);
+            else
+                result.stringElemSet(i, fmtNum(xv[i]));
+        }
         return result;
     }
     if (x.isLogical())

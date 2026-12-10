@@ -180,67 +180,125 @@ void formatFiniteFloat(const ParsedSpec &ps, char conv, keel::f64 v, keel::Strin
     emitPaddedValue(out, signPrefix, body.as_ref(), 0u, ps, true);
 }
 
-void formatIntegerConv(keel::StringRef spec, char type, keel::f64 v, keel::String &out)
+void emitRadixInt(const ParsedSpec &ps, char type, keel::StringRef prefix,
+                  keel::u64 uv, keel::String &out)
 {
-    if (!keel::is_finite(v)) {
-        formatNonFinite(spec, v, out);
-        return;
-    }
-
-    const ParsedSpec ps = parsePrintfSpec(spec);
-    const bool whole = (v == keel::trunc(v)) && keel::abs(v) < 9.2e18;
-    if (!whole) {
-        formatFiniteFloat(ps, 'e', v, out);
-        return;
-    }
-
     char digBuf[96];
     keel::usize digLen = 0u;
-    keel::StringRef prefix = "";
-    bool zeroVal = false;
+    const bool zeroVal = (uv == 0ULL);
+    const keel::i32 base = (type == 'o') ? 8 : ((type == 'x' || type == 'X') ? 16 : 10);
+    if (!(ps.precision == 0 && zeroVal))
+        digLen = keel::format_u64(uv, base, type == 'X', digBuf, sizeof(digBuf));
 
-    if (type == 'd' || type == 'i') {
-        const keel::i64 iv = keel::as<keel::i64>(v);
-        zeroVal = (iv == 0);
-        const bool neg = (iv < 0);
-        const keel::u64 absU = neg
-            ? ((iv == keel::Limits<keel::i64>::kMin)
-                   ? (keel::as<keel::u64>(keel::Limits<keel::i64>::kMax) + 1ULL)
-                   : keel::as<keel::u64>(-iv))
-            : keel::as<keel::u64>(iv);
-        if (neg) prefix = "-";
-        else if (ps.plus) prefix = "+";
-        else if (ps.space) prefix = " ";
-        if (!(ps.precision == 0 && zeroVal))
-            digLen = keel::format_u64(absU, 10, false, digBuf, sizeof(digBuf));
-    } else {
-        const keel::u64 uv = keel::as<keel::u64>(keel::as<keel::i64>(v));
-        zeroVal = (uv == 0ULL);
-        const keel::i32 base = (type == 'o') ? 8 : ((type == 'x' || type == 'X') ? 16 : 10);
-        if (!(ps.precision == 0 && zeroVal))
-            digLen = keel::format_u64(uv, base, type == 'X', digBuf, sizeof(digBuf));
-        if (ps.alt) {
-            if (type == 'x' && !zeroVal) prefix = "0x";
-            else if (type == 'X' && !zeroVal) prefix = "0X";
-            else if (type == 'o' && (digLen == 0u || digBuf[0] != '0')) prefix = "0";
-        }
+    keel::StringRef effectivePrefix = prefix;
+    if (ps.alt && effectivePrefix.empty() && !zeroVal) {
+        if (type == 'x') effectivePrefix = "0x";
+        else if (type == 'X') effectivePrefix = "0X";
+        else if (type == 'o' && (digLen == 0u || digBuf[0] != '0')) effectivePrefix = "0";
     }
 
     const keel::usize precZeros =
         (ps.precision > 0 && keel::as<keel::usize>(ps.precision) > digLen)
             ? (keel::as<keel::usize>(ps.precision) - digLen)
             : 0u;
-    emitPaddedValue(out, prefix, keel::StringRef(digBuf, digLen), precZeros, ps, ps.precision < 0);
+    emitPaddedValue(out, effectivePrefix, keel::StringRef(digBuf, digLen),
+                    precZeros, ps, ps.precision < 0);
 }
 
-} // namespace
+void formatSignedInt(const ParsedSpec &ps, char type, keel::i64 iv, keel::String &out)
+{
+    if (type != 'd' && type != 'i') {
+        emitRadixInt(ps, type, "", keel::as<keel::u64>(iv), out);
+        return;
+    }
+    const bool neg = (iv < 0);
+    const keel::u64 absU = neg
+        ? ((iv == keel::Limits<keel::i64>::kMin)
+               ? (keel::as<keel::u64>(keel::Limits<keel::i64>::kMax) + 1ULL)
+               : keel::as<keel::u64>(-iv))
+        : keel::as<keel::u64>(iv);
+    keel::StringRef prefix = "";
+    if (neg) prefix = "-";
+    else if (ps.plus) prefix = "+";
+    else if (ps.space) prefix = " ";
+    emitRadixInt(ps, 'u', prefix, absU, out);
+}
 
-keel::String formatOnce(keel::StringRef fmt, keel::ArrayRef<Value> args, keel::usize argStart,
-                        bool literalWhenShort)
+void formatUnsignedInt(const ParsedSpec &ps, char type, keel::u64 uv, keel::String &out)
+{
+    keel::StringRef prefix = "";
+    if (type == 'd' || type == 'i') {
+        if (ps.plus) prefix = "+";
+        else if (ps.space) prefix = " ";
+    }
+    emitRadixInt(ps, (type == 'd' || type == 'i') ? 'u' : type, prefix, uv, out);
+}
+
+void formatIntegerConv(keel::StringRef spec, char type, const Value &arg, keel::String &out)
+{
+    const ParsedSpec ps = parsePrintfSpec(spec);
+    switch (arg.type()) {
+        case ValueType::INT8:   formatSignedInt(ps, type, keel::as<keel::i64>(arg.int8Data()[0]), out); return;
+        case ValueType::INT16:  formatSignedInt(ps, type, keel::as<keel::i64>(arg.int16Data()[0]), out); return;
+        case ValueType::INT32:  formatSignedInt(ps, type, keel::as<keel::i64>(arg.int32Data()[0]), out); return;
+        case ValueType::INT64:  formatSignedInt(ps, type, arg.int64Data()[0], out); return;
+        case ValueType::UINT8:  formatUnsignedInt(ps, type, keel::as<keel::u64>(arg.uint8Data()[0]), out); return;
+        case ValueType::UINT16: formatUnsignedInt(ps, type, keel::as<keel::u64>(arg.uint16Data()[0]), out); return;
+        case ValueType::UINT32: formatUnsignedInt(ps, type, keel::as<keel::u64>(arg.uint32Data()[0]), out); return;
+        case ValueType::UINT64: formatUnsignedInt(ps, type, arg.uint64Data()[0], out); return;
+        default: break;
+    }
+
+    const keel::f64 v = arg.toScalar();
+    if (!keel::is_finite(v)) {
+        formatNonFinite(spec, v, out);
+        return;
+    }
+
+    const bool isSignedConv = (type == 'd' || type == 'i');
+    const bool inRange = isSignedConv
+        ? (v >= -9223372036854775808.0 && v < 9223372036854775808.0)
+        : (v >= -9223372036854775808.0 && v < 18446744073709551616.0);
+    if (v != keel::trunc(v) || !inRange) {
+        formatFiniteFloat(ps, 'e', v, out);
+        return;
+    }
+
+    if (!isSignedConv && v >= 9223372036854775808.0)
+        formatUnsignedInt(ps, type, keel::as<keel::u64>(v), out);
+    else
+        formatSignedInt(ps, type, keel::as<keel::i64>(v), out);
+}
+
+Value extractScalarElem(const Value &a, keel::usize j, keel::Allocator *p)
+{
+    const ValueType t = a.type();
+    Value v = Value::matrixUninit(1u, 1u, (t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE) ? ValueType::DOUBLE : t, p);
+    switch (t) {
+        case ValueType::INT8:           v.dataMut<keel::i8>()[0] = a.int8Data()[j]; break;
+        case ValueType::INT16:          v.dataMut<keel::i16>()[0] = a.int16Data()[j]; break;
+        case ValueType::INT32:          v.dataMut<keel::i32>()[0] = a.int32Data()[j]; break;
+        case ValueType::INT64:          v.dataMut<keel::i64>()[0] = a.int64Data()[j]; break;
+        case ValueType::UINT8:          v.dataMut<keel::u8>()[0] = a.uint8Data()[j]; break;
+        case ValueType::UINT16:         v.dataMut<keel::u16>()[0] = a.uint16Data()[j]; break;
+        case ValueType::UINT32:         v.dataMut<keel::u32>()[0] = a.uint32Data()[j]; break;
+        case ValueType::UINT64:         v.dataMut<keel::u64>()[0] = a.uint64Data()[j]; break;
+        case ValueType::SINGLE:         v.dataMut<keel::f32>()[0] = a.singleData()[j]; break;
+        case ValueType::LOGICAL:        v.dataMut<keel::u8>()[0] = a.logicalData()[j]; break;
+        case ValueType::DOUBLE:         v.dataMut<keel::f64>()[0] = a.doubleData()[j]; break;
+        case ValueType::COMPLEX:        v.dataMut<keel::f64>()[0] = a.complexData()[j].real(); break;
+        case ValueType::COMPLEX_SINGLE: v.dataMut<keel::f64>()[0] = keel::as<keel::f64>(a.complexSingleData()[j].real()); break;
+        default:                        return Value::scalar(a.elemAsDouble(j), p);
+    }
+    return v;
+}
+
+keel::String formatPass(keel::StringRef fmt, keel::ArrayRef<Value> args,
+                        keel::usize &ai, keel::usize &ci,
+                        bool literalWhenShort, bool &exhausted, bool &usedPositional)
 {
     keel::String out;
     out.reserve(fmt.size());
-    keel::usize ai = argStart;
 
     for (keel::usize i = 0u; i < fmt.size(); ++i) {
         if (fmt[i] == '\\' && i + 1u < fmt.size()) {
@@ -260,9 +318,18 @@ keel::String formatOnce(keel::StringRef fmt, keel::ArrayRef<Value> args, keel::u
                 continue;
             }
 
-            const keel::usize start = i;
             ++i;
+            keel::usize argPos1 = 0u;
+            keel::usize dEnd = i;
+            while (dEnd < fmt.size() && isAsciiDigit(fmt[dEnd])) ++dEnd;
+            if (dEnd > i && dEnd < fmt.size() && fmt[dEnd] == '$') {
+                for (keel::usize d = i; d < dEnd; ++d)
+                    argPos1 = argPos1 * 10u + keel::as<keel::usize>(fmt[d] - '0');
+                i = dEnd + 1u;
+                usedPositional = true;
+            }
 
+            const keel::usize bodyStart = i;
             while (i < fmt.size()
                    && (fmt[i] == '-' || fmt[i] == '+' || fmt[i] == '0' || fmt[i] == ' '
                        || fmt[i] == '#'))
@@ -270,86 +337,99 @@ keel::String formatOnce(keel::StringRef fmt, keel::ArrayRef<Value> args, keel::u
             if (i < fmt.size() && fmt[i] == '*') {
                 ++i;
             } else {
-                while (i < fmt.size() && fmt[i] >= '0' && fmt[i] <= '9')
-                    ++i;
+                while (i < fmt.size() && isAsciiDigit(fmt[i])) ++i;
             }
             if (i < fmt.size() && fmt[i] == '.') {
                 ++i;
-                if (i < fmt.size() && fmt[i] == '*') {
-                    ++i;
-                } else {
-                    while (i < fmt.size() && fmt[i] >= '0' && fmt[i] <= '9')
-                        ++i;
-                }
+                if (i < fmt.size() && fmt[i] == '*') ++i;
+                else while (i < fmt.size() && isAsciiDigit(fmt[i])) ++i;
             }
-            while (i < fmt.size() && (fmt[i] == 'l' || fmt[i] == 'h'))
-                ++i;
-
-            if (i >= fmt.size())
-                break;
+            while (i < fmt.size() && (fmt[i] == 'l' || fmt[i] == 'h')) ++i;
+            if (i >= fmt.size()) break;
 
             const char type = fmt[i];
-            const keel::StringRef literalSpec = fmt.substr(start, i - start + 1u);
+            const keel::StringRef literalBody = fmt.substr(bodyStart, i - bodyStart + 1u);
 
             keel::SmallString<64> spec;
+            spec.push_back('%');
             bool inWidth = true;
-            for (keel::usize k = 0u; k < literalSpec.size(); ++k) {
-                if (literalSpec[k] == '.') inWidth = false;
-                if (literalSpec[k] == '*') {
-                    const keel::i64 w = (ai < args.size())
-                                        ? keel::as<keel::i64>(args[ai].toScalar())
-                                        : 0;
-                    if (ai < args.size()) ++ai;
-                    if (inWidth && w < 0) {
-                        spec.push_back('-');
-                        spec.append(keel::format("{}", -w));
-                    } else {
-                        spec.append(keel::format("{}", w));
+            for (keel::usize k = 0u; k < literalBody.size(); ++k) {
+                if (literalBody[k] == '.') inWidth = false;
+                if (literalBody[k] == '*') {
+                    keel::i64 w = 0;
+                    if (ai < args.size()) {
+                        w = keel::as<keel::i64>(args[ai].toScalar());
+                        ++ai;
+                        ci = 0u;
                     }
+                    if (inWidth && w < 0)
+                        spec.append(keel::format("{}", -w));
+                    else
+                        spec.append(keel::format("{}", w));
                 } else {
-                    spec.push_back(literalSpec[k]);
+                    spec.push_back(literalBody[k]);
                 }
+            }
+
+            Value val;
+            char chVal = '\0';
+            bool hasCh = false;
+            auto consumeArg = [&](bool wholeStr) -> bool {
+                if (argPos1 > 0u) {
+                    const keel::usize pi = argPos1 - 1u;
+                    if (pi >= args.size()) return false;
+                    val = args[pi];
+                    return true;
+                }
+                if (ai >= args.size()) return false;
+                const Value &cur = args[ai];
+                if (!wholeStr && cur.isChar()) {
+                    const char *cd = cur.charData();
+                    chVal = (cur.numel() == 0u || !cd) ? ' ' : cd[ci++];
+                    if (ci >= cur.numel()) { ++ai; ci = 0u; }
+                    hasCh = true;
+                    return true;
+                }
+                val = cur;
+                ++ai;
+                ci = 0u;
+                return true;
+            };
+
+            if (!consumeArg(type == 's')) {
+                if (!literalWhenShort) {
+                    exhausted = true;
+                    return out;
+                }
+                out.append(spec.as_ref());
+                continue;
             }
 
             if (type == 's') {
-                if (ai < args.size() && args[ai].isText())
-                    applyStringSpec(spec.as_ref(), args[ai].toString(), out);
-                else if (literalWhenShort && ai >= args.size())
-                    out.append(literalSpec);
-                ++ai;
+                if (val.isText())
+                    applyStringSpec(spec.as_ref(), val.toString(), out);
             } else if (type == 'c') {
-                if (ai < args.size()) {
-                    if (args[ai].isChar()) {
-                        const auto s = args[ai].toString();
-                        out.push_back(s.empty() ? ' ' : s[0]);
-                    } else {
-                        out.push_back(keel::as<char>(keel::as<keel::i32>(args[ai].toScalar())));
-                    }
-                } else if (literalWhenShort) {
-                    out.append(literalSpec);
+                if (hasCh) {
+                    out.push_back(chVal);
+                } else if (val.isChar()) {
+                    const auto s = val.toString();
+                    out.push_back(s.empty() ? ' ' : s[0]);
+                } else {
+                    out.push_back(keel::as<char>(keel::as<keel::i32>(val.toScalar())));
                 }
-                ++ai;
             } else if (type == 'd' || type == 'i' || type == 'u'
                        || type == 'x' || type == 'X' || type == 'o') {
-                if (ai < args.size())
-                    formatIntegerConv(spec.as_ref(), type, args[ai].toScalar(), out);
-                else if (literalWhenShort)
-                    out.append(literalSpec);
-                ++ai;
+                const Value vUse = hasCh ? Value::scalar(keel::as<keel::f64>(keel::as<keel::u8>(chVal))) : val;
+                formatIntegerConv(spec.as_ref(), type, vUse, out);
             } else if (type == 'f' || type == 'F' || type == 'e' || type == 'E'
                        || type == 'g' || type == 'G') {
-                if (ai < args.size()) {
-                    const keel::f64 v = args[ai].toScalar();
-                    if (!keel::is_finite(v)) {
-                        formatNonFinite(spec.as_ref(), v, out);
-                    } else {
-                        const ParsedSpec ps = parsePrintfSpec(spec.as_ref());
-                        formatFiniteFloat(ps, type, v, out);
-                    }
-                } else if (literalWhenShort) {
-                    out.append(literalSpec);
+                const keel::f64 v = hasCh ? keel::as<keel::f64>(keel::as<keel::u8>(chVal)) : val.toScalar();
+                if (!keel::is_finite(v)) {
+                    formatNonFinite(spec.as_ref(), v, out);
+                } else {
+                    const ParsedSpec ps = parsePrintfSpec(spec.as_ref());
+                    formatFiniteFloat(ps, type, v, out);
                 }
-                ++ai;
             } else {
                 out.append(spec.as_ref());
             }
@@ -361,6 +441,16 @@ keel::String formatOnce(keel::StringRef fmt, keel::ArrayRef<Value> args, keel::u
     return out;
 }
 
+} // namespace
+
+keel::String formatOnce(keel::StringRef fmt, keel::ArrayRef<Value> args, keel::usize argStart,
+                        bool literalWhenShort)
+{
+    keel::usize ai = argStart, ci = 0u;
+    bool exhausted = false, usedPos = false;
+    return formatPass(fmt, args, ai, ci, literalWhenShort, exhausted, usedPos);
+}
+
 keel::usize countFormatSpecs(keel::StringRef fmt)
 {
     keel::usize n = 0u;
@@ -368,6 +458,9 @@ keel::usize countFormatSpecs(keel::StringRef fmt)
         if (fmt[i] != '%') continue;
         if (i + 1u < fmt.size() && fmt[i + 1u] == '%') { ++i; continue; }
         ++i;
+        keel::usize dEnd = i;
+        while (dEnd < fmt.size() && isAsciiDigit(fmt[dEnd])) ++dEnd;
+        if (dEnd > i && dEnd < fmt.size() && fmt[dEnd] == '$') i = dEnd + 1u;
         while (i < fmt.size()
                && (fmt[i] == '-' || fmt[i] == '+' || fmt[i] == '0' || fmt[i] == ' '
                    || fmt[i] == '#'))
@@ -409,29 +502,21 @@ keel::String formatCyclic(keel::StringRef fmt, keel::ArrayRef<Value> args,
             continue;
         }
         const keel::usize n = a.numel();
-        for (keel::usize j = 0u; j < n; ++j) {
-            keel::f64 v = 0.0;
-            if (a.type() == ValueType::DOUBLE) v = a.doubleData()[j];
-            else if (a.isLogical()) v = a.logicalData()[j] ? 1.0 : 0.0;
-            else if (a.type() == ValueType::COMPLEX) v = a.complexData()[j].real();
-            else if (a.type() == ValueType::COMPLEX_SINGLE)
-                v = keel::as<keel::f64>(a.complexSingleData()[j].real());
-            else v = a.elemAsDouble(j);
-            stream.push_back(Value::scalar(v, p));
-        }
+        for (keel::usize j = 0u; j < n; ++j)
+            stream.push_back(extractScalarElem(a, j, p));
     }
 
     const keel::usize nSpecs = countFormatSpecs(fmt);
-    if (nSpecs == 0u || stream.size() <= nSpecs)
+    if (nSpecs == 0u)
         return formatOnce(fmt, keel::ArrayRef<Value>{stream.data(), stream.size()}, 0u);
 
     keel::String out;
-    keel::usize pos = 0u;
-    while (pos < stream.size()) {
-        const keel::usize end = keel::min(pos + nSpecs, stream.size());
-        out.append(formatOnce(fmt, keel::ArrayRef<Value>{stream.data() + pos, end - pos}, 0u));
-        pos = end;
-    }
+    keel::usize ai = 0u, ci = 0u;
+    bool exhausted = false, usedPos = false;
+    do {
+        out.append(formatPass(fmt, keel::ArrayRef<Value>{stream.data(), stream.size()},
+                              ai, ci, stream.empty(), exhausted, usedPos));
+    } while (!exhausted && !usedPos && ai < stream.size());
     return out;
 }
 

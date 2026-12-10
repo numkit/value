@@ -1,5 +1,6 @@
 #include "value_internal.hpp"
 #include "value_assign_detail.hpp"
+#include <numkit/value/sparse_ops.hpp>
 
 namespace numkit {
 
@@ -9,6 +10,11 @@ void Value::indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
 {
     Value selfCopy;
     const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+
+    if (isSparse()) {
+        sparseIndexSet2D(*this, rowIdx, nrows, colIdx, ncols, rhs);
+        return;
+    }
 
     if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
         promoteToComplex();
@@ -149,6 +155,11 @@ void Value::indexSet3D(const keel::usize *rowIdx, keel::usize nrows,
 {
     Value selfCopy;
     const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+
+    if (isSparse()) {
+        sparseIndexSet2D(*this, rowIdx, nrows, colIdx, ncols, rhs);
+        return;
+    }
 
     if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
         promoteToComplex();

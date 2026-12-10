@@ -21,7 +21,7 @@ inline keel::i32 firstNonSingletonDim(const Value &x)
     const auto &d = x.dims();
     const keel::i32 nd = d.ndim();
     for (keel::i32 i = 0; i < nd; ++i) {
-        if (d.dim(i) > 1u) return i + 1;
+        if (d.dim(i) != 1u) return i + 1;
     }
     return 1;
 }
@@ -56,6 +56,46 @@ struct BnoExtent {
     keel::usize N = 1u;
     keel::usize O = 1u;
 };
+
+inline Value makeFilledReductionScalar(ValueType t, keel::f64 fillVal, keel::Allocator *mr)
+{
+    if (t == ValueType::DOUBLE) return Value::scalar(fillVal, mr);
+    if (t == ValueType::LOGICAL) return Value::logicalScalar(fillVal != 0.0, mr);
+    if (t == ValueType::COMPLEX) return Value::complexScalar(keel::c64(fillVal, 0.0), mr);
+    if (t == ValueType::COMPLEX_SINGLE)
+        return Value::complexSingleScalar(keel::as<keel::f32>(fillVal), 0.0f, mr);
+    Value v = Value::matrix(1u, 1u, t, mr);
+    v.indexSet(nullptr, 1u, Value::scalar(fillVal, mr));
+    return v;
+}
+
+inline Value emptyReductionResult(const Value &x, keel::i32 dimArg, ValueType outType,
+                                  keel::f64 fillVal, keel::Allocator *mr)
+{
+    const auto &dd = x.dims();
+    if (dimArg <= 0 && dd.ndim() <= 2 && dd.rows() == 0u && dd.cols() == 0u)
+        return makeFilledReductionScalar(outType, fillVal, mr);
+
+    const keel::i32 redDim = (dimArg <= 0) ? firstNonSingletonDim(x) : dimArg;
+    const keel::i32 nd = keel::max<keel::i32>(2, dd.ndim());
+    keel::usize outDims[Dims::kMaxRank];
+    for (keel::i32 i = 0; i < nd; ++i)
+        outDims[i] = (i + 1 == redDim) ? 1u : dd.dim(i);
+
+    Value out = Value::matrixND(outDims, nd, outType, mr);
+    const keel::usize n = out.numel();
+    if (n > 0u && fillVal != 0.0) {
+        if (outType == ValueType::DOUBLE)
+            keel::fill_n(out.doubleDataMut(), n, fillVal);
+        else if (outType == ValueType::SINGLE)
+            keel::fill_n(out.singleDataMut(), n, keel::as<keel::f32>(fillVal));
+        else if (outType == ValueType::LOGICAL)
+            keel::fill_n(out.logicalDataMut(), n, keel::u8{1u});
+        else
+            out.indexSet(nullptr, n, Value::scalar(fillVal, mr));
+    }
+    return out;
+}
 
 inline BnoExtent bnoExtentForDim(const Dims &d, keel::i32 dim) noexcept
 {

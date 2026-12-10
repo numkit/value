@@ -1,5 +1,7 @@
 #include <numkit/value/value.hpp>
+#include <numkit/value/sparse_ops.hpp>
 
+#include <keel/algo.h>
 #include <keel/math.h>
 
 namespace numkit {
@@ -419,6 +421,203 @@ void Value::fillDimsOutputs(keel::ArrayRef<keel::usize> dims, keel::usize nargou
         const keel::usize d = (i < dims.size()) ? dims[i] : 1u;
         outs[i] = scalar(keel::as<keel::f64>(d), alloc);
     }
+}
+
+template <class Src>
+static void copyCastDouble(const Src *s, keel::f64 *dst, keel::usize n) noexcept
+{
+    for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i]);
+}
+
+void Value::copyAsDouble(keel::f64 *dst) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return;
+    if (isSparse()) {
+        sparseCopyAsDouble(*this, dst);
+        return;
+    }
+    switch (type()) {
+    case ValueType::DOUBLE:  keel::copy_n(doubleData(), n, dst); return;
+    case ValueType::SINGLE:  copyCastDouble(singleData(), dst, n); return;
+    case ValueType::INT8:    copyCastDouble(int8Data(), dst, n); return;
+    case ValueType::INT16:   copyCastDouble(int16Data(), dst, n); return;
+    case ValueType::INT32:   copyCastDouble(int32Data(), dst, n); return;
+    case ValueType::INT64:   copyCastDouble(int64Data(), dst, n); return;
+    case ValueType::UINT8:   copyCastDouble(uint8Data(), dst, n); return;
+    case ValueType::UINT16:  copyCastDouble(uint16Data(), dst, n); return;
+    case ValueType::UINT32:  copyCastDouble(uint32Data(), dst, n); return;
+    case ValueType::UINT64:  copyCastDouble(uint64Data(), dst, n); return;
+    case ValueType::LOGICAL: {
+        const keel::u8 *s = logicalData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = (s[i] != 0u) ? 1.0 : 0.0;
+        return;
+    }
+    case ValueType::CHAR: {
+        const char *s = charData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(keel::as<keel::u8>(s[i]));
+        return;
+    }
+    case ValueType::COMPLEX: {
+        const keel::c64 *s = complexData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = s[i].real();
+        return;
+    }
+    case ValueType::COMPLEX_SINGLE: {
+        const keel::c32 *s = complexSingleData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(s[i].real());
+        return;
+    }
+    default:
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = elemAsDouble(i);
+        return;
+    }
+}
+
+template <class C, class RealT>
+static void copyAsComplexTyped(const Value &v, C *dst)
+{
+    const keel::usize n = v.numel();
+    if (n == 0u) return;
+    if (v.isSparse()) {
+        if constexpr (keel::IsSame<C, keel::c64>) {
+            sparseCopyAsComplex(v, dst);
+        } else {
+            auto scratch = keel::get_scratch();
+            auto tmp = scratch.alloc_slice<keel::c64>(n);
+            sparseCopyAsComplex(v, tmp.data());
+            for (keel::usize i = 0u; i < n; ++i)
+                dst[i] = C(keel::as<RealT>(tmp[i].real()), keel::as<RealT>(tmp[i].imag()));
+        }
+        return;
+    }
+    if (v.type() == ValueType::COMPLEX) {
+        if constexpr (keel::IsSame<C, keel::c64>) {
+            keel::copy_n(v.complexData(), n, dst);
+        } else {
+            const keel::c64 *s = v.complexData();
+            for (keel::usize i = 0u; i < n; ++i)
+                dst[i] = C(keel::as<RealT>(s[i].real()), keel::as<RealT>(s[i].imag()));
+        }
+        return;
+    }
+    if (v.type() == ValueType::COMPLEX_SINGLE) {
+        if constexpr (keel::IsSame<C, keel::c32>) {
+            keel::copy_n(v.complexSingleData(), n, dst);
+        } else {
+            const keel::c32 *s = v.complexSingleData();
+            for (keel::usize i = 0u; i < n; ++i)
+                dst[i] = C(keel::as<RealT>(s[i].real()), keel::as<RealT>(s[i].imag()));
+        }
+        return;
+    }
+    if (v.type() == ValueType::DOUBLE) {
+        const keel::f64 *s = v.doubleData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = C(keel::as<RealT>(s[i]), RealT{0});
+        return;
+    }
+    if (v.type() == ValueType::SINGLE) {
+        const keel::f32 *s = v.singleData();
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = C(keel::as<RealT>(s[i]), RealT{0});
+        return;
+    }
+    auto scratch = keel::get_scratch();
+    const auto dv = v.viewDouble(scratch);
+    for (keel::usize i = 0u; i < n; ++i) dst[i] = C(keel::as<RealT>(dv[i]), RealT{0});
+}
+
+void Value::copyAsComplex(keel::c64 *dst) const
+{
+    copyAsComplexTyped<keel::c64, keel::f64>(*this, dst);
+}
+void Value::copyAsComplexSingle(keel::c32 *dst) const
+{
+    copyAsComplexTyped<keel::c32, keel::f32>(*this, dst);
+}
+
+void Value::copyAsSingle(keel::MutArrayRef<keel::f32> dst) const
+{
+    const keel::usize n = keel::min(numel(), dst.size());
+    if (n == 0u) return;
+    keel::f32 *od = dst.data();
+    if (type() == ValueType::SINGLE && !isSparse()) {
+        keel::copy_n(singleData(), n, od);
+        return;
+    }
+    auto scratch = keel::get_scratch();
+    const auto dv = viewDouble(scratch);
+    for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::f32>(dv[i]);
+}
+
+void Value::copyAsLogicalBytes(keel::MutArrayRef<keel::u8> dst) const
+{
+    const keel::usize n = keel::min(numel(), dst.size());
+    if (n == 0u) return;
+    keel::u8 *od = dst.data();
+    if (isSparse()) {
+        sparseCopyAsLogicalBytes(*this, od, n);
+        return;
+    }
+    if (type() == ValueType::LOGICAL) {
+        const keel::u8 *s = logicalData();
+        for (keel::usize i = 0u; i < n; ++i) od[i] = (s[i] != 0u) ? 1u : 0u;
+        return;
+    }
+    if (type() == ValueType::UINT8) {
+        const keel::u8 *s = uint8Data();
+        for (keel::usize i = 0u; i < n; ++i) od[i] = (s[i] != 0u) ? 1u : 0u;
+        return;
+    }
+    auto scratch = keel::get_scratch();
+    const auto dv = viewDouble(scratch);
+    for (keel::usize i = 0u; i < n; ++i) od[i] = (dv[i] != 0.0) ? 1u : 0u;
+}
+
+void Value::copyAsInt32(keel::MutArrayRef<keel::i32> dst) const
+{
+    const keel::usize n = keel::min(numel(), dst.size());
+    if (n == 0u) return;
+    keel::i32 *od = dst.data();
+    if (type() == ValueType::INT32 && !isSparse()) {
+        keel::copy_n(int32Data(), n, od);
+        return;
+    }
+    auto scratch = keel::get_scratch();
+    const auto dv = viewDouble(scratch);
+    for (keel::usize i = 0u; i < n; ++i) od[i] = keel::as<keel::i32>(dv[i]);
+}
+
+keel::ArrayRef<keel::f64> Value::viewDouble(keel::ArenaTemp &scratch) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return {};
+    if (type() == ValueType::DOUBLE && !isSparse())
+        return keel::ArrayRef<keel::f64>(doubleData(), n);
+    auto buf = scratch.alloc_slice<keel::f64>(n);
+    copyAsDouble(buf.data());
+    return buf.as_ref();
+}
+
+keel::ArrayRef<keel::c64> Value::viewComplex(keel::ArenaTemp &scratch) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return {};
+    if (type() == ValueType::COMPLEX && !isSparse())
+        return keel::ArrayRef<keel::c64>(complexData(), n);
+    auto buf = scratch.alloc_slice<keel::c64>(n);
+    copyAsComplex(buf.data());
+    return buf.as_ref();
+}
+
+keel::ArrayRef<keel::c32> Value::viewComplexSingle(keel::ArenaTemp &scratch) const
+{
+    const keel::usize n = numel();
+    if (n == 0u) return {};
+    if (type() == ValueType::COMPLEX_SINGLE && !isSparse())
+        return keel::ArrayRef<keel::c32>(complexSingleData(), n);
+    auto buf = scratch.alloc_slice<keel::c32>(n);
+    copyAsComplexSingle(buf.data());
+    return buf.as_ref();
 }
 
 } // namespace numkit

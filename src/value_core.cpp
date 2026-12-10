@@ -35,11 +35,15 @@ Value::Value(const Value &o)
 Value &Value::operator=(const Value &o)
 {
     if (this != &o) {
+        // Capture and retain source BEFORE releasing `*this`: `o` may live
+        // inside `*this`'s heap storage (e.g., `v = v.cellAt(0)`).
+        const keel::f64 newScalar = o.scalar_;
+        HeapObject *newHeap = o.heap_;
+        if (o.isHeap())
+            newHeap->addRef();
         releaseHeap();
-        scalar_ = o.scalar_;
-        heap_ = o.heap_;
-        if (isHeap())
-            heap_->addRef();
+        scalar_ = newScalar;
+        heap_ = newHeap;
     }
     return *this;
 }
@@ -53,11 +57,15 @@ Value::Value(Value &&o) noexcept
 Value &Value::operator=(Value &&o) noexcept
 {
     if (this != &o) {
-        releaseHeap();
-        scalar_ = o.scalar_;
-        heap_ = o.heap_;
+        // Detach source state before releasing `*this` so moving a child
+        // element out of `*this` stays valid after `releaseHeap()`.
+        const keel::f64 newScalar = o.scalar_;
+        HeapObject *newHeap = o.heap_;
         o.heap_ = emptyTag();
         o.scalar_ = 0.0;
+        releaseHeap();
+        scalar_ = newScalar;
+        heap_ = newHeap;
     }
     return *this;
 }
@@ -363,6 +371,16 @@ Value Value::stringScalar(keel::StringRef s, keel::Allocator *mr)
     h->type = ValueType::STRING;
     h->dims = {1, 1};
     h->cellData = h->allocNew<keel::Array<Value>>(1, Value::fromString(s, h->alloc), h->alloc);
+    m.heap_ = h.release();
+    return m;
+}
+Value Value::stringMissing(keel::Allocator *mr)
+{
+    Value m;
+    HeapGuard h(HeapObject::create(mr));
+    h->type = ValueType::STRING;
+    h->dims = {1, 1};
+    h->cellData = h->allocNew<keel::Array<Value>>(1, Value(), h->alloc);
     m.heap_ = h.release();
     return m;
 }

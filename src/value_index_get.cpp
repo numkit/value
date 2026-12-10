@@ -1,4 +1,5 @@
 #include "value_internal.hpp"
+#include <numkit/value/sparse_ops.hpp>
 
 namespace numkit {
 
@@ -6,6 +7,8 @@ namespace numkit {
 // CELL: always returns sub-cell (even for count==1), matching MATLAB c(i) semantics.
 Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Allocator *mr) const
 {
+    if (isSparse())
+        return sparseIndexGet1D(*this, indices, count, Dims(), mr);
     // For non-CELL scalar result, return a scalar value (narrow a complex
     // element whose imaginary part is zero — MATLAB: isreal(z(k)) per element).
     if (count == 1 && type() != ValueType::CELL)
@@ -68,7 +71,7 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
         // into a fresh string array of the result shape. See BUGS.md #7.
         auto result = Value::stringArray(rr, cc, mr);
         for (keel::usize i = 0; i < count; ++i)
-            result.stringElemSet(i, stringElem(indices[i]));
+            result.copyStringSlot(i, *this, indices[i]);
         return result;
     }
     case ValueType::STRUCT: {
@@ -110,6 +113,24 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
 // avoids redundant mem_zero, and allocates the final MATLAB shape directly.
 Value Value::indexGetByDouble(const Value &idx, keel::Allocator *mr) const
 {
+    if (isSparse()) {
+        const keel::usize count = idx.numel();
+        const keel::f64 *ixd = idx.doubleData();
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto ids = scratch.alloc_slice<keel::usize>(count);
+        for (keel::usize i = 0u; i < count; ++i)
+            ids[i] = Value::checkedScalarIndex(ixd[i]);
+        const bool mvIsNonScalarVec = !dims().is3D() && dims().ndim() == 2
+            && ((dims().rows() == 1 && dims().cols() > 1)
+                || (dims().cols() == 1 && dims().rows() > 1));
+        const bool ixIsVec = !idx.dims().is3D() && idx.dims().ndim() == 2
+            && (idx.dims().rows() == 1 || idx.dims().cols() == 1);
+        Dims shape = (!mvIsNonScalarVec || !ixIsVec)
+            ? idx.dims()
+            : Dims((dims().cols() == 1 && dims().rows() > 1) ? count : 1u,
+                   (dims().cols() == 1 && dims().rows() > 1) ? 1u : count);
+        return sparseIndexGet1D(*this, ids.data(), count, shape, mr);
+    }
     const keel::usize count = idx.numel();
     const bool mvIsNonScalarVec = !dims().is3D() && dims().ndim() == 2
         && ((dims().rows() == 1 && dims().cols() > 1)
@@ -259,6 +280,8 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
                           const keel::usize *colIdx, keel::usize ncols,
                           keel::Allocator *mr) const
 {
+    if (isSparse())
+        return sparseIndexGet2D(*this, rowIdx, nrows, colIdx, ncols, mr);
     // Scalar shortcut for non-CELL types
     if (nrows == 1 && ncols == 1 && type() != ValueType::CELL) {
         keel::usize idx = dims().sub2ind(subIdx(rowIdx, 0), subIdx(colIdx, 0));
@@ -276,15 +299,11 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
         return result;
     }
     if (t == ValueType::STRING) {
-        // String 2-D slice: copy strings element-by-element. STRING
-        // elements live in cellData, not a contiguous byte buffer, so the
-        // memcpy fast path doesn't apply. See BUGS.md #7.
         auto &d = dims();
         auto result = Value::stringArray(nrows, ncols, mr);
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
-                result.stringElemSet(c * nrows + r,
-                                      stringElem(d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c))));
+                result.copyStringSlot(c * nrows + r, *this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
         return result;
     }
     if (t == ValueType::STRUCT) {

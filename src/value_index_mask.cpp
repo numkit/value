@@ -168,7 +168,7 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
         keel::usize k = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (mask[i])
-                result.stringElemSet(k++, stringElem(i));
+                result.copyStringSlot(k++, *this, i);
         return result;
     }
     case ValueType::STRUCT: {

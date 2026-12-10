@@ -391,8 +391,14 @@ Value structure(keel::ArrayRef<Value> nameValuePairs, keel::Allocator *mr)
     for (keel::usize i = 0u; i + 1u < nameValuePairs.size(); i += 2u) {
         const keel::StringRef fname = nameValuePairs[i].asStringRef();
         const Value &v = nameValuePairs[i + 1u];
-        if (v.isCell() && v.numel() != 1u) for (keel::usize k = 0u; k < arrRows * arrCols; ++k) s.setField(k, fname, v.cellAt(k));
-        else                               s.setFieldAll(fname, v.isCell() ? v.cellAt(0u) : v);
+        if (v.isCell() && v.numel() != 1u) {
+            if (arrRows == 0u || arrCols == 0u)
+                s.setFieldAll(fname, Value::Empty);
+            else
+                for (keel::usize k = 0u; k < arrRows * arrCols; ++k) s.setField(k, fname, v.cellAt(k));
+        } else {
+            s.setFieldAll(fname, v.isCell() ? v.cellAt(0u) : v);
+        }
     }
     return s;
 }

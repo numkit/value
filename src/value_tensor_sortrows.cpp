@@ -462,6 +462,11 @@ void sortrows(const Value &x, keel::ArrayRef<Value> opts, keel::MutArrayRef<Valu
 
 Value issortedrows(const Value &x, keel::Allocator *mr)
 {
+    return issortedrows(x, keel::ArrayRef<Value>{}, mr);
+}
+
+Value issortedrows(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
+{
     if (x.isEmpty() || x.isScalar())
         return Value::logicalScalar(true, mr);
     const auto &d = x.dims();
@@ -470,18 +475,45 @@ Value issortedrows(const Value &x, keel::Allocator *mr)
     const keel::usize R = d.rows(), C = d.cols();
     if (R < 2u) return Value::logicalScalar(true, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<keel::i32> keys(scratch.allocator());
+    if (!opts.empty() && !opts[0].isText() && !opts[0].isCell()) {
+        const auto cv = opts[0].viewDouble(scratch);
+        keys.reserve(cv.size());
+        for (keel::f64 v : cv)
+            keys.push_back(keel::as<keel::i32>(v));
+    } else {
+        keys.reserve(C);
+        for (keel::usize c = 0u; c < C; ++c)
+            keys.push_back(keel::as<keel::i32>(c + 1u));
+    }
+    bool forceDesc = false, hasDir = false;
+    if (opts.size() >= 1u && opts.back().isText()) {
+        const keel::String ds = opts.back().toString();
+        if (ds.equals_ignore_ascii_case("descend")) { forceDesc = true; hasDir = true; }
+        else if (ds.equals_ignore_ascii_case("ascend")) { forceDesc = false; hasDir = true; }
+    }
     const keel::ArrayRef<keel::f64> dv = x.viewDouble(scratch);
     const keel::f64 *p = dv.data();
     auto getElem = [&](keel::usize row, keel::usize col) { return p[col * R + row]; };
     for (keel::usize i = 1u; i < R; ++i) {
-        for (keel::usize c = 0u; c < C; ++c) {
+        for (keel::usize ki = 0u; ki < keys.size(); ++ki) {
+            const keel::i32 rawCol = keys[ki];
+            if (rawCol == 0) continue;
+            const bool desc = hasDir ? forceDesc : (rawCol < 0);
+            const keel::usize c = keel::as<keel::usize>(rawCol < 0 ? -rawCol : rawCol) - 1u;
+            if (c >= C)
+                throw Error("issortedrows: column index out of range");
             const keel::f64 a = getElem(i - 1u, c);
             const keel::f64 b = getElem(i, c);
             if (keel::is_nan(a) || keel::is_nan(b))
                 return Value::logicalScalar(false, mr);
-            if (a < b) break;
-            if (a > b)
-                return Value::logicalScalar(false, mr);
+            if (!desc) {
+                if (a < b) break;
+                if (a > b) return Value::logicalScalar(false, mr);
+            } else {
+                if (a > b) break;
+                if (a < b) return Value::logicalScalar(false, mr);
+            }
         }
     }
     return Value::logicalScalar(true, mr);

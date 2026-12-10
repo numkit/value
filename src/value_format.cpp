@@ -1,4 +1,5 @@
 #include "value_internal.hpp"
+#include <numkit/value/sparse_ops.hpp>
 
 namespace numkit {
 
@@ -16,6 +17,10 @@ keel::String Value::debugString(keel::Allocator *alloc) const
 {
     keel::String os(alloc);
     ValueType t = type();
+    if (isSparse()) {
+        keel::format_into(os, "sparse {} [{}x{}] (nnz={})", mtypeName(t), dims().rows(), dims().cols(), sparseNnz());
+        return os;
+    }
     keel::format_into(os, "{} [{}x{}", mtypeName(t), dims().rows(), dims().cols());
     if (dims().is3D())
         keel::format_into(os, "x{}", dims().pages());
@@ -266,7 +271,9 @@ keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
 
     ValueType t = type();
 
-    switch (t) {
+    if (isSparse()) {
+        sparseFormatDisplay(*this, os);
+    } else switch (t) {
     case ValueType::DOUBLE: {
         if (isScalar()) {
             keel::format_into(os, "   {}\n", fmtDoubleWithStyle(toScalar(), fmt.style, false));

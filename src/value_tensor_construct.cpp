@@ -277,6 +277,53 @@ void size(const Value &x, const Value &dim, keel::MutArrayRef<Value> outs, keel:
         outs[0] = size(x, mr);
 }
 
+void size(const Value &x, keel::ArrayRef<Value> dims, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    if (dims.empty()) {
+        size(x, Value{}, outs, mr);
+        return;
+    }
+    if (dims.size() == 1u) {
+        const Value &d0 = dims[0];
+        if (d0.numel() <= 1u) {
+            size(x, d0, outs, mr);
+            return;
+        }
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const keel::ArrayRef<keel::f64> dv = d0.viewDouble(scratch);
+        const keel::usize m = dv.size();
+        if (outs.size() > 1u) {
+            argcheck::checkNargout(outs.size(), m, "size");
+            for (keel::usize i = 0u; i < outs.size(); ++i) {
+                const keel::i32 d = argcheck::dimArg(Value::scalar(dv[i], scratch.allocator()), "size");
+                outs[i] = size(x, d, mr);
+            }
+            return;
+        }
+        Value out = Value::matrix(1u, m, ValueType::DOUBLE, mr);
+        keel::f64 *dst = out.doubleDataMut();
+        for (keel::usize i = 0u; i < m; ++i) {
+            const keel::i32 d = argcheck::dimArg(Value::scalar(dv[i], scratch.allocator()), "size");
+            dst[i] = keel::as<keel::f64>(x.dims().dimSize(d - 1));
+        }
+        if (!outs.empty()) outs[0] = keel::move(out);
+        return;
+    }
+    const keel::usize m = dims.size();
+    if (outs.size() > 1u) {
+        if (outs.size() > m)
+            argcheck::checkNargout(outs.size(), m, "size");
+        for (keel::usize i = 0u; i < outs.size(); ++i)
+            outs[i] = size(x, argcheck::dimArg(dims[i], "size"), mr);
+        return;
+    }
+    Value out = Value::matrix(1u, m, ValueType::DOUBLE, mr);
+    keel::f64 *dst = out.doubleDataMut();
+    for (keel::usize i = 0u; i < m; ++i)
+        dst[i] = keel::as<keel::f64>(x.dims().dimSize(argcheck::dimArg(dims[i], "size") - 1));
+    if (!outs.empty()) outs[0] = keel::move(out);
+}
+
 keel::Tuple<Value, Value> sizePair(const Value &x, keel::Allocator *mr)
 {
     const auto &dims = x.dims();

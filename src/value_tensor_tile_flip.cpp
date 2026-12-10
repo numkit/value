@@ -3,6 +3,7 @@
 // Pure L0 flip, fliplr, flipud, rot90, repmat, and repelem operations over numkit::Value.
 
 #include <numkit/value/tensor_ops.hpp>
+#include <numkit/value/sparse_ops.hpp>
 #include "value_tensor_internal.hpp"
 
 #include <keel/arena.h>
@@ -727,6 +728,8 @@ Value transpose2D(const Value &x, const char *fnName, keel::Allocator *mr)
     if (x.dims().is3D() || x.dims().ndim() > 3)
         throw Error("transpose is not defined for N-D arrays",
                     0, 0, fnName, "", "numkit:transpose:3DInput");
+    if (x.isSparse())
+        return sparseTranspose(x, false, mr);
     const keel::usize rows = x.dims().rows(), cols = x.dims().cols();
     const ValueType t = x.type();
 

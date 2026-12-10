@@ -61,6 +61,7 @@ struct SizeSpec {
 struct ScanfOut {
     keel::usize count = 0u;
     keel::usize bytesConsumed = 0u;
+    bool mismatch = false;
 };
 
 /// Parse `input` per `fmt` cyclically up to `sz`, writing shaped output(s) into `outs`.

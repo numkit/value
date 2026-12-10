@@ -37,10 +37,14 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
         dst.charDataMut()[idx] = detail::convertBufferElem<char>(val.elemAsDouble(valIdx));
         break;
     case ValueType::CELL:
+        if (!val.isCell())
+            throw numkit::Error(
+                keel::format_small<96>("Conversion to cell from {} is not possible",
+                                       mtypeName(val.type())).c_str());
         dst.cellAt(idx) = val.cellAt(valIdx);
         break;
     case ValueType::STRING:
-        if (val.isString())    dst.stringElemSet(idx, val.stringElemRef(valIdx));
+        if (val.isString())    dst.copyStringSlot(idx, val, valIdx);
         else if (val.isChar()) dst.stringElemSet(idx, val.asStringRef());
         else                   dst.stringElemSet(idx, val.toString());
         break;
@@ -86,10 +90,14 @@ inline void writeScalar(Value &dst, keel::usize idx, const Value &val)
         dst.charDataMut()[idx] = detail::convertBufferElem<char>(val.toScalar());
         break;
     case ValueType::CELL:
-        dst.cellAt(idx) = val.isCell() ? val.cellAt(0) : val;
+        if (!val.isCell())
+            throw numkit::Error(
+                keel::format_small<96>("Conversion to cell from {} is not possible",
+                                       mtypeName(val.type())).c_str());
+        dst.cellAt(idx) = val.cellAt(0);
         break;
     case ValueType::STRING:
-        if (val.isString())    dst.stringElemSet(idx, val.stringElemRef(0));
+        if (val.isString())    dst.copyStringSlot(idx, val, 0);
         else if (val.isChar()) dst.stringElemSet(idx, val.asStringRef());
         else                   dst.stringElemSet(idx, val.toString());
         break;

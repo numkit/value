@@ -25,7 +25,7 @@ Dims::Dims(keel::usize r, keel::usize c) : heap_(nullptr), nd_(2)
     inline_[3] = 1;
 }
 
-Dims::Dims(keel::usize r, keel::usize c, keel::usize p) : heap_(nullptr), nd_(3)
+Dims::Dims(keel::usize r, keel::usize c, keel::usize p) : heap_(nullptr), nd_(p == 1u ? 2 : 3)
 {
     inline_[0] = r;
     inline_[1] = c;
@@ -40,6 +40,8 @@ Dims::Dims(const keel::usize *dims, keel::i32 nd) : heap_(nullptr)
 
 void Dims::setND(const keel::usize *dims, keel::i32 nd)
 {
+    while (nd > 2 && dims[nd - 1] == 1u)
+        --nd;
     if (nd < 1) nd = 1;
     if (nd > kMaxRank)
         throw numkit::Error(
@@ -154,7 +156,7 @@ keel::i32 Dims::firstNonSingletonDim() const noexcept
 {
     const keel::i32 n = ndim();
     for (keel::i32 k = 0; k < n; ++k) {
-        if (dim(k) > 1u) return k + 1;
+        if (dim(k) != 1u) return k + 1;
     }
     return 1;
 }

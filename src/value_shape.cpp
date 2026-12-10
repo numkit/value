@@ -1,4 +1,5 @@
 #include "value_internal.hpp"
+#include <numkit/value/sparse_ops.hpp>
 
 namespace numkit {
 
@@ -7,6 +8,8 @@ Value Value::reshape(keel::usize rows, keel::usize cols, keel::Allocator *mr) co
 {
     if (checkedMulSize(rows, cols) != numel())
         throw numkit::Error("reshape: number of elements must not change");
+    if (isSparse())
+        return sparseReshape(*this, rows, cols, mr);
     if (numel() == 1)
         return *this;  // 1x1 reshape is a no-op (matrix(1,1,DOUBLE) is inline, no buffer)
     if (isObject())
@@ -75,6 +78,8 @@ Value Value::reshapeDims(const Dims &newDims, keel::Allocator *mr) const
         throw numkit::Error("To RESHAPE the number of elements must not change");
     if (newDims.ndim() <= 2)
         return reshape(newDims.rows(), newDims.cols(), mr);
+    if (isSparse())
+        throw numkit::Error("Sparse arrays are strictly 2-D.");
     if (numel() == 1)
         return *this;
     if (isObject())
@@ -228,6 +233,8 @@ void Value::resize(keel::usize newRows, keel::usize newCols, keel::Allocator *mr
         Value grown = (heap_->type == ValueType::CELL)
                           ? Value::cell(newRows, newCols, mr)
                           : Value::stringArray(newRows, newCols, mr);
+        if (heap_->type == ValueType::STRING && grown.heap_->cellData)
+            keel::fill(grown.heap_->cellData->begin(), grown.heap_->cellData->end(), Value());
         if (heap_->cellData) {
             auto &dst = *grown.heap_->cellData;
             const auto &src = *heap_->cellData;
@@ -265,11 +272,8 @@ void Value::resize(keel::usize newRows, keel::usize newCols, keel::Allocator *mr
             keel::format_small<96>("Cannot resize array of type '{}'", mtypeName(heap_->type)).c_str());
     const keel::usize nb = checkedMulSize(checkedMulSize(newRows, newCols), es);
     auto *nb2 = (nb > 0) ? DataBuffer::create(nb, mr) : nullptr;
-    if (nb > 0) {
-        // CHAR arrays fill with spaces; everything else with zeros
-        keel::u8 fill = (heap_->type == ValueType::CHAR) ? keel::as<keel::u8>(' ') : keel::u8{0};
-        keel::mem_set(nb2->data(), fill, nb);
-    }
+    if (nb > 0)
+        keel::mem_set(nb2->data(), keel::u8{0}, nb);
     if (heap_->buffer && nb2 && cr > 0 && cc > 0) {
         const char *s = heap_->buffer->as<char>();
         char *d = nb2->as<char>();
@@ -317,6 +321,8 @@ void Value::resize3d(keel::usize nr, keel::usize nc, keel::usize np, keel::Alloc
         Value grown = (heap_->type == ValueType::CELL)
                           ? Value::cell3D(nr, nc, np, mr)
                           : Value::stringArray3D(nr, nc, np, mr);
+        if (heap_->type == ValueType::STRING && grown.heap_->cellData)
+            keel::fill(grown.heap_->cellData->begin(), grown.heap_->cellData->end(), Value());
         if (heap_->cellData) {
             auto &dst = *grown.heap_->cellData;
             const auto &src = *heap_->cellData;
@@ -334,10 +340,8 @@ void Value::resize3d(keel::usize nr, keel::usize nc, keel::usize np, keel::Alloc
             keel::format_small<96>("Cannot resize array of type '{}'", mtypeName(heap_->type)).c_str());
     const keel::usize nb = checkedMulSize(checkedMulSize(checkedMulSize(nr, nc), np), es);
     auto *nb2 = (nb > 0) ? DataBuffer::create(nb, mr) : nullptr;
-    if (nb > 0) {
-        keel::u8 fill = (heap_->type == ValueType::CHAR) ? keel::as<keel::u8>(' ') : keel::u8{0};
-        keel::mem_set(nb2->data(), fill, nb);
-    }
+    if (nb > 0)
+        keel::mem_set(nb2->data(), keel::u8{0}, nb);
     if (heap_->buffer && nb2 && cr > 0 && cc > 0 && cp > 0) {
         const char *s = heap_->buffer->as<char>();
         char *d = nb2->as<char>();
@@ -412,6 +416,8 @@ void Value::resizeND(const keel::usize *newDims, keel::i32 nd, keel::Allocator *
         auto newArr = (t == ValueType::CELL)
                           ? Value::cellND(newDims, nd, mr)
                           : Value::stringArrayND(newDims, nd, mr);
+        if (t == ValueType::STRING && newArr.heap_->cellData)
+            keel::fill(newArr.heap_->cellData->begin(), newArr.heap_->cellData->end(), Value());
         if (commonTotal > 0 && heap_->cellData) {
             auto &dst = *newArr.heap_->cellData;
             const auto &src = *heap_->cellData;
@@ -437,10 +443,8 @@ void Value::resizeND(const keel::usize *newDims, keel::i32 nd, keel::Allocator *
 
     const keel::usize nb = checkedMulSize(newTotal, es);
     auto *nb2 = (nb > 0) ? DataBuffer::create(nb, mr) : nullptr;
-    if (nb > 0) {
-        const keel::u8 fill = (t == ValueType::CHAR) ? keel::as<keel::u8>(' ') : keel::u8{0};
-        keel::mem_set(nb2->data(), fill, nb);
-    }
+    if (nb > 0)
+        keel::mem_set(nb2->data(), keel::u8{0}, nb);
     if (heap_->buffer && nb2 && commonTotal > 0) {
         const char *src = heap_->buffer->as<char>();
         char *dst = nb2->as<char>();
@@ -480,7 +484,7 @@ void Value::ensureSize(keel::usize idx, keel::Allocator *mr)
     }
     keel::usize need = idx + 1;
     if (need > numel()) {
-        bool isColVec = (dims().cols() == 1 && dims().rows() > 1);
+        bool isColVec = (dims().cols() == 1 && dims().rows() != 1);
         if (isColVec)
             resize(need, 1, mr); // preserve column vector shape
         else if (dims().isVector() || dims().rows() <= 1)

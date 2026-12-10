@@ -167,6 +167,94 @@ sortComplex(const Value &x, keel::i32 dim, bool descend, NanPlace nanPlace, keel
     return keel::make_tuple(keel::move(r), keel::move(idx));
 }
 
+keel::i32 cmpLex(keel::StringRef a, keel::StringRef b) noexcept
+{
+    const keel::usize n = keel::min(a.size(), b.size());
+    for (keel::usize i = 0u; i < n; ++i) {
+        const keel::u8 ca = keel::as<keel::u8>(a[i]);
+        const keel::u8 cb = keel::as<keel::u8>(b[i]);
+        if (ca != cb)
+            return (ca < cb) ? -1 : 1;
+    }
+    if (a.size() != b.size())
+        return (a.size() < b.size()) ? -1 : 1;
+    return 0;
+}
+
+keel::Tuple<Value, Value>
+sortTextArray(const Value &x, keel::i32 dim, bool descend, keel::Allocator *mr)
+{
+    const bool isCell = x.isCell();
+    if (isCell) {
+        for (keel::usize i = 0u; i < x.numel(); ++i) {
+            const Value &el = x.cellAt(i);
+            const bool validRowChar = el.isChar() && !el.dims().is3D()
+                                      && (el.dims().rows() == 1u || el.isEmpty());
+            if (!validRowChar)
+                throw Error("sort: cell array elements must all be character vectors");
+        }
+    }
+
+    const keel::usize R = x.dims().rows(), C = x.dims().cols();
+    const keel::i32 sortDim1 = (dim >= 1) ? dim : ((R > 1u) ? 1 : (C > 1u) ? 2 : 3);
+    const auto ext = (sortDim1 <= x.dims().ndim())
+        ? tensor_detail::bnoExtentForDim(x.dims(), sortDim1)
+        : tensor_detail::BnoExtent{x.numel(), 1u, 1u};
+
+    const keel::i32 nd = x.dims().ndim();
+    keel::usize ndBuf[Dims::kMaxRank]{};
+    if (nd >= 4) {
+        for (keel::i32 k = 0; k < nd; ++k) ndBuf[k] = x.dims().dim(k);
+    }
+    Value r = isCell
+        ? ((nd >= 4) ? Value::cellND(ndBuf, nd, mr)
+           : (nd == 3) ? Value::cell3D(R, C, x.dims().pages(), mr)
+                       : Value::cell(R, C, mr))
+        : ((nd >= 4) ? Value::stringArrayND(ndBuf, nd, mr)
+           : (nd == 3) ? Value::stringArray3D(R, C, x.dims().pages(), mr)
+                       : Value::stringArray(R, C, mr));
+    Value idx = Value::forDims(x.dims(), ValueType::DOUBLE, mr);
+    if (x.numel() == 0u)
+        return keel::make_tuple(keel::move(r), keel::move(idx));
+
+    struct Entry {
+        keel::StringRef text;
+        keel::usize idx;
+    };
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    auto buf = scratch.alloc_slice<Entry>(ext.N);
+    Entry *bPtr = buf.data();
+    keel::f64 *dstIdx = idx.doubleDataMut();
+
+    auto lessFn = [descend](const Entry &a, const Entry &b) noexcept -> bool {
+        const keel::i32 c = cmpLex(a.text, b.text);
+        return descend ? (c > 0) : (c < 0);
+    };
+
+    for (keel::usize o = 0u; o < ext.O; ++o) {
+        const keel::usize oBase = o * ext.N * ext.B;
+        for (keel::usize b = 0u; b < ext.B; ++b) {
+            const keel::usize base = oBase + b;
+            for (keel::usize k = 0u; k < ext.N; ++k) {
+                const keel::usize lin = base + k * ext.B;
+                const keel::StringRef ref = isCell ? x.cellAt(lin).asStringRef()
+                                                   : x.stringElemRef(lin);
+                bPtr[k] = Entry{ref, k};
+            }
+            keel::stable_sort(bPtr, ext.N, lessFn, scratch.allocator());
+            for (keel::usize k = 0u; k < ext.N; ++k) {
+                const keel::usize lin = base + k * ext.B;
+                if (isCell)
+                    r.cellAt(lin) = x.cellAt(base + bPtr[k].idx * ext.B);
+                else
+                    r.stringElemSet(lin, bPtr[k].text);
+                dstIdx[lin] = keel::index_0_to_1_f64(bPtr[k].idx);
+            }
+        }
+    }
+    return keel::make_tuple(keel::move(r), keel::move(idx));
+}
+
 enum class SortMode : keel::u8 { Ascend, Descend, Monotonic, StrictAscend, StrictDescend };
 
 bool readSortMode(const Value &m, SortMode &out)
@@ -187,30 +275,34 @@ bool readSortMode(const Value &m, SortMode &out)
 bool runSorted(const keel::f64 *first, keel::usize n, SortMode mode) noexcept
 {
     if (n < 2u) return true;
-    for (keel::usize i = 0u; i < n; ++i)
-        if (keel::is_nan(first[i])) return false;
-
+    auto checkAsc = [&](bool strict) noexcept -> bool {
+        keel::usize endNonNan = n;
+        while (endNonNan > 0u && keel::is_nan(first[endNonNan - 1u]))
+            --endNonNan;
+        for (keel::usize i = 0u; i < endNonNan; ++i)
+            if (keel::is_nan(first[i])) return false;
+        if (strict && (n - endNonNan) > 1u) return false;
+        for (keel::usize i = 1u; i < endNonNan; ++i)
+            if (strict ? (first[i] <= first[i - 1u]) : (first[i] < first[i - 1u])) return false;
+        return true;
+    };
+    auto checkDesc = [&](bool strict) noexcept -> bool {
+        keel::usize startNonNan = 0u;
+        while (startNonNan < n && keel::is_nan(first[startNonNan]))
+            ++startNonNan;
+        for (keel::usize i = startNonNan; i < n; ++i)
+            if (keel::is_nan(first[i])) return false;
+        if (strict && startNonNan > 1u) return false;
+        for (keel::usize i = startNonNan + 1u; i < n; ++i)
+            if (strict ? (first[i] >= first[i - 1u]) : (first[i] > first[i - 1u])) return false;
+        return true;
+    };
     switch (mode) {
-    case SortMode::Ascend:
-        for (keel::usize i = 1u; i < n; ++i) if (first[i] < first[i - 1u]) return false;
-        return true;
-    case SortMode::Descend:
-        for (keel::usize i = 1u; i < n; ++i) if (first[i] > first[i - 1u]) return false;
-        return true;
-    case SortMode::StrictAscend:
-        for (keel::usize i = 1u; i < n; ++i) if (first[i] <= first[i - 1u]) return false;
-        return true;
-    case SortMode::StrictDescend:
-        for (keel::usize i = 1u; i < n; ++i) if (first[i] >= first[i - 1u]) return false;
-        return true;
-    case SortMode::Monotonic: {
-        bool asc = true, desc = true;
-        for (keel::usize i = 1u; i < n; ++i) {
-            if (first[i] < first[i - 1u]) asc = false;
-            if (first[i] > first[i - 1u]) desc = false;
-        }
-        return asc || desc;
-    }
+    case SortMode::Ascend:        return checkAsc(false);
+    case SortMode::StrictAscend:  return checkAsc(true);
+    case SortMode::Descend:       return checkDesc(false);
+    case SortMode::StrictDescend: return checkDesc(true);
+    case SortMode::Monotonic:     return checkAsc(false) || checkDesc(false);
     }
     return true;
 }
@@ -219,6 +311,11 @@ bool runSorted(const keel::f64 *first, keel::usize n, SortMode mode) noexcept
 
 Value sortValues(const Value &x, keel::i32 dim, bool descend, NanPlace nanPlace, keel::Allocator *mr)
 {
+    if (x.isCell() || x.isString()) {
+        auto [sortedT, idxUnused] = sortTextArray(x, dim, descend, mr);
+        (void)idxUnused;
+        return sortedT;
+    }
     if (x.isScalar()) return x;
     if (x.isComplex()) {
         auto [sortedC, idxUnused] = sortComplex(x, dim, descend, nanPlace, mr);
@@ -272,6 +369,8 @@ Value sortValues(const Value &x, keel::i32 dim, bool descend, NanPlace nanPlace,
 keel::Tuple<Value, Value> sort(const Value &x, keel::i32 dim, bool descend,
                                NanPlace nanPlace, keel::Allocator *mr)
 {
+    if (x.isCell() || x.isString())
+        return sortTextArray(x, dim, descend, mr);
     if (x.isScalar())
         return keel::make_tuple(x, Value::scalar(1.0, mr));
     if (x.isComplex())

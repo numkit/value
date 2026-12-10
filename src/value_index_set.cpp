@@ -1,5 +1,6 @@
 #include "value_internal.hpp"
 #include "value_assign_detail.hpp"
+#include <numkit/value/sparse_ops.hpp>
 
 namespace numkit {
 
@@ -51,8 +52,12 @@ template <typename IdxFn>
 void scatterNonPrimitive1D(Value &dst, keel::usize count, const Value &rhs, IdxFn &&idxAt)
 {
     if (dst.type() == ValueType::CELL) {
+        if (!rhs.isCell())
+            throw numkit::Error(
+                keel::format_small<96>("Conversion to cell from {} is not possible",
+                                       mtypeName(rhs.type())).c_str());
         if (rhs.isScalar()) {
-            const Value &elem = rhs.isCell() ? rhs.cellAt(0) : rhs;
+            const Value &elem = rhs.cellAt(0);
             for (keel::usize k = 0; k < count; ++k)
                 dst.cellAt(idxAt(k)) = elem;
         } else {
@@ -65,9 +70,8 @@ void scatterNonPrimitive1D(Value &dst, keel::usize count, const Value &rhs, IdxF
     if (dst.type() == ValueType::STRING) {
         if (rhs.isScalar()) {
             if (rhs.isString()) {
-                const keel::StringRef s = rhs.stringElemRef(0);
                 for (keel::usize k = 0; k < count; ++k)
-                    dst.stringElemSet(idxAt(k), s);
+                    dst.copyStringSlot(idxAt(k), rhs, 0);
             } else {
                 const keel::String s = rhs.toString();
                 for (keel::usize k = 0; k < count; ++k)
@@ -75,7 +79,7 @@ void scatterNonPrimitive1D(Value &dst, keel::usize count, const Value &rhs, IdxF
             }
         } else if (rhs.isString()) {
             for (keel::usize k = 0; k < count; ++k)
-                dst.stringElemSet(idxAt(k), rhs.stringElemRef(k));
+                dst.copyStringSlot(idxAt(k), rhs, k);
         } else {
             for (keel::usize k = 0; k < count; ++k)
                 writeElem(dst, idxAt(k), rhs, k);
@@ -108,6 +112,11 @@ void Value::indexSet(const keel::usize *indices, keel::usize count, const Value 
         return;
     Value selfCopy;
     const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+
+    if (isSparse()) {
+        sparseIndexSet1D(*this, indices, count, rhs);
+        return;
+    }
 
     if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
         promoteToComplex();
@@ -172,6 +181,17 @@ void Value::indexSetByDouble(const Value &idx, const Value &val, keel::Allocator
     const Value &ix = (this == &idx) ? (idxCopy = idx, idxCopy) : idx;
     Value valCopy;
     const Value &rhs = (this == &val) ? (valCopy = val, valCopy) : val;
+
+    if (isSparse()) {
+        const keel::usize count = ix.numel();
+        const keel::f64 *ixd = ix.doubleData();
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto ids = scratch.alloc_slice<keel::usize>(count);
+        for (keel::usize k = 0u; k < count; ++k)
+            ids[k] = Value::checkedScalarIndex(ixd[k]);
+        sparseIndexSet1D(*this, ids.data(), count, rhs, mr);
+        return;
+    }
 
     const keel::usize count = ix.numel();
     const keel::f64 *ixd = ix.doubleData();
@@ -278,6 +298,13 @@ void Value::indexSet1D(const Value &idx, const Value &val, keel::Allocator *mr)
 {
     if (!val.isStruct() && !isStruct()) {
         if (idx.isLogical()) {
+            if (idx.isSparse()) {
+                keel::ArenaTemp scratch = keel::get_scratch(mr);
+                auto mask = scratch.alloc_slice<keel::u8>(idx.numel());
+                idx.copyAsLogicalBytes(mask);
+                logicalIndexSet(mask.data(), idx.numel(), val, mr);
+                return;
+            }
             logicalIndexSet(idx.logicalData(), idx.numel(), val, mr);
             return;
         }
@@ -317,6 +344,16 @@ void Value::logicalIndexSet(const keel::u8 *mask, keel::usize maskLen,
 {
     Value selfCopy;
     const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+
+    if (isSparse()) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<keel::usize> ids(scratch.allocator());
+        for (keel::usize i = 0u; i < maskLen; ++i)
+            if (mask[i] != 0u)
+                ids.push_back(i);
+        sparseIndexSet1D(*this, ids.data(), ids.size(), rhs, mr);
+        return;
+    }
 
     // Check if any true entry in mask extends beyond current numel() (auto-grow).
     const keel::usize oldN = numel();
@@ -381,10 +418,9 @@ void Value::logicalIndexSet(const keel::u8 *mask, keel::usize maskLen,
         }
         if (type() == ValueType::STRING) {
             if (rhs.isString()) {
-                const keel::StringRef s = rhs.stringElemRef(0);
                 for (keel::usize i = 0; i < n; ++i)
                     if (mask[i] != 0)
-                        stringElemSet(i, s);
+                        copyStringSlot(i, rhs, 0);
             } else {
                 const keel::String s = rhs.toString();
                 for (keel::usize i = 0; i < n; ++i)
@@ -462,7 +498,7 @@ void Value::logicalIndexSet(const keel::u8 *mask, keel::usize maskLen,
         keel::usize k = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (mask[i] != 0)
-                stringElemSet(i, rhs.stringElemRef(k++));
+                copyStringSlot(i, rhs, k++);
         return;
     }
     keel::usize k = 0;

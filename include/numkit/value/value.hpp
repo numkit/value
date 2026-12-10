@@ -428,6 +428,7 @@ public:
 
     // ── Factories — string ───────────────────────────────────
     static Value stringScalar(keel::StringRef s, keel::Allocator *alloc = nullptr);
+    static Value stringMissing(keel::Allocator *alloc = nullptr);
     static Value stringArray(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
     static Value stringArray3D(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *alloc = nullptr);
     static Value stringArrayND(const keel::usize *dims, keel::i32 nd, keel::Allocator *alloc = nullptr);
@@ -436,6 +437,9 @@ public:
     keel::StringRef stringElemRef(keel::usize i) const;
     keel::String stringElem(keel::usize i, keel::Allocator *alloc = nullptr) const;
     void stringElemSet(keel::usize i, keel::StringRef s);
+    [[nodiscard]] bool stringIsMissing(keel::usize i) const noexcept;
+    void stringSetMissing(keel::usize i);
+    void copyStringSlot(keel::usize dstIdx, const Value &src, keel::usize srcIdx);
 
     // ── Type queries ─────────────────────────────────────────
     ValueType type() const;
@@ -458,6 +462,10 @@ public:
     bool isText() const noexcept { return isChar() || isString(); }
     bool isObject() const;
     bool isCsl() const;
+    bool isSparse() const noexcept { return isHeap() && heap_->sparseData != nullptr; }
+    keel::usize sparseNnz() const;
+    keel::usize sparseNzmax() const;
+    Value toFull(keel::Allocator *alloc = nullptr) const;
 
     // ── OBJECT accessors (see object.hpp) ────────────────────
     keel::StringRef objectClassNameRef() const;
@@ -572,6 +580,8 @@ public:
     /// Test whether two non-scalar Values alias the same underlying array or object storage.
     [[nodiscard]] bool sharesStorageWith(const Value &other) const noexcept
     {
+        if (isHeap() && other.isHeap() && heap_ == other.heap_)
+            return true;
         if (isScalar() || other.isScalar())
             return false;
         if (type() == other.type() && isComplex() == other.isComplex()
@@ -1033,8 +1043,8 @@ public:
     }
 
     // ── Ultra-fast VM hot-path accessors ─────────────────────
-    bool isHeapDouble() const { return isHeap() && heap_->type == ValueType::DOUBLE; }
-    bool isHeapType(ValueType vt) const { return isHeap() && heap_->type == vt; }
+    bool isHeapDouble() const { return isHeap() && heap_->type == ValueType::DOUBLE && heap_->sparseData == nullptr; }
+    bool isHeapType(ValueType vt) const { return isHeap() && heap_->type == vt && heap_->sparseData == nullptr; }
 
     const Dims &heapDims() const { return heap_->dims; }
 
@@ -1120,6 +1130,7 @@ private:
     template <class T> const T *typedDataPtr() const;
     template <class T> T *typedDataMutPtr();
 
+    friend struct SparseValueAccess;
     friend void findUnreachableHandleCycles(ObjectState *liveHead,
                                             keel::ArrayRef<keel::Arc<ObjectState>> finalizerRefs,
                                             keel::Array<keel::Arc<ObjectState>> &outGarbage,

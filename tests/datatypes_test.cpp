@@ -471,4 +471,34 @@ TEST(DatatypesTest, ContainersDictionaryAndMap)
     EXPECT_EQ(mKeys.cellAt(2u).toString(), "gamma");
 }
 
+TEST(DatatypesTest, SelfChildCopyAndMoveAssignment)
+{
+    keel::Allocator *mr = keel::default_allocator();
+
+    // Unique ownership (refcount == 1): copy-assigning an element of `*this` onto `*this`.
+    numkit::Value cUnique = numkit::Value::cell(1u, 1u, mr);
+    cUnique.cellAt(0u) = numkit::Value::scalar(42.0, mr);
+    cUnique = cUnique.cellAt(0u);
+    ASSERT_TRUE(cUnique.isDoubleScalar());
+    EXPECT_DOUBLE_EQ(cUnique.toScalar(), 42.0);
+
+    // Shared ownership (refcount == 2 -> COW detach): non-const cellAt() detaches to refcount 1
+    // right before operator= releases `*this`, which used to destroy the source element.
+    numkit::Value cShared = numkit::Value::cell(1u, 1u, mr);
+    cShared.cellAt(0u) = numkit::Value::fromString("ok", mr);
+    numkit::Value alias = cShared;
+    cShared = cShared.cellAt(0u);
+    ASSERT_TRUE(cShared.isChar());
+    EXPECT_EQ(cShared.toString(), "ok");
+    ASSERT_TRUE(alias.isCell());
+    EXPECT_EQ(alias.cellAt(0u).toString(), "ok");
+
+    // Move-assigning a child element out of `*this` onto `*this`.
+    numkit::Value cMove = numkit::Value::cell(1u, 1u, mr);
+    cMove.cellAt(0u) = numkit::Value::scalar(99.0, mr);
+    cMove = keel::move(cMove.cellAt(0u));
+    ASSERT_TRUE(cMove.isDoubleScalar());
+    EXPECT_DOUBLE_EQ(cMove.toScalar(), 99.0);
+}
+
 } // namespace

@@ -11,6 +11,8 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/datatypes.hpp>
+#include <numkit/value/sparse_ops.hpp>
+#include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
 
@@ -87,6 +89,19 @@ inline bool int64EqualElem(const Value &a, keel::ArrayRef<keel::f64> av, keel::u
 
 bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator *mr)
 {
+    if (a.isSparse() || b.isSparse())
+        return sparseValuesEqual(a, b, nanEqual);
+    const ValueType ta = a.type(), tb = b.type();
+    if ((ta == ValueType::STRING && tb == ValueType::CHAR)
+        || (ta == ValueType::CHAR && tb == ValueType::STRING)) {
+        const Value &sVal = (ta == ValueType::STRING) ? a : b;
+        const Value &cVal = (ta == ValueType::CHAR) ? a : b;
+        if (sVal.isScalar() && !sVal.stringIsMissing(0u)
+            && cVal.dims().ndims() == 2 && (cVal.dims().rows() == 1u || cVal.isEmpty()))
+            return sVal.stringElemRef(0u) == cVal.toString();
+        return false;
+    }
+
     const keel::i32 ndA = a.dims().ndims();
     const keel::i32 ndB = b.dims().ndims();
     const keel::i32 ndMax = (ndA > ndB) ? ndA : ndB;
@@ -96,7 +111,6 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
         if (da != db) return false;
     }
 
-    const ValueType ta = a.type(), tb = b.type();
     const keel::usize n = a.numel();
 
     if (ta != tb) {
@@ -221,8 +235,46 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
         }
         return true;
     }
-    if (t == ValueType::STRING)
-        return a.toString() == b.toString();
+    if (t == ValueType::STRING) {
+        for (keel::usize i = 0u; i < n; ++i) {
+            const bool ma = a.stringIsMissing(i);
+            const bool mb = b.stringIsMissing(i);
+            if (ma || mb) {
+                if (nanEqual && ma && mb) continue;
+                return false;
+            }
+            if (a.stringElemRef(i) != b.stringElemRef(i))
+                return false;
+        }
+        return true;
+    }
+    if (t == ValueType::OBJECT) {
+        if (a.objectClassNameRef() != b.objectClassNameRef()
+            || a.objectIsHandle() != b.objectIsHandle())
+            return false;
+        const bool isHandle = a.objectIsHandle();
+        for (keel::usize i = 0u; i < n; ++i) {
+            const ObjectState *sa = a.objectStateAt(i);
+            const ObjectState *sb = b.objectStateAt(i);
+            if (isHandle) {
+                if (sa != sb)
+                    return false;
+                continue;
+            }
+            if (sa == sb)
+                continue;
+            if (!sa || !sb || sa->enumName != sb->enumName)
+                return false;
+            if (sa->props.size() != sb->props.size())
+                return false;
+            for (auto entry : sa->props) {
+                const Value *bv = sb->props.get(entry.key);
+                if (!bv || !valuesEqual(entry.value, *bv, nanEqual, mr))
+                    return false;
+            }
+        }
+        return true;
+    }
     return false;
 }
 

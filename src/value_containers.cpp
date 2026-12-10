@@ -4,7 +4,8 @@ namespace numkit {
 
 keel::StringRef Value::stringElemRef(keel::usize i) const
 {
-    if (!isHeap() || heap_->type != ValueType::STRING || !heap_->cellData || i >= heap_->cellData->size())
+    if (!isHeap() || heap_->type != ValueType::STRING || !heap_->cellData
+        || i >= heap_->cellData->size() || !(*heap_->cellData)[i].isChar())
         return {};
     return (*heap_->cellData)[i].asStringRef();
 }
@@ -18,8 +19,29 @@ void Value::stringElemSet(keel::usize i, keel::StringRef s)
         throw numkit::Error("Not a string array");
     detach();
     if (i >= heap_->cellData->size())
-        heap_->cellData->resize(i + 1, Value::fromString("", heap_->alloc));
+        heap_->cellData->resize(i + 1, Value());
     (*heap_->cellData)[i] = Value::fromString(s, heap_->alloc);
+}
+bool Value::stringIsMissing(keel::usize i) const noexcept
+{
+    return isHeap() && heap_->type == ValueType::STRING && heap_->cellData
+        && i < heap_->cellData->size() && !(*heap_->cellData)[i].isChar();
+}
+void Value::stringSetMissing(keel::usize i)
+{
+    if (!isHeap() || heap_->type != ValueType::STRING || !heap_->cellData)
+        throw numkit::Error("Not a string array");
+    detach();
+    if (i >= heap_->cellData->size())
+        heap_->cellData->resize(i + 1, Value());
+    (*heap_->cellData)[i] = Value();
+}
+void Value::copyStringSlot(keel::usize dstIdx, const Value &src, keel::usize srcIdx)
+{
+    if (src.stringIsMissing(srcIdx))
+        stringSetMissing(dstIdx);
+    else
+        stringElemSet(dstIdx, src.stringElemRef(srcIdx));
 }
 
 Value &Value::cellAt(keel::usize i)
@@ -152,7 +174,7 @@ void Value::growStructArrayTo(keel::usize idx, keel::Allocator *mr)
         heap_->structArray->push_back(keel::HashMap<keel::String, Value>(heap_->alloc));
         auto &dst = heap_->structArray->back();
         for (const auto &fn : *heap_->fieldOrder)
-            dst.try_insert(fn.clone(heap_->alloc), Value());
+            dst.try_insert(fn.clone(heap_->alloc), Value::Empty);
     }
 }
 keel::usize Value::growStructArrayND(const keel::usize *coords, keel::i32 nd,
@@ -232,7 +254,7 @@ keel::usize Value::growStructArrayND(const keel::usize *coords, keel::i32 nd,
         for (keel::usize k = 0; k < newTotal; ++k) {
             auto &dst = (*grown.heap_->structArray)[k];
             for (const auto &fn : *grown.heap_->fieldOrder)
-                dst.try_insert(fn.clone(grown.heap_->alloc), Value());
+                dst.try_insert(fn.clone(grown.heap_->alloc), Value::Empty);
         }
     }
     *this = keel::move(grown);
@@ -357,7 +379,7 @@ void Value::setField(keel::usize linearIdx, keel::StringRef name, const Value &v
     if (heap_->structArray->size() > 1) {
         for (keel::usize k = 0; k < heap_->structArray->size(); ++k) {
             if (k != linearIdx && !(*heap_->structArray)[k].contains(name))
-                (*heap_->structArray)[k].put(keel::String(name, heap_->alloc), Value());
+                (*heap_->structArray)[k].put(keel::String(name, heap_->alloc), Value::Empty);
         }
     }
     if (Value *vp = (*heap_->structArray)[linearIdx].get(name))

@@ -3,6 +3,7 @@
 // Pure L0 find, nnz, and nonzeros operations over numkit::Value.
 
 #include <numkit/value/tensor_ops.hpp>
+#include <numkit/value/sparse_ops.hpp>
 #include "value_tensor_internal.hpp"
 
 #include <keel/algo.h>
@@ -64,6 +65,11 @@ keel::usize countNonzeroComplex(const C *p, keel::usize n) noexcept
 
 Value find(const Value &x, keel::Allocator *mr)
 {
+    if (x.isSparse()) {
+        Value oi, oj, ov;
+        sparseFind(x, 0u, false, oi, oj, ov, 1u, mr);
+        return oi;
+    }
     if (!x.isLogical() && x.type() != ValueType::DOUBLE)
         return find(x, 0u, false, mr);
 
@@ -71,9 +77,13 @@ Value find(const Value &x, keel::Allocator *mr)
     const keel::usize cnt = x.isLogical()
         ? countNonzeroTyped(x.logicalData(), n)
         : countNonzeroTyped(x.doubleData(), n);
+    const bool isEmpty00 = x.isEmpty() && !x.dims().is3D() && x.dims().ndim() <= 2
+                           && x.dims().rows() == 0u && x.dims().cols() == 0u;
     const bool rowResult = !x.dims().is3D() && x.dims().rows() == 1u;
-    auto r = rowResult ? Value::matrixUninit(1u, cnt, ValueType::DOUBLE, mr)
-                       : Value::matrixUninit(cnt, 1u, ValueType::DOUBLE, mr);
+    auto r = (cnt == 0u && isEmpty00)
+                 ? Value::matrix(0u, 0u, ValueType::DOUBLE, mr)
+                 : (rowResult ? Value::matrixUninit(1u, cnt, ValueType::DOUBLE, mr)
+                              : Value::matrixUninit(cnt, 1u, ValueType::DOUBLE, mr));
     if (cnt > 0u) {
         keel::f64 *dst = r.doubleDataMut();
         keel::usize pos = 0u;
@@ -102,6 +112,14 @@ Value find(const Value &x, keel::usize k, bool fromLast, keel::Allocator *mr)
 void find(const Value &x, keel::usize k, bool fromLast, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     if (outs.empty()) return;
+    if (x.isSparse()) {
+        Value oi, oj, ov;
+        sparseFind(x, k, fromLast, oi, oj, ov, outs.size(), mr);
+        if (outs.size() >= 1u) outs[0] = oi;
+        if (outs.size() >= 2u) outs[1] = oj;
+        if (outs.size() >= 3u) outs[2] = ov;
+        return;
+    }
 
     if (outs.size() == 1u && k == 0u && (x.isLogical() || x.type() == ValueType::DOUBLE)) {
         outs[0] = find(x, mr);
@@ -119,9 +137,13 @@ void find(const Value &x, keel::usize k, bool fromLast, keel::MutArrayRef<Value>
         start = fromLast ? (lin.size() - k) : 0u;
     }
 
+    const bool isEmpty00 = x.isEmpty() && !x.dims().is3D() && x.dims().ndim() <= 2
+                           && x.dims().rows() == 0u && x.dims().cols() == 0u;
     const keel::usize R = x.dims().rows() == 0u ? 1u : x.dims().rows();
     const bool rowResult = !x.dims().is3D() && x.dims().rows() == 1u;
     auto mk = [&](ValueType t) {
+        if (count == 0u && isEmpty00)
+            return Value::matrix(0u, 0u, t, mr);
         return rowResult ? Value::matrix(1u, count, t, mr)
                          : Value::matrix(count, 1u, t, mr);
     };
@@ -209,6 +231,8 @@ void find(const Value &x, const Value &k, const Value &dir, keel::MutArrayRef<Va
 
 Value nnz(const Value &x, keel::Allocator *mr)
 {
+    if (x.isSparse())
+        return Value::scalar(keel::as<keel::f64>(sparseCountNnz(x)), mr);
     const keel::usize n = x.numel();
     if (n == 0u)
         return Value::scalar(0.0, mr);
@@ -236,6 +260,8 @@ Value nnz(const Value &x, keel::Allocator *mr)
 
 Value nonzeros(const Value &x, keel::Allocator *mr)
 {
+    if (x.isSparse())
+        return sparseNonzeros(x, mr);
     if (x.numel() == 0u) {
         const ValueType outT = (x.type() == ValueType::EMPTY) ? ValueType::DOUBLE : x.type();
         return Value::matrix(0u, 1u, outT, mr);

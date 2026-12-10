@@ -17,6 +17,10 @@ namespace numkit {
 
 class Value;        // forward decl
 struct ObjectState; // OBJECT instance state (see object.hpp); held by keel::Arc
+struct SparseData;  // CSC sparse storage (see sparse_ops.hpp); owned by HeapObject
+
+void destroySparseData(SparseData *sp, keel::Allocator *alloc) noexcept;
+SparseData *cloneSparseData(const SparseData *sp, keel::Allocator *alloc);
 
 // ============================================================
 // HeapObject — ref-counted storage for non-scalar values
@@ -53,6 +57,9 @@ struct HeapObject
 
     // Capacity for appendScalar amortization
     keel::usize appendCapacity = 0;
+
+    // Sparse matrix storage (populated when isSparse() is true)
+    SparseData *sparseData = nullptr;
 
     explicit HeapObject(keel::Allocator *a = nullptr) noexcept
         : alloc(a ? a : keel::default_allocator())

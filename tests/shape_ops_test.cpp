@@ -67,7 +67,7 @@ TEST(ValueShapeOpsTest, FlipAndShiftdim)
     EXPECT_DOUBLE_EQ(shifted(1u), 20.0);
 
     Value prep = shifted.shiftdim(-1, mr);
-    EXPECT_EQ(prep.dims().ndim(), 3);
+    EXPECT_EQ(prep.dims().ndim(), 2);
     EXPECT_EQ(prep.dims().dim(0), 1u);
     EXPECT_EQ(prep.dims().dim(1), 3u);
     EXPECT_EQ(prep.dims().dim(2), 1u);

@@ -13,6 +13,7 @@
 #include <keel/vmath.h>
 
 #include <numkit/value/datatypes.hpp>
+#include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
@@ -39,11 +40,13 @@ Value isscalar(const Value &x, keel::Allocator *mr)  { return Value::logicalScal
 Value isinteger(const Value &x, keel::Allocator *mr) { return Value::logicalScalar(isIntegerType(x.type()), mr); }
 Value isfloat(const Value &x, keel::Allocator *mr)   { return Value::logicalScalar(isFloatType(x.type()), mr); }
 Value issingle(const Value &x, keel::Allocator *mr)  { return Value::logicalScalar(x.type() == ValueType::SINGLE || x.type() == ValueType::COMPLEX_SINGLE, mr); }
-Value issparse(const Value &, keel::Allocator *mr)   { return Value::logicalScalar(false, mr); }
+Value issparse(const Value &x, keel::Allocator *mr)   { return Value::logicalScalar(x.isSparse(), mr); }
 
 Value isnan(const Value &x, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
+    if (x.isSparse())
+        return sparseFloatPredicate(x, SparseFloatPred::ISNAN, p);
     if (x.isScalar() && x.type() == ValueType::DOUBLE)
         return Value::logicalScalar(keel::is_nan(x.toScalar()), p);
     auto r = createLike(x, ValueType::LOGICAL, p);
@@ -60,6 +63,8 @@ Value isnan(const Value &x, keel::Allocator *mr)
 Value isinf(const Value &x, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
+    if (x.isSparse())
+        return sparseFloatPredicate(x, SparseFloatPred::ISINF, p);
     if (x.isScalar() && x.type() == ValueType::DOUBLE)
         return Value::logicalScalar(keel::is_inf(x.toScalar()), p);
     auto r = createLike(x, ValueType::LOGICAL, p);
@@ -76,6 +81,8 @@ Value isinf(const Value &x, keel::Allocator *mr)
 Value isfinite(const Value &x, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
+    if (x.isSparse())
+        return sparseFloatPredicate(x, SparseFloatPred::ISFINITE, p);
     if (x.isScalar() && x.type() == ValueType::DOUBLE)
         return Value::logicalScalar(keel::is_finite(x.toScalar()), p);
     auto r = createLike(x, ValueType::LOGICAL, p);
@@ -97,6 +104,15 @@ Value ismissing(const Value &x, keel::Allocator *mr)
 Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
+    if (x.isString() && indicator.isEmpty()) {
+        if (x.isScalar())
+            return Value::logicalScalar(x.stringIsMissing(0u), p);
+        auto r = createLike(x, ValueType::LOGICAL, p);
+        keel::u8 *out = r.logicalDataMut();
+        for (keel::usize i = 0u; i < x.numel(); ++i)
+            out[i] = x.stringIsMissing(i) ? 1u : 0u;
+        return r;
+    }
     auto r = createLike(x, ValueType::LOGICAL, p);
     const keel::usize n = x.numel();
     if (n == 0u) return r;

@@ -16,6 +16,8 @@
 #include <keel/tensor_layout.h>
 
 #include <numkit/value/argcheck.hpp>
+#include <numkit/value/coercions.hpp>
+#include <numkit/value/datatypes.hpp>
 #include <numkit/value/dims_args.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/shape_ops.hpp>
@@ -95,35 +97,82 @@ keel::Array<keel::i32> permFromValue(const Value &v, keel::Allocator *mr)
     return p;
 }
 
+inline ValueType promoteCatOutType(const Value *values, keel::usize count, const char *ctxMsg)
+{
+    bool hasObj = false, hasCell = false, hasChar = false, hasInt = false;
+    bool hasComplex = false, hasSingle = false, hasDouble = false, hasLogical = false;
+    ValueType firstInt = ValueType::DOUBLE;
+    for (keel::usize i = 0u; i < count; ++i) {
+        const ValueType t = values[i].type();
+        if (t == ValueType::OBJECT) { hasObj = true; continue; }
+        if (t == ValueType::CELL) { hasCell = true; continue; }
+        if (t == ValueType::STRING || t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE)
+            throw Error(keel::format("cat: {} does not support type '{}'", ctxMsg, mtypeName(t)),
+                        0, 0, "cat", "", "numkit:cat:type");
+        if (t == ValueType::CHAR) { hasChar = true; continue; }
+        if (isIntegerType(t)) {
+            if (!hasInt) { hasInt = true; firstInt = t; }
+            else if (t != firstInt)
+                throw Error("cat: cannot concatenate different integer classes",
+                            0, 0, "cat", "", "numkit:cat:typeMismatch");
+            continue;
+        }
+        if (t == ValueType::COMPLEX)        hasComplex = true;
+        else if (t == ValueType::COMPLEX_SINGLE) { hasComplex = true; hasSingle = true; }
+        else if (t == ValueType::SINGLE)    hasSingle = true;
+        else if (t == ValueType::DOUBLE)    hasDouble = true;
+        else if (t == ValueType::LOGICAL)   hasLogical = true;
+    }
+    if (hasObj)  return ValueType::OBJECT;
+    if (hasCell) return ValueType::CELL;
+    if (hasChar) {
+        if (hasLogical)
+            throw Error("cat: conversion to char from logical is not possible",
+                        0, 0, "cat", "", "numkit:cat:charLogical");
+        return ValueType::CHAR;
+    }
+    if (hasInt) {
+        if (hasComplex || hasSingle)
+            throw Error("cat: cannot combine integer with complex or single values",
+                        0, 0, "cat", "", "numkit:cat:intMixed");
+        return firstInt;
+    }
+    if (hasComplex) return hasSingle ? ValueType::COMPLEX_SINGLE : ValueType::COMPLEX;
+    if (hasSingle)  return ValueType::SINGLE;
+    if (hasDouble)  return ValueType::DOUBLE;
+    return hasLogical ? ValueType::LOGICAL : ValueType::DOUBLE;
+}
+
+inline Value castCatOperand(const Value &v, ValueType outType, keel::Allocator *alloc)
+{
+    if (v.type() == outType) return v;
+    if (outType == ValueType::COMPLEX || outType == ValueType::COMPLEX_SINGLE) {
+        Value r = cast(v, outType == ValueType::COMPLEX_SINGLE ? "single" : "double", alloc);
+        r.promoteToComplex(alloc);
+        return outType == ValueType::COMPLEX_SINGLE ? narrowDoubleToSingleIf(r, true, alloc) : r;
+    }
+    return cast(v, mtypeName(outType), alloc);
+}
+
 Value catDim3(const Value *values, keel::usize count, keel::Allocator *mr)
 {
     if (count == 0u) return Value();
 
+    const ValueType outType = promoteCatOutType(values, count, "dim 3");
     keel::usize R = 0u, C = 0u;
     bool anchored = false;
     keel::usize totalPages = 0u;
-    ValueType outType = ValueType::DOUBLE;
     for (keel::usize i = 0u; i < count; ++i) {
         const auto &v = values[i];
         if (v.isEmpty() || v.numel() == 0u) continue;
-        const ValueType t = v.type();
-        if (t == ValueType::STRING || t == ValueType::STRUCT
-            || t == ValueType::FUNC_HANDLE)
-            throw Error(keel::format("cat: dim 3 does not support type '{}'", mtypeName(t)),
-                        0, 0, "cat", "", "numkit:cat:typeDim3");
         const auto &dd = v.dims();
         if (!anchored) {
             R = dd.rows();
             C = dd.cols();
-            outType = t;
             anchored = true;
-        } else {
-            if (dd.rows() != R || dd.cols() != C)
-                throw Error("cat: dim 3 inputs must agree on rows and cols",
-                            0, 0, "cat", "", "numkit:cat:badDims");
-            if (t != outType)
-                throw Error("cat: dim 3 requires all inputs to share a type",
-                            0, 0, "cat", "", "numkit:cat:typeMismatchDim3");
+        } else if (dd.rows() != R || dd.cols() != C) {
+            throw Error("cat: dim 3 inputs must agree on rows and cols",
+                        0, 0, "cat", "", "numkit:cat:badDims");
         }
         totalPages += dd.is3D() ? dd.pages() : 1u;
     }
@@ -143,20 +192,26 @@ Value catDim3(const Value *values, keel::usize count, keel::Allocator *mr)
             const keel::usize P = v.dims().is3D() ? v.dims().pages() : 1u;
             const keel::usize base = pageOff * R * C;
             const keel::usize n = R * C * P;
-            for (keel::usize e = 0u; e < n; ++e) r.cellAt(base + e) = v.cellAt(e);
+            if (v.isCell()) {
+                for (keel::usize e = 0u; e < n; ++e) r.cellAt(base + e) = v.cellAt(e);
+            } else {
+                for (keel::usize e = 0u; e < n; ++e) r.cellAt(base + e) = v;
+            }
             pageOff += P;
         }
         return r;
     }
     const keel::usize es = elementSize(outType);
     char *dst = static_cast<char *>(r.rawDataMut());
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::usize pageOff = 0u;
     for (keel::usize i = 0u; i < count; ++i) {
         const auto &v = values[i];
         if (v.isEmpty() || v.numel() == 0u) continue;
+        const Value cv = castCatOperand(v, outType, scratch.allocator());
         const keel::usize P = v.dims().is3D() ? v.dims().pages() : 1u;
         keel::mem_copy(dst + pageOff * R * C * es,
-                       static_cast<const char *>(v.rawData()), R * C * P * es);
+                       static_cast<const char *>(cv.rawData()), R * C * P * es);
         pageOff += P;
     }
     return r;
@@ -178,29 +233,24 @@ Value catND(keel::i32 dim, const Value *values, keel::usize count, keel::Allocat
         throw Error("cat: rank exceeds 32",
                     0, 0, "cat", "", "numkit:cat:tooManyDims");
 
+    const ValueType outType = promoteCatOutType(values, count, "ND cat");
+    if (outType == ValueType::CELL || outType == ValueType::OBJECT)
+        throw Error(keel::format("cat: ND cat does not support type '{}'", mtypeName(outType)),
+                    0, 0, "cat", "", "numkit:cat:typeND");
+
     keel::usize outDim[kMaxNd];
     for (keel::i32 j = 0; j < outNdim; ++j) outDim[j] = 0u;
     bool anchored = false;
-    ValueType outType = ValueType::DOUBLE;
 
     for (keel::usize i = 0u; i < count; ++i) {
         const auto &v = values[i];
         if (v.isEmpty() || v.numel() == 0u) continue;
-        const ValueType t = v.type();
-        if (t == ValueType::CELL || t == ValueType::STRUCT || t == ValueType::STRING
-            || t == ValueType::FUNC_HANDLE)
-            throw Error(keel::format("cat: ND cat does not support type '{}'", mtypeName(t)),
-                        0, 0, "cat", "", "numkit:cat:typeND");
         const auto &d = v.dims();
         if (!anchored) {
             for (keel::i32 j = 0; j < outNdim; ++j)
                 outDim[j] = (j < d.ndim()) ? d.dim(j) : 1u;
-            outType = t;
             anchored = true;
         } else {
-            if (t != outType)
-                throw Error("cat: ND cat requires all inputs to share a type",
-                            0, 0, "cat", "", "numkit:cat:typeMismatchND");
             for (keel::i32 j = 0; j < outNdim; ++j) {
                 const keel::usize vd = (j < d.ndim()) ? d.dim(j) : 1u;
                 if (j == k) {
@@ -224,14 +274,16 @@ Value catND(keel::i32 dim, const Value *values, keel::usize count, keel::Allocat
 
     const keel::usize es = elementSize(outType);
     void *dst = result.rawDataMut();
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::usize accumK = 0u;
     for (keel::usize i = 0u; i < count; ++i) {
         const auto &v = values[i];
         if (v.isEmpty() || v.numel() == 0u) continue;
+        const Value cv = castCatOperand(v, outType, scratch.allocator());
         const auto &d = v.dims();
         const keel::usize inputDimK = (k < d.ndim()) ? d.dim(k) : 1u;
         if (inputDimK == 0u) continue;
-        keel::concat_bytes_bno(v.rawData(), dst, B, inputDimK, outDim[k], O, accumK, es);
+        keel::concat_bytes_bno(cv.rawData(), dst, B, inputDimK, outDim[k], O, accumK, es);
         accumK += inputDimK;
     }
     return result;
