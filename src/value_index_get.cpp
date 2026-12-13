@@ -696,7 +696,7 @@ Value Value::indexGetND(const keel::usize *const *perDimIdx,
     // Zero-copy COW slice view for 4D+ contiguous leading-colon slabs (e.g. `A(:,:,:,k)` or `A(:,:,c0:c1,k)`).
     if (!isObj && !isCell) {
         keel::i32 startAx = 0;
-        (void)coalesceLeadingColons(srcDims, perDimIdx, perDimCount, nd, startAx);
+        keel::discard(coalesceLeadingColons(srcDims, perDimIdx, perDimCount, nd, startAx));
         if (startAx > 0) {
             bool singleContigSpan = isContiguousSubscript(perDimIdx[startAx], perDimCount[startAx]);
             for (keel::i32 ax = startAx + 1; ax < nd && singleContigSpan; ++ax) {

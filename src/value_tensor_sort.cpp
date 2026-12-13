@@ -313,13 +313,13 @@ Value sortValues(const Value &x, keel::i32 dim, bool descend, NanPlace nanPlace,
 {
     if (x.isCell() || x.isString()) {
         auto [sortedT, idxUnused] = sortTextArray(x, dim, descend, mr);
-        (void)idxUnused;
+        keel::unused(idxUnused);
         return sortedT;
     }
     if (x.isScalar()) return x;
     if (x.isComplex()) {
         auto [sortedC, idxUnused] = sortComplex(x, dim, descend, nanPlace, mr);
-        (void)idxUnused;
+        keel::unused(idxUnused);
         return sortedC;
     }
 
@@ -360,7 +360,7 @@ Value sortValues(const Value &x, keel::i32 dim, bool descend, NanPlace nanPlace,
         return r;
     default: {
         auto [s, idxUnused] = sort(x, dim, descend, nanPlace, mr);
-        (void)idxUnused;
+        keel::unused(idxUnused);
         return s;
     }
     }

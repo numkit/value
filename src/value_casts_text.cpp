@@ -262,7 +262,7 @@ Value string(keel::ArrayRef<Value> args, keel::Allocator *mr)
 
 Value charArray(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     return toChar(x, mr);
 }
 

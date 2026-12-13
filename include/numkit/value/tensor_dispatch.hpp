@@ -78,10 +78,10 @@ Value elementwiseTyped(const Value &a, const Value &b, ValueType targetType, Op 
     auto getTypedPtr = [&](const Value &v, Value &hold) -> const T * {
         if (v.type() == targetType) return v.data<T>();
         if constexpr (keel::IsSame<T, keel::f64>) {
-            (void)hold;
+            keel::unused(hold);
             return v.viewDouble(scratch).data();
         } else if constexpr (keel::IsSame<T, keel::f32>) {
-            (void)hold;
+            keel::unused(hold);
             return v.viewSingle(scratch).data();
         } else {
             hold = Value::convertSaturateRound(v, targetType, scratch.allocator());

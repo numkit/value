@@ -34,8 +34,8 @@ struct NativePayload
     virtual keel::Arc<NativePayload> fromScalarDouble(keel::f64 v,
                                                       keel::Allocator *alloc = nullptr) const
     {
-        (void)v;
-        (void)alloc;
+        keel::unused(v);
+        keel::unused(alloc);
         return nullptr;
     }
     virtual keel::StringRef concreteClassName() const noexcept

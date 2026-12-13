@@ -13,7 +13,7 @@ using RefCount = keel::detail::AtomicRefCount;
 
 inline void refInc(RefCount &r) noexcept
 {
-    (void)keel::detail::arc_inc(r);
+    keel::discard(keel::detail::arc_inc(r));
 }
 
 inline bool refDecIsZero(RefCount &r) noexcept

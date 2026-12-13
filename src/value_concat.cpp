@@ -146,7 +146,7 @@ inline void copyConcatBlockTyped(Value &result, keel::usize rows, keel::usize co
                                  keel::usize rowOff, keel::usize colOff, keel::usize pages,
                                  keel::usize (&higherDims)[Dims::kMaxRank])
 {
-    (void)higherDims;
+    keel::unused(higherDims);
     const ValueType wt = result.type();
     if (wt == ValueType::COMPLEX)
         copyBlock(result.complexDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsComplex);

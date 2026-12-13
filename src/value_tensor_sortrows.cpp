@@ -537,7 +537,7 @@ Value topkrowsValues(const Value &x, keel::usize k, keel::ArrayRef<keel::i32> co
                      keel::Allocator *mr)
 {
     auto [vals, unusedIdx] = topkrowsImpl(x, k, cols, desc, comparisonMethod, false, mr);
-    (void)unusedIdx;
+    keel::unused(unusedIdx);
     return keel::move(vals);
 }
 
