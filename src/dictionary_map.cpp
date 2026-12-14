@@ -47,6 +47,15 @@ struct KVPayload final : NativePayload {
     }
 
     keel::StringRef concreteClassName() const noexcept override { return kKVPayloadClass; }
+    keel::usize deepBytes() const noexcept override
+    {
+        keel::usize total = keyType.size() + valType.size() + nkeys.size() * sizeof(keel::f64);
+        for (keel::usize i = 0u; i < skeys.size(); ++i)
+            total += skeys[i].size();
+        for (keel::usize i = 0u; i < vals.size(); ++i)
+            total += vals[i].deepBytes();
+        return total;
+    }
     keel::usize count() const noexcept { return vals.size(); }
 
     keel::i32 find(const Value &key) const

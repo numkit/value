@@ -42,6 +42,15 @@ struct NativePayload
     {
         return {};
     }
+    virtual keel::usize deepBytes() const noexcept
+    {
+        return 0u;
+    }
+    virtual keel::String formatDisplay(keel::Allocator *alloc = nullptr) const
+    {
+        keel::unused(alloc);
+        return {};
+    }
 };
 
 // ============================================================

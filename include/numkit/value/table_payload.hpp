@@ -69,6 +69,26 @@ struct TablePayload : NativePayload
         return cloneTable(alloc);
     }
 
+    keel::usize deepBytes() const noexcept override
+    {
+        keel::usize total = description.size() + rowTimesName.size();
+        for (keel::usize i = 0u; i < varNames.size(); ++i)
+            total += varNames[i].size();
+        for (keel::usize i = 0u; i < rowNames.size(); ++i)
+            total += rowNames[i].size();
+        for (keel::usize i = 0u; i < dimNames.size(); ++i)
+            total += dimNames[i].size();
+        for (keel::usize i = 0u; i < varUnits.size(); ++i)
+            total += varUnits[i].size();
+        for (keel::usize i = 0u; i < varDescriptions.size(); ++i)
+            total += varDescriptions[i].size();
+        for (keel::usize i = 0u; i < cols.size(); ++i)
+            total += cols[i].deepBytes();
+        if (!rowTimes.isEmpty())
+            total += rowTimes.deepBytes();
+        return total;
+    }
+
     keel::usize width() const { return cols.size(); }
 
     keel::i32 findVar(keel::StringRef name) const

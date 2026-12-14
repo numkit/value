@@ -1,4 +1,5 @@
 #include "value_internal.hpp"
+#include <numkit/value/object.hpp>
 #include <numkit/value/sparse_ops.hpp>
 
 namespace numkit {
@@ -664,15 +665,16 @@ keel::usize Value::rawBytes() const
     return heap_->buffer->bytes();
 }
 
-keel::usize Value::deepBytes() const
+namespace {
+
+keel::usize deepBytesDepth(const Value &val, keel::i32 depth)
 {
-    // Structs/cells have no flat buffer (rawBytes() == 0), so their reported
-    // size must be the sum of everything they contain, recursively, plus
-    // their own schema — mirroring MATLAB's whos.
-    if (isSparse()) {
-        const SparseData *sp = heap_->sparseData;
+    if (depth > 32)
+        return 0u;
+    if (val.isSparse()) {
+        const SparseData *sp = SparseValueAccess::constData(val);
         if (sp == nullptr)
-            return 0;
+            return 0u;
         const auto cscBytes = [](const auto &mat, keel::usize elemSz) noexcept -> keel::usize {
             return mat.col_ptr.size() * sizeof(keel::i64) +
                    mat.row_idx.size() * sizeof(keel::i64) +
@@ -684,41 +686,66 @@ keel::usize Value::deepBytes() const
             return cscBytes(sp->c, sizeof(keel::c64));
         return cscBytes(sp->d, sp->isSingle ? sizeof(keel::f32) : sizeof(keel::f64));
     }
-    if (isString()) {
-        keel::usize total = 0;
-        const keel::usize n = numel();
-        for (keel::usize i = 0; i < n; ++i) {
-            if (!stringIsMissing(i))
-                total += stringElemRef(i).size();
+    if (val.isString()) {
+        keel::usize total = 0u;
+        const keel::usize n = val.numel();
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (!val.stringIsMissing(i))
+                total += val.stringElemRef(i).size();
         }
         return total;
     }
-    if (isStruct()) {
+    if (val.isStruct()) {
         // Field names are the struct's own metadata, stored once for the
         // whole array.
-        keel::usize total = 0;
-        const auto order = fieldNamesInOrder();
+        keel::usize total = 0u;
+        const auto order = val.fieldNamesInOrder();
         for (const auto &nm : order)
             total += nm.size();
-        const keel::usize n = numel();
-        const bool arr = isStructArray();
-        for (keel::usize e = 0; e < n; ++e) {
-            const auto &fm = arr ? structArrayElem(e) : structFields();
+        const keel::usize n = val.numel();
+        const bool arr = val.isStructArray();
+        for (keel::usize e = 0u; e < n; ++e) {
+            const auto &fm = arr ? val.structArrayElem(e) : val.structFields();
             for (const auto &nm : order) {
                 if (const Value *vp = fm.get(nm))
-                    total += vp->deepBytes();
+                    total += deepBytesDepth(*vp, depth + 1);
             }
         }
         return total;
     }
-    if (isCell()) {
-        keel::usize total = 0;
-        const keel::usize n = numel();
-        for (keel::usize i = 0; i < n; ++i)
-            total += cellAt(i).deepBytes();
+    if (val.isCell()) {
+        keel::usize total = 0u;
+        const keel::usize n = val.numel();
+        for (keel::usize i = 0u; i < n; ++i)
+            total += deepBytesDepth(val.cellAt(i), depth + 1);
         return total;
     }
-    return rawBytes();
+    if (val.isObject()) {
+        keel::usize total = 0u;
+        const keel::usize n = val.objectCount();
+        for (keel::usize i = 0u; i < n; ++i) {
+            const ObjectState *st = val.objectStateAt(i);
+            if (st == nullptr || st->deleted)
+                continue;
+            if (st->native)
+                total += st->native->deepBytes();
+            for (auto entry : st->props) {
+                total += entry.key.size() + deepBytesDepth(entry.value, depth + 1);
+            }
+        }
+        return total;
+    }
+    return val.rawBytes();
+}
+
+} // namespace
+
+keel::usize Value::deepBytes() const
+{
+    // Structs/cells/objects have no flat buffer (rawBytes() == 0), so their
+    // reported size must be the sum of everything they contain, recursively,
+    // plus their own schema — mirroring MATLAB's whos.
+    return deepBytesDepth(*this, 0);
 }
 
 
