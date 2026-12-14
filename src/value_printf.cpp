@@ -304,7 +304,12 @@ keel::String formatPass(keel::StringRef fmt, keel::ArrayRef<Value> args,
         if (fmt[i] == '\\' && i + 1u < fmt.size()) {
             const char next = fmt[i + 1u];
             if (next == 'n')  { out.push_back('\n'); ++i; continue; }
+            if (next == 'r')  { out.push_back('\r'); ++i; continue; }
             if (next == 't')  { out.push_back('\t'); ++i; continue; }
+            if (next == 'b')  { out.push_back('\b'); ++i; continue; }
+            if (next == 'f')  { out.push_back('\f'); ++i; continue; }
+            if (next == 'a')  { out.push_back('\a'); ++i; continue; }
+            if (next == 'v')  { out.push_back('\v'); ++i; continue; }
             if (next == '\\') { out.push_back('\\'); ++i; continue; }
             if (next == '\'') { out.push_back('\''); ++i; continue; }
             out.push_back(fmt[i]);
@@ -522,18 +527,30 @@ keel::String formatCyclic(keel::StringRef fmt, keel::ArrayRef<Value> args,
 
 Value sprintfValue(const Value &fmt, keel::ArrayRef<Value> args, keel::Allocator *mr)
 {
-    if (!fmt.isChar())
-        return Value::fromString("", mr);
+    if (!fmt.isText())
+        throw Error("sprintf: format specification must be a character vector or string scalar",
+                    0, 0, "sprintf", "", "MATLAB:printf:invalidFormat");
     const keel::String result = formatCyclic(fmt.toString(), args, 0u, mr);
-    return Value::fromString(result, mr);
+    if (fmt.isString())
+        return Value::stringScalar(result, mr);
+    return result.empty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr)
+                          : Value::fromString(result, mr);
 }
 
 Value sprintfCall(keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    argcheck::checkNargin(opts.size(), 0u, 256u, "sprintf");
-    if (opts.empty())
-        return Value::fromString("", mr);
+    argcheck::checkNargin(opts.size(), 1u, 256u, "sprintf");
     return sprintfValue(opts[0], opts.slice(1u), mr);
+}
+
+void sprintfCallMulti(keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    argcheck::checkNargin(opts.size(), 1u, 256u, "sprintf");
+    Value out = sprintfValue(opts[0], opts.slice(1u), mr);
+    if (!outs.empty())
+        outs[0] = keel::move(out);
+    if (outs.size() > 1u)
+        outs[1] = Value::matrix(0u, 0u, ValueType::CHAR, mr);
 }
 
 keel::String dispFormat(const Value &a)

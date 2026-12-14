@@ -259,6 +259,9 @@ void sortrows(const Value &x,
 [[nodiscard]] Value issorted(const Value &x,
                              const Value &mode = Value::Empty,
                              keel::Allocator *mr = nullptr);
+[[nodiscard]] Value issorted(const Value &x,
+                             keel::ArrayRef<Value> opts,
+                             keel::Allocator *mr = nullptr);
 [[nodiscard]] Value issortedrows(const Value &x, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value issortedrows(const Value &x,
                                  keel::ArrayRef<Value> opts,

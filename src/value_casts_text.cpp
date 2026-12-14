@@ -46,8 +46,24 @@ Value toString(const Value &x, keel::Allocator *mr)
     };
     if (x.isString())
         return x;
-    if (x.isChar())
-        return Value::stringScalar(x.asStringRef(), p);
+    if (x.isChar()) {
+        const keel::usize nr = x.dims().rows();
+        const keel::usize nc = x.dims().cols();
+        if (nr <= 1u)
+            return Value::stringScalar(x.asStringRef(), p);
+        keel::ArenaTemp scratch = keel::get_scratch(p);
+        keel::String row(scratch.allocator());
+        row.reserve(nc);
+        const char *cd = x.charData();
+        auto result = Value::stringArray(nr, 1u, p);
+        for (keel::usize r = 0u; r < nr; ++r) {
+            row.clear();
+            for (keel::usize c = 0u; c < nc; ++c)
+                row.push_back(cd[c * nr + r]);
+            result.stringElemSet(r, row.as_ref());
+        }
+        return result;
+    }
     if (isIntegerType(x.type())) {
         if (x.isScalar())
             return Value::stringScalar(fmtIntElem(x, 0u).as_ref(), p);
@@ -97,14 +113,23 @@ Value toString(const Value &x, keel::Allocator *mr)
         }
         return result;
     }
-    if (x.isLogical())
-        return Value::stringScalar(x.toBool() ? "true" : "false", p);
+    if (x.isLogical()) {
+        if (x.isScalar())
+            return Value::stringScalar(x.toBool() ? "true" : "false", p);
+        auto result = Value::stringArray(x.dims().rows(), x.dims().cols(), p);
+        const keel::u8 *ld = x.logicalData();
+        for (keel::usize i = 0u; i < x.numel(); ++i)
+            result.stringElemSet(i, ld[i] != 0u ? "true" : "false");
+        return result;
+    }
     if (x.isCell()) {
         const keel::usize n = x.numel();
         auto result = Value::stringArray(x.dims().rows(), x.dims().cols(), p);
         for (keel::usize i = 0u; i < n; ++i) {
             const Value &el = x.cellAt(i);
-            if (el.isText()) {
+            if (el.isString() && el.numel() == 1u && el.stringIsMissing(0u)) {
+                result.stringSetMissing(i);
+            } else if (el.isText()) {
                 result.stringElemSet(i, el.asStringRef());
             } else if (el.isNumeric() && el.isScalar()) {
                 char buf[64];
@@ -152,18 +177,44 @@ Value toChar(const Value &x, keel::Allocator *mr)
     }
     if (x.isString()) {
         const keel::usize n = x.numel();
-        if (n <= 1u)
-            return Value::fromString(x.asStringRef(), p);
+        if (n == 0u)
+            return Value::matrix(0u, 0u, ValueType::CHAR, p);
+        if (n == 1u) {
+            if (x.stringIsMissing(0u) || x.stringElemRef(0u).empty())
+                return Value::matrix(0u, 0u, ValueType::CHAR, p);
+            return Value::fromString(x.stringElemRef(0u), p);
+        }
         keel::usize maxCols = 0u;
-        for (keel::usize i = 0u; i < n; ++i)
-            maxCols = keel::max(maxCols, x.stringElemRef(i).size());
-        Value out = Value::matrix(n, maxCols, ValueType::CHAR, p);
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (!x.stringIsMissing(i))
+                maxCols = keel::max(maxCols, x.stringElemRef(i).size());
+        }
+        const keel::usize M = x.dims().rows();
+        const keel::usize N = x.dims().cols();
+        if (N <= 1u) {
+            Value out = Value::matrix(M, maxCols, ValueType::CHAR, p);
+            char *dst = out.charDataMut();
+            keel::mem_set(dst, ' ', M * maxCols);
+            for (keel::usize r = 0u; r < M; ++r) {
+                if (x.stringIsMissing(r)) continue;
+                const keel::StringRef s = x.stringElemRef(r);
+                for (keel::usize c = 0u; c < s.size(); ++c)
+                    dst[c * M + r] = s[c];
+            }
+            return out;
+        }
+        const keel::usize dims3[3] = {M, maxCols, N};
+        Value out = Value::matrixNDUninit(dims3, 3, ValueType::CHAR, p);
         char *dst = out.charDataMut();
-        keel::mem_set(dst, ' ', n * maxCols);
-        for (keel::usize r = 0u; r < n; ++r) {
-            const keel::StringRef s = x.stringElemRef(r);
-            for (keel::usize c = 0u; c < s.size(); ++c)
-                dst[c * n + r] = s[c];
+        keel::mem_set(dst, ' ', M * maxCols * N);
+        for (keel::usize page = 0u; page < N; ++page) {
+            for (keel::usize r = 0u; r < M; ++r) {
+                const keel::usize idx = page * M + r;
+                if (idx >= n || x.stringIsMissing(idx)) continue;
+                const keel::StringRef s = x.stringElemRef(idx);
+                for (keel::usize c = 0u; c < s.size(); ++c)
+                    dst[r + c * M + page * (M * maxCols)] = s[c];
+            }
         }
         return out;
     }
@@ -262,17 +313,116 @@ Value string(keel::ArrayRef<Value> args, keel::Allocator *mr)
 
 Value charArray(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    keel::unused(opts);
-    return toChar(x, mr);
+    if (x.isUnset() && opts.empty())
+        return Value::matrix(0u, 0u, ValueType::CHAR, mr);
+    if (opts.empty())
+        return toChar(x, mr);
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<Value> parts(scratch.allocator());
+    parts.reserve(1u + opts.size());
+    parts.push_back(toChar(x, mr));
+    for (const Value &a : opts)
+        parts.push_back(toChar(a, mr));
+
+    keel::usize totalRows = 0u;
+    keel::usize maxCols = 0u;
+    for (const Value &cv : parts) {
+        const keel::usize r = cv.dims().rows();
+        const keel::usize c = cv.dims().cols();
+        totalRows += (r == 0u) ? 1u : r;
+        maxCols = keel::max(maxCols, c);
+    }
+    Value out = Value::matrix(totalRows, maxCols, ValueType::CHAR, mr);
+    char *dst = out.charDataMut();
+    if (totalRows * maxCols > 0u)
+        keel::mem_set(dst, ' ', totalRows * maxCols);
+
+    keel::usize rowOff = 0u;
+    for (const Value &cv : parts) {
+        const keel::usize r = cv.dims().rows();
+        const keel::usize c = cv.dims().cols();
+        if (r == 0u) {
+            ++rowOff;
+            continue;
+        }
+        if (c > 0u) {
+            const char *src = cv.charData();
+            for (keel::usize cc = 0u; cc < c; ++cc) {
+                for (keel::usize rr = 0u; rr < r; ++rr)
+                    dst[cc * totalRows + (rowOff + rr)] = src[cc * r + rr];
+            }
+        }
+        rowOff += r;
+    }
+    return out;
 }
 
 Value strvcat(keel::ArrayRef<Value> args, keel::Allocator *mr)
 {
+    bool sawCell = false;
+    bool sawNonCell = false;
     for (const auto &a : args) {
-        if (!a.isEmpty())
-            return toChar(a, mr);
+        if (a.isCell()) sawCell = true;
+        else if (a.isChar()) sawNonCell = true;
+        else {
+            throw Error("strvcat: inputs must be character arrays or a cell array of character vectors",
+                        0, 0, "strvcat", "", "numkit:strvcat:badInput");
+        }
+        if (sawCell && sawNonCell) {
+            throw Error("strvcat: cannot mix cell arrays and character arrays",
+                        0, 0, "strvcat", "", "numkit:strvcat:badInput");
+        }
     }
-    return Value::matrix(0u, 0u, ValueType::CHAR, mr);
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Allocator *sa = scratch.allocator();
+    keel::Array<keel::String> rows(sa);
+    keel::usize maxCols = 0u;
+
+    auto pushCharArrayRows = [&](const Value &c) {
+        const keel::usize r = c.dims().rows();
+        const keel::usize col = c.dims().cols();
+        if (r == 0u || col == 0u) return;
+        const char *cd = c.charData();
+        maxCols = keel::max(maxCols, col);
+        for (keel::usize ri = 0u; ri < r; ++ri) {
+            keel::String s(sa);
+            s.reserve(col);
+            for (keel::usize ci = 0u; ci < col; ++ci) s.push_back(cd[ci * r + ri]);
+            rows.push_back(keel::move(s));
+        }
+    };
+
+    for (const auto &a : args) {
+        if (a.isChar()) {
+            pushCharArrayRows(a);
+        } else {
+            for (keel::usize i = 0u; i < a.numel(); ++i) {
+                const Value &el = a.cellAt(i);
+                if (!el.isChar()) {
+                    throw Error("strvcat: cell elements must be character arrays",
+                                0, 0, "strvcat", "", "numkit:strvcat:badInput");
+                }
+                pushCharArrayRows(el);
+            }
+        }
+    }
+
+    if (rows.empty()) {
+        return Value::matrix(0u, 0u, ValueType::CHAR, mr);
+    }
+    const keel::usize totalRows = rows.size();
+    Value out = Value::matrix(totalRows, maxCols, ValueType::CHAR, mr);
+    char *dst = out.charDataMut();
+    keel::mem_set(dst, ' ', totalRows * maxCols);
+    for (keel::usize ri = 0u; ri < totalRows; ++ri) {
+        const keel::String &s = rows[ri];
+        for (keel::usize ci = 0u; ci < s.size(); ++ci) {
+            dst[ci * totalRows + ri] = s[ci];
+        }
+    }
+    return out;
 }
 
 // ── Struct field helpers ────────────────────────────────────────────────────
@@ -342,8 +492,22 @@ Value getfield(const Value &s, const Value &field, keel::Allocator *mr)
     return getfield(s, field.toString(), mr);
 }
 
+bool isValidFieldName(keel::StringRef name) noexcept
+{
+    if (name.empty() || name.size() > 63u || !keel::is_ascii_alpha(name[0]))
+        return false;
+    for (keel::usize i = 1u; i < name.size(); ++i) {
+        if (!keel::is_ascii_alnum(name[i]) && name[i] != '_')
+            return false;
+    }
+    return true;
+}
+
 Value setfield(const Value &s, keel::StringRef field, const Value &val, keel::Allocator *mr)
 {
+    if (!isValidFieldName(field))
+        throw Error(keel::format("setfield: invalid field name '{}'", field),
+                    0, 0, "setfield", "", "numkit:setfield:invalidFieldName");
     Value out;
     if (s.isStruct()) {
         out = s;
@@ -368,10 +532,30 @@ Value setfield(const Value &s, const Value &field, const Value &val, keel::Alloc
     return setfield(s, field.toString(), val, mr);
 }
 
-Value rmfield(const Value &s, keel::StringRef field, keel::Allocator *)
+namespace {
+
+bool structHasFieldName(const Value &st, keel::StringRef name, keel::Allocator *mr)
+{
+    if (!st.isStructArray() && st.numel() == 1u)
+        return st.hasField(name);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const auto names = st.fieldNamesInOrder(scratch.allocator());
+    for (keel::usize i = 0u; i < names.size(); ++i) {
+        if (names[i].as_ref() == name)
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
+Value rmfield(const Value &s, keel::StringRef field, keel::Allocator *mr)
 {
     if (!s.isStruct())
         throw Error("rmfield requires a struct", 0, 0, "rmfield", "", "numkit:rmfield:notStruct");
+    if (!structHasFieldName(s, field, mr))
+        throw Error(keel::format("rmfield: A field named '{}' doesn't exist.", field),
+                    0, 0, "rmfield", "", "numkit:rmfield:InvalidFieldname");
     Value out = s;
     out.removeField(field);
     return out;
@@ -384,14 +568,19 @@ Value rmfield(const Value &s, const Value &field, keel::Allocator *mr)
     if (field.isCell() || (field.isString() && field.numel() > 1u)) {
         Value out = s;
         for (keel::usize i = 0u; i < field.numel(); ++i) {
+            keel::StringRef fname;
             if (field.isCell()) {
                 const Value &el = field.cellAt(i);
                 if (!el.isText())
                     throw Error("rmfield: field names must be text", 0, 0, "rmfield", "", "numkit:rmfield:badFieldName");
-                out.removeField(el.asStringRef());
+                fname = el.asStringRef();
             } else {
-                out.removeField(field.stringElemRef(i));
+                fname = field.stringElemRef(i);
             }
+            if (!structHasFieldName(out, fname, mr))
+                throw Error(keel::format("rmfield: A field named '{}' doesn't exist.", fname),
+                            0, 0, "rmfield", "", "numkit:rmfield:InvalidFieldname");
+            out.removeField(fname);
         }
         return out;
     }

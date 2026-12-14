@@ -617,6 +617,24 @@ keel::String Value::charRow(keel::usize r, keel::Allocator *alloc) const
 Value Value::forDims(const Dims &d, ValueType t, keel::Allocator *alloc)
 {
     const keel::i32 nd = d.ndim();
+    if (t == ValueType::STRING) {
+        if (nd >= 4) {
+            keel::usize buf[Dims::kMaxRank];
+            for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
+            return stringArrayND(buf, nd, alloc);
+        }
+        if (nd == 3) return stringArray3D(d.rows(), d.cols(), d.pages(), alloc);
+        return stringArray(d.rows(), d.cols(), alloc);
+    }
+    if (t == ValueType::CELL) {
+        if (nd >= 4) {
+            keel::usize buf[Dims::kMaxRank];
+            for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
+            return cellND(buf, nd, alloc);
+        }
+        if (nd == 3) return cell3D(d.rows(), d.cols(), d.pages(), alloc);
+        return cell(d.rows(), d.cols(), alloc);
+    }
     if (nd >= 4) {
         keel::usize buf[Dims::kMaxRank];
         for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);

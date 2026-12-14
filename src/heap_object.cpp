@@ -71,6 +71,7 @@ HeapObject *HeapObject::clone() const
     if (objClass) {
         h->objClass = h->allocNew<keel::String>(objClass->clone(ca));
         h->objIsHandle = objIsHandle;
+        h->objMeta = (objIsHandle || !objMeta) ? objMeta : objMeta->clone(ca);
         h->objStates.reserve(objStates.size());
         for (const auto &st : objStates) {
             if (objIsHandle || !st)

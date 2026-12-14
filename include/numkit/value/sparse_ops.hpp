@@ -200,6 +200,11 @@ enum class SparseBinaryOp : keel::u8 {
                                    keel::Allocator *alloc = nullptr);
 [[nodiscard]] Value sparseMeanOpts(const Value &v, const Value *opts, keel::usize nOpts,
                                    keel::Allocator *alloc = nullptr);
+void sparseMinMax(const Value &v, keel::i64 dim, bool isMax, bool omitNan,
+                  keel::u8 cmpMode, keel::MutArrayRef<Value> outs,
+                  keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value sparseAnyAll(const Value &v, keel::i64 dim, bool isAny,
+                                 keel::Allocator *alloc = nullptr);
 
 // ── Linalg-layer sparse hooks ────────────────────────────────────────────────
 

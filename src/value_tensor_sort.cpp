@@ -100,9 +100,14 @@ void sortWithIndicesBnoF64(const keel::f64 *src, keel::usize B, keel::usize N, k
     }
 }
 
+using SortCmp = tensor_detail::SortCmp;
+inline NanPlace parseNanPlacementVal(const Value &v, const char *fn) { return tensor_detail::parseNanPlacementVal(v, fn); }
+inline SortCmp parseCmpMethodVal(const Value &v, const char *fn) { return tensor_detail::parseCmpMethodVal(v, fn); }
+
 template <typename C>
 void sortComplexBno(const C *src, keel::usize B, keel::usize N, keel::usize O,
-                    bool descend, NanPlace nanPlace, C *dstVal, keel::f64 *dstIdx1Based)
+                    bool descend, NanPlace nanPlace, SortCmp cmpMethod,
+                    C *dstVal, keel::f64 *dstIdx1Based)
 {
     if (N == 1u) {
         keel::copy_n(src, B * O, dstVal);
@@ -110,18 +115,23 @@ void sortComplexBno(const C *src, keel::usize B, keel::usize N, keel::usize O,
         return;
     }
     const bool nanFirst = (nanPlace == NanPlace::Auto) ? descend : (nanPlace == NanPlace::First);
+    const bool useReal = (cmpMethod == SortCmp::Real);
     struct Entry { C val; keel::usize idx; };
 
     keel::ArenaTemp scratch = keel::get_scratch();
     auto buf = scratch.alloc_slice<Entry>(N);
     Entry *bPtr = buf.data();
 
-    auto lessFn = [descend, nanFirst](const Entry &a, const Entry &b) noexcept {
+    auto lessFn = [descend, nanFirst, useReal](const Entry &a, const Entry &b) noexcept {
         const bool an = tensor_detail::isNanComplex(a.val);
         const bool bn = tensor_detail::isNanComplex(b.val);
         if (an || bn) {
             if (an && bn) return false;
             return nanFirst ? an : bn;
+        }
+        if (useReal) {
+            return descend ? tensor_detail::complexRealLess(b.val, a.val)
+                           : tensor_detail::complexRealLess(a.val, b.val);
         }
         return descend ? tensor_detail::complexMagAngleLess(b.val, a.val)
                        : tensor_detail::complexMagAngleLess(a.val, b.val);
@@ -143,6 +153,97 @@ void sortComplexBno(const C *src, keel::usize B, keel::usize N, keel::usize O,
     }
 }
 
+void sortAbsRealBno(const Value &x, keel::i32 dim, bool descend, NanPlace nanPlace,
+                    Value &outVal, Value *outIdx, keel::Allocator *mr)
+{
+    const keel::usize R = x.dims().rows(), C = x.dims().cols();
+    const keel::usize P = x.dims().is3D() ? x.dims().pages() : 1u;
+    const keel::i32 sortDim1 = (dim >= 1) ? keel::min(dim, 3) : ((R > 1u) ? 1 : (C > 1u) ? 2 : 3);
+    const auto ext = (sortDim1 <= x.dims().ndim())
+        ? tensor_detail::bnoExtentForDim(x.dims(), sortDim1)
+        : tensor_detail::BnoExtent{x.numel(), 1u, 1u};
+
+    const ValueType vt = x.type();
+    outVal = x.dims().is3D() ? Value::matrix3dUninit(R, C, P, vt, mr)
+                             : Value::matrixUninit(R, C, vt, mr);
+    if (outIdx) {
+        *outIdx = x.dims().is3D() ? Value::matrix3dUninit(R, C, P, ValueType::DOUBLE, mr)
+                                  : Value::matrixUninit(R, C, ValueType::DOUBLE, mr);
+    }
+    if (x.numel() == 0u) return;
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+    const keel::f64 *src = xv.data();
+    const bool nanFirst = (nanPlace == NanPlace::Auto) ? descend : (nanPlace == NanPlace::First);
+
+    struct Entry { keel::f64 v; keel::usize idx; };
+    auto buf = scratch.alloc_slice<Entry>(ext.N);
+    Entry *bPtr = buf.data();
+    auto permOut = scratch.alloc_slice<keel::usize>(x.numel());
+    for (keel::usize o = 0u; o < ext.O; ++o) {
+        const keel::usize oBase = o * ext.N * ext.B;
+        for (keel::usize b = 0u; b < ext.B; ++b) {
+            const keel::usize base = oBase + b;
+            for (keel::usize k = 0u; k < ext.N; ++k)
+                bPtr[k] = Entry{src[base + k * ext.B], k};
+            keel::stable_sort(bPtr, ext.N,
+                [descend, nanFirst](const Entry &a, const Entry &b) noexcept {
+                    const bool an = keel::is_nan(a.v), bn = keel::is_nan(b.v);
+                    if (an || bn) {
+                        if (an && bn) return false;
+                        return nanFirst ? an : bn;
+                    }
+                    return descend ? tensor_detail::realAbsLess(b.v, a.v)
+                                   : tensor_detail::realAbsLess(a.v, b.v);
+                },
+                scratch.allocator());
+            keel::f64 *idxPtr = outIdx ? outIdx->doubleDataMut() : nullptr;
+            for (keel::usize k = 0u; k < ext.N; ++k) {
+                const keel::usize dstLin = base + k * ext.B;
+                permOut[dstLin] = base + bPtr[k].idx * ext.B;
+                if (idxPtr) idxPtr[dstLin] = keel::index_0_to_1_f64(bPtr[k].idx);
+            }
+        }
+    }
+
+    auto copyByPerm = [&](auto tag) {
+        using T = decltype(tag);
+        const T *sp = x.data<T>();
+        T *dp = outVal.dataMut<T>();
+        for (keel::usize i = 0u; i < x.numel(); ++i) dp[i] = sp[permOut[i]];
+    };
+    switch (vt) {
+    case ValueType::DOUBLE:  copyByPerm(keel::f64{}); break;
+    case ValueType::SINGLE:  copyByPerm(keel::f32{}); break;
+    case ValueType::INT8:    copyByPerm(keel::i8{});  break;
+    case ValueType::INT16:   copyByPerm(keel::i16{}); break;
+    case ValueType::INT32:   copyByPerm(keel::i32{}); break;
+    case ValueType::INT64:   copyByPerm(keel::i64{}); break;
+    case ValueType::UINT8:   copyByPerm(keel::u8{});  break;
+    case ValueType::UINT16:  copyByPerm(keel::u16{}); break;
+    case ValueType::UINT32:  copyByPerm(keel::u32{}); break;
+    case ValueType::UINT64:  copyByPerm(keel::u64{}); break;
+    case ValueType::LOGICAL: {
+        const keel::u8 *sp = x.logicalData();
+        keel::u8 *dp = outVal.logicalDataMut();
+        for (keel::usize i = 0u; i < x.numel(); ++i) dp[i] = sp[permOut[i]];
+        break;
+    }
+    case ValueType::CHAR: {
+        const char *sp = x.charData();
+        char *dp = outVal.charDataMut();
+        for (keel::usize i = 0u; i < x.numel(); ++i) dp[i] = sp[permOut[i]];
+        break;
+    }
+    default: {
+        keel::f64 *dp = outVal.doubleDataMut();
+        for (keel::usize i = 0u; i < x.numel(); ++i) dp[i] = src[permOut[i]];
+        break;
+    }
+    }
+}
+
 keel::Tuple<Value, Value>
 sortComplex(const Value &x, keel::i32 dim, bool descend, NanPlace nanPlace, keel::Allocator *mr)
 {
@@ -158,10 +259,10 @@ sortComplex(const Value &x, keel::i32 dim, bool descend, NanPlace nanPlace, keel
     auto idx = x.dims().is3D() ? Value::matrix3dUninit(R, C, P, ValueType::DOUBLE, mr)
                                : Value::matrixUninit(R, C, ValueType::DOUBLE, mr);
     if (x.type() == ValueType::COMPLEX_SINGLE) {
-        sortComplexBno(x.complexSingleData(), ext.B, ext.N, ext.O, descend, nanPlace,
+        sortComplexBno(x.complexSingleData(), ext.B, ext.N, ext.O, descend, nanPlace, SortCmp::Auto,
                        r.complexSingleDataMut(), idx.doubleDataMut());
     } else {
-        sortComplexBno(x.complexData(), ext.B, ext.N, ext.O, descend, nanPlace,
+        sortComplexBno(x.complexData(), ext.B, ext.N, ext.O, descend, nanPlace, SortCmp::Auto,
                        r.complexDataMut(), idx.doubleDataMut());
     }
     return keel::make_tuple(keel::move(r), keel::move(idx));
@@ -253,58 +354,6 @@ sortTextArray(const Value &x, keel::i32 dim, bool descend, keel::Allocator *mr)
         }
     }
     return keel::make_tuple(keel::move(r), keel::move(idx));
-}
-
-enum class SortMode : keel::u8 { Ascend, Descend, Monotonic, StrictAscend, StrictDescend };
-
-bool readSortMode(const Value &m, SortMode &out)
-{
-    out = SortMode::Ascend;
-    if (m.isEmpty()) return true;
-    if (!m.isText()) return false;
-    auto s = m.toString();
-    s.to_ascii_lower_in_place();
-    if (s == "ascend")        { out = SortMode::Ascend;        return true; }
-    if (s == "descend")       { out = SortMode::Descend;       return true; }
-    if (s == "monotonic")     { out = SortMode::Monotonic;     return true; }
-    if (s == "strictascend")  { out = SortMode::StrictAscend;  return true; }
-    if (s == "strictdescend") { out = SortMode::StrictDescend; return true; }
-    return false;
-}
-
-bool runSorted(const keel::f64 *first, keel::usize n, SortMode mode) noexcept
-{
-    if (n < 2u) return true;
-    auto checkAsc = [&](bool strict) noexcept -> bool {
-        keel::usize endNonNan = n;
-        while (endNonNan > 0u && keel::is_nan(first[endNonNan - 1u]))
-            --endNonNan;
-        for (keel::usize i = 0u; i < endNonNan; ++i)
-            if (keel::is_nan(first[i])) return false;
-        if (strict && (n - endNonNan) > 1u) return false;
-        for (keel::usize i = 1u; i < endNonNan; ++i)
-            if (strict ? (first[i] <= first[i - 1u]) : (first[i] < first[i - 1u])) return false;
-        return true;
-    };
-    auto checkDesc = [&](bool strict) noexcept -> bool {
-        keel::usize startNonNan = 0u;
-        while (startNonNan < n && keel::is_nan(first[startNonNan]))
-            ++startNonNan;
-        for (keel::usize i = startNonNan; i < n; ++i)
-            if (keel::is_nan(first[i])) return false;
-        if (strict && startNonNan > 1u) return false;
-        for (keel::usize i = startNonNan + 1u; i < n; ++i)
-            if (strict ? (first[i] >= first[i - 1u]) : (first[i] > first[i - 1u])) return false;
-        return true;
-    };
-    switch (mode) {
-    case SortMode::Ascend:        return checkAsc(false);
-    case SortMode::StrictAscend:  return checkAsc(true);
-    case SortMode::Descend:       return checkDesc(false);
-    case SortMode::StrictDescend: return checkDesc(true);
-    case SortMode::Monotonic:     return checkAsc(false) || checkDesc(false);
-    }
-    return true;
 }
 
 } // namespace
@@ -400,29 +449,95 @@ void sort(const Value &x, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> o
     keel::i32 dim = -1;
     bool descend = false;
     NanPlace nanPlace = NanPlace::Auto;
+    SortCmp cmpMethod = SortCmp::Auto;
     auto lower = [](keel::StringRef sv) {
         keel::String s = keel::String::from(sv);
         s.to_ascii_lower_in_place();
         return s;
     };
-    for (keel::usize i = 0u; i < opts.size(); ++i) {
-        if (opts[i].isEmpty()) continue;
-        if (opts[i].isText()) {
-            const keel::String d = lower(opts[i].toString());
-            if (d == "descend") descend = true;
-            else if (d == "ascend") descend = false;
-            else if (d == "missingplacement" && i + 1u < opts.size()) {
-                const keel::String v = lower(opts[i + 1u].toString());
-                nanPlace = (v == "first") ? NanPlace::First
-                         : (v == "last")  ? NanPlace::Last
-                                          : NanPlace::Auto;
-                ++i;
-            }
-        } else {
-            dim = argcheck::dimArg(opts[i], "sort");
+    keel::usize i = 0u;
+    if (i < opts.size() && !opts[i].isText()) {
+        if (!opts[i].isEmpty()) dim = argcheck::dimArg(opts[i], "sort");
+        ++i;
+    }
+    if (i < opts.size() && opts[i].isText()) {
+        if (opts[i].isString() && !opts[i].isScalar())
+            throw Error("sort: direction must be 'ascend' or 'descend'",
+                        0, 0, "sort", "", "numkit:sort:badDirection");
+        const keel::String d = lower(opts[i].toString());
+        if (d == "ascend") {
+            descend = false;
+            ++i;
+        } else if (d == "descend") {
+            descend = true;
+            ++i;
+        } else if (d != "missingplacement" && d != "comparisonmethod") {
+            throw Error("sort: direction must be 'ascend' or 'descend'",
+                        0, 0, "sort", "", "numkit:sort:badDirection");
         }
     }
+    while (i < opts.size()) {
+        if (!opts[i].isText() || (opts[i].isString() && !opts[i].isScalar()))
+            throw Error("sort: invalid name-value argument",
+                        0, 0, "sort", "", "numkit:sort:badArg");
+        const keel::String k = lower(opts[i].toString());
+        if (i + 1u >= opts.size())
+            throw Error(keel::format("sort: missing value for parameter '{}'", opts[i].toString()),
+                        0, 0, "sort", "", "numkit:sort:unmatchedPVPair");
+        if (k == "missingplacement") {
+            nanPlace = parseNanPlacementVal(opts[i + 1u], "sort");
+        } else if (k == "comparisonmethod") {
+            cmpMethod = parseCmpMethodVal(opts[i + 1u], "sort");
+        } else {
+            throw Error(keel::format("sort: unknown option '{}'", opts[i].toString()),
+                        0, 0, "sort", "", "numkit:sort:badOption");
+        }
+        i = i + 2u;
+    }
+
     const ValueType vt = x.type();
+    if (x.isComplex()) {
+        if (cmpMethod == SortCmp::Real) {
+            const keel::usize R = x.dims().rows(), C = x.dims().cols();
+            const keel::usize P = x.dims().is3D() ? x.dims().pages() : 1u;
+            const keel::i32 sortDim1 = (dim >= 1) ? keel::min(dim, 3) : ((R > 1u) ? 1 : (C > 1u) ? 2 : 3);
+            const auto ext = (sortDim1 <= x.dims().ndim())
+                ? tensor_detail::bnoExtentForDim(x.dims(), sortDim1)
+                : tensor_detail::BnoExtent{x.numel(), 1u, 1u};
+            auto r = x.dims().is3D() ? Value::matrix3dUninit(R, C, P, vt, mr)
+                                     : Value::matrixUninit(R, C, vt, mr);
+            Value idxVal;
+            keel::f64 *idxPtr = nullptr;
+            if (outs.size() > 1u) {
+                idxVal = x.dims().is3D() ? Value::matrix3dUninit(R, C, P, ValueType::DOUBLE, mr)
+                                         : Value::matrixUninit(R, C, ValueType::DOUBLE, mr);
+                idxPtr = idxVal.doubleDataMut();
+            }
+            if (vt == ValueType::COMPLEX_SINGLE) {
+                sortComplexBno(x.complexSingleData(), ext.B, ext.N, ext.O, descend, nanPlace,
+                               cmpMethod, r.complexSingleDataMut(), idxPtr);
+            } else {
+                sortComplexBno(x.complexData(), ext.B, ext.N, ext.O, descend, nanPlace,
+                               cmpMethod, r.complexDataMut(), idxPtr);
+            }
+            if (outs.size() > 0u) outs[0] = keel::move(r);
+            if (outs.size() > 1u) outs[1] = keel::move(idxVal);
+            return;
+        }
+        auto [sortedC, idxC] = sortComplex(x, dim, descend, nanPlace, mr);
+        if (outs.size() > 0u) outs[0] = keel::move(sortedC);
+        if (outs.size() > 1u) outs[1] = keel::move(idxC);
+        return;
+    }
+
+    if (cmpMethod == SortCmp::Abs && !x.isCell() && !x.isString()) {
+        Value sortedA, idxA;
+        sortAbsRealBno(x, dim, descend, nanPlace, sortedA, (outs.size() > 1u) ? &idxA : nullptr, mr);
+        if (outs.size() > 0u) outs[0] = keel::move(sortedA);
+        if (outs.size() > 1u) outs[1] = keel::move(idxA);
+        return;
+    }
+
     if (outs.size() <= 1u) {
         if (vt == ValueType::DOUBLE || vt == ValueType::SINGLE ||
             isIntegerType(vt) || vt == ValueType::LOGICAL ||
@@ -442,30 +557,6 @@ void sort(const Value &x, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> o
     auto [sorted, idx] = sort(x, dim, descend, nanPlace, mr);
     if (outs.size() > 0u) outs[0] = keel::move(sorted);
     if (outs.size() > 1u) outs[1] = keel::move(idx);
-}
-
-Value issorted(const Value &x, const Value &mode, keel::Allocator *mr)
-{
-    SortMode m = SortMode::Ascend;
-    if (!readSortMode(mode, m))
-        throw Error("issorted: unrecognized sort mode");
-    if (x.isEmpty() || x.isScalar())
-        return Value::logicalScalar(true, mr);
-
-    const auto &d = x.dims();
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> dv = x.viewDouble(scratch);
-    const keel::f64 *p = dv.data();
-    if (d.ndim() <= 2 && (d.rows() == 1u || d.cols() == 1u))
-        return Value::logicalScalar(runSorted(p, x.numel(), m), mr);
-
-    const keel::usize r = d.rows();
-    const keel::usize restCount = x.numel() / r;
-    for (keel::usize k = 0u; k < restCount; ++k) {
-        if (!runSorted(p + k * r, r, m))
-            return Value::logicalScalar(false, mr);
-    }
-    return Value::logicalScalar(true, mr);
 }
 
 } // namespace numkit

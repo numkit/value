@@ -168,6 +168,17 @@ keel::Arc<ObjectState> Value::objectStateArcAt(keel::usize i) const
     return (isObject() && i < heap_->objStates.size()) ? heap_->objStates[i]
                                                        : keel::Arc<ObjectState>{};
 }
+void Value::setObjectMeta(keel::Arc<NativePayload> meta)
+{
+    if (!isObject())
+        return;
+    detach();
+    heap_->objMeta = keel::move(meta);
+}
+const NativePayload *Value::objectMetaConst() const noexcept
+{
+    return (isObject() && heap_->objMeta) ? heap_->objMeta.get() : nullptr;
+}
 
 Value Value::objectGather(const keel::usize *srcLinear, const Dims &resultDims,
                           keel::Allocator *mr) const
@@ -182,6 +193,7 @@ Value Value::objectGather(const keel::usize *srcLinear, const Dims &resultDims,
     h->type = ValueType::OBJECT;
     h->objClass = h->allocNew<keel::String>(heap_->objClass ? heap_->objClass->as_ref() : keel::StringRef{}, h->alloc);
     h->objIsHandle = handle;
+    h->objMeta = (handle || !heap_->objMeta) ? heap_->objMeta : heap_->objMeta->clone(mr);
     h->dims = resultDims;
     h->objStates.reserve(n);
     keel::StringRef gatheredConcrete;
@@ -268,6 +280,12 @@ Value Value::objectConcatN(const Value *parts, keel::usize count, const Dims &ou
     h->type = ValueType::OBJECT;
     h->objClass = h->allocNew<keel::String>(clsName, h->alloc);
     h->objIsHandle = handle;
+    for (keel::usize i = 0; i < count; ++i) {
+        if (parts[i].isObject() && parts[i].heap_->objMeta) {
+            h->objMeta = (handle) ? parts[i].heap_->objMeta : parts[i].heap_->objMeta->clone(mr);
+            break;
+        }
+    }
     h->dims = outDims;
     for (keel::usize i = 0; i < count; ++i) {
         if (!parts[i].isObject())
@@ -304,6 +322,9 @@ void Value::objectEnsureArrayLike(const Value &proto, keel::Allocator *mr)
     h->type = ValueType::OBJECT;
     h->objClass = h->allocNew<keel::String>(protoCls, h->alloc);
     h->objIsHandle = proto.objectIsHandle();
+    h->objMeta = (h->objIsHandle || !proto.heap_->objMeta)
+        ? proto.heap_->objMeta
+        : proto.heap_->objMeta->clone(mr);
     h->dims = Dims(keel::usize{0}, keel::usize{0}); // 0×0; `{0,0}` would pick the ptr ctor
     Value fresh;
     fresh.heap_ = h.release();

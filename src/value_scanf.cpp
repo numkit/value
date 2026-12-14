@@ -462,7 +462,7 @@ void scanfEmit(keel::StringRef input, keel::StringRef fmt,
 void sscanf(keel::ArrayRef<Value> args, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     argcheck::checkNargin(args.size(), 1u, 3u, "sscanf");
-    if (args.size() < 2u || !args[0].isChar() || !args[1].isChar())
+    if (args.size() < 2u || !args[0].isText() || !args[1].isText())
         throw Error("sscanf: requires (str, format [, size])");
 
     SizeSpec sz{SizeSpec::Kind::Flat, keel::Limits<keel::usize>::kMax, 0u, 0u};
@@ -473,8 +473,11 @@ void sscanf(keel::ArrayRef<Value> args, keel::MutArrayRef<Value> outs, keel::All
     ScanfOut r{0u, 0u, false};
     scanfEmit(args[0].toString(), fmt, sz, outs, r, mr);
 
-    if (outs.size() > 2u)
-        outs[2] = Value::fromString(r.mismatch ? "Matching failure in format." : "", mr);
+    if (outs.size() > 2u) {
+        outs[2] = r.mismatch
+            ? Value::fromString("Matching failure in format.", mr)
+            : Value::matrix(0u, 0u, ValueType::CHAR, mr);
+    }
     if (outs.size() > 3u)
         outs[3] = Value::scalar(keel::as<keel::f64>(r.bytesConsumed + 1u), mr);
 }

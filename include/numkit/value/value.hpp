@@ -477,6 +477,10 @@ public:
     const ObjectState *objectStateAt(keel::usize i) const;
     ObjectState *objectStateMutAt(keel::usize i);
     keel::Arc<ObjectState> objectStateArcAt(keel::usize i) const;
+    /// Attach class-level native metadata preserved even on 0-element object arrays.
+    void setObjectMeta(keel::Arc<NativePayload> meta);
+    /// Return immutable class-level native metadata attached to this object array, or `nullptr`.
+    [[nodiscard]] const NativePayload *objectMetaConst() const noexcept;
 
     Value objectSubArray(keel::ArrayRef<keel::usize> idxs,
                          keel::Allocator *alloc = nullptr) const;

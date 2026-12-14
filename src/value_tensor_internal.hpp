@@ -240,4 +240,73 @@ inline bool complexMagAngleLess(const C &a, const C &b) noexcept
     return keel::atan2(a.imag(), a.real()) < keel::atan2(b.imag(), b.real());
 }
 
+template <typename C>
+inline bool complexRealLess(const C &a, const C &b) noexcept
+{
+    if (a.real() != b.real()) return a.real() < b.real();
+    return a.imag() < b.imag();
+}
+
+inline bool realAbsLess(keel::f64 a, keel::f64 b) noexcept
+{
+    const keel::f64 aa = keel::abs(a);
+    const keel::f64 ab = keel::abs(b);
+    if (aa != ab) return aa < ab;
+    return a < b;
+}
+
+inline keel::i32 compareLexText(keel::StringRef a, keel::StringRef b) noexcept
+{
+    const keel::usize n = keel::min(a.size(), b.size());
+    for (keel::usize i = 0u; i < n; ++i) {
+        const keel::u8 ca = keel::as<keel::u8>(a[i]);
+        const keel::u8 cb = keel::as<keel::u8>(b[i]);
+        if (ca != cb) return (ca < cb) ? -1 : 1;
+    }
+    if (a.size() != b.size()) return (a.size() < b.size()) ? -1 : 1;
+    return 0;
+}
+
+enum class SortCmp : keel::u8 { Auto = 0, Real = 1, Abs = 2 };
+
+inline keel::String toAsciiLowerStr(keel::StringRef sv)
+{
+    keel::String s = keel::String::from(sv);
+    s.to_ascii_lower_in_place();
+    return s;
+}
+
+inline bool isSortNvKey(const Value &v)
+{
+    if (!v.isText() || (v.isString() && !v.isScalar())) return false;
+    const keel::String s = toAsciiLowerStr(v.toString());
+    return s == "missingplacement" || s == "comparisonmethod";
+}
+
+inline NanPlace parseNanPlacementVal(const Value &v, const char *fn)
+{
+    if (!v.isText() || (v.isString() && !v.isScalar()))
+        throw Error(keel::format("{}: MissingPlacement must be 'auto', 'first', or 'last'", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:badMissingPlacement", fn));
+    const keel::String s = toAsciiLowerStr(v.toString());
+    if (s == "auto")  return NanPlace::Auto;
+    if (s == "first") return NanPlace::First;
+    if (s == "last")  return NanPlace::Last;
+    throw Error(keel::format("{}: MissingPlacement must be 'auto', 'first', or 'last'", fn),
+                0, 0, fn, "", keel::format("numkit:{}:badMissingPlacement", fn));
+}
+
+inline SortCmp parseCmpMethodVal(const Value &v, const char *fn)
+{
+    if (!v.isText() || (v.isString() && !v.isScalar()))
+        throw Error(keel::format("{}: ComparisonMethod must be 'auto', 'real', or 'abs'", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:badCompMethod", fn));
+    const keel::String s = toAsciiLowerStr(v.toString());
+    if (s == "auto") return SortCmp::Auto;
+    if (s == "real") return SortCmp::Real;
+    if (s == "abs")  return SortCmp::Abs;
+    throw Error(keel::format("{}: ComparisonMethod must be 'auto', 'real', or 'abs'", fn),
+                0, 0, fn, "", keel::format("numkit:{}:badCompMethod", fn));
+}
+
 } // namespace numkit::tensor_detail

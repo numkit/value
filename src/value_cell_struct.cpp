@@ -62,6 +62,9 @@ Value setfieldAt(const Value &cur, keel::ArrayRef<Value> path, const Value &val,
     if (path.size() == 1u && !path[0].isCell()) return setfield(cur, path[0], val, mr);
     if (!path[0].isCell()) {
         const keel::StringRef fname = path[0].asStringRef();
+        if (!isValidFieldName(fname))
+            throw Error(keel::format("setfield: invalid field name '{}'", fname),
+                        0, 0, "setfield", "", "numkit:setfield:invalidFieldName");
         const Value sub = (cur.isStruct() && cur.numel() == 1u && cur.hasField(fname)) ? cur.field(fname) : Value::structure(mr);
         return setfield(cur, fname, setfieldAt(sub, path.slice(1u), val, mr), mr);
     }
@@ -70,6 +73,14 @@ Value setfieldAt(const Value &cur, keel::ArrayRef<Value> path, const Value &val,
         Value out = cur;
         if (idx >= out.numel()) out.growCellTo(&idx, 1, mr);
         out.cellAt(idx) = (path.size() == 1u) ? val : setfieldAt(out.cellAt(idx), path.slice(1u), val, mr);
+        return out;
+    }
+    if (!cur.isStruct() && (cur.isNumeric() || cur.isLogical() || cur.isChar() || cur.isString())) {
+        if (path.size() != 1u)
+            throw Error("setfield: cannot index further into scalar element",
+                        0, 0, "setfield", "", "numkit:setfield:badSubscript");
+        Value out = cur;
+        out.indexSet(&idx, 1u, val);
         return out;
     }
     Value out = cur.isStruct() ? cur : Value::structArray(0u, 0u, mr);
@@ -244,6 +255,10 @@ Value cell2mat(const Value &c, keel::Allocator *mr)
 {
     if (!c.isCell()) throw Error("cell2mat: input must be a cell array", 0, 0, "cell2mat", "", "numkit:cell2mat:notCell");
     if (c.numel() == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+    for (keel::usize i = 0u; i < c.numel(); ++i) {
+        if (c.cellAt(i).isCell())
+            throw Error("cell2mat: nested cell arrays are not supported", 0, 0, "cell2mat", "", "numkit:cell2mat:UnsupportedCellContent");
+    }
     bool allDoubleScalar = true;
     for (keel::usize i = 0u; i < c.numel(); ++i)
         if (!c.cellAt(i).isScalar() || c.cellAt(i).type() != ValueType::DOUBLE) { allDoubleScalar = false; break; }
@@ -274,6 +289,24 @@ Value cell2mat(const Value &c, keel::Allocator *mr)
         return cur.empty() ? Value::matrix(0u, 0u, ValueType::DOUBLE, mr) : cur[0];
     }
     const keel::usize R = cd.rows(), C = cd.cols();
+    auto isZeroEmpty = [](const Value &e) noexcept -> bool {
+        return e.isEmpty() && e.dims().ndim() == 2 && e.dims().rows() == 0u && e.dims().cols() == 0u;
+    };
+    keel::Array<keel::usize> colWidth(C, keel::kInvalidIndex, scratch.allocator());
+    for (keel::usize i = 0u; i < R; ++i) {
+        keel::usize rowHeight = keel::kInvalidIndex;
+        for (keel::usize j = 0u; j < C; ++j) {
+            const Value &tile = c.cellAt(j * R + i);
+            if (isZeroEmpty(tile)) continue;
+            const keel::usize tr = tile.dims().rows(), tc = tile.dims().cols();
+            if (rowHeight == keel::kInvalidIndex) rowHeight = tr;
+            else if (rowHeight != tr)
+                throw Error("cell2mat: dimensions of arrays being concatenated are not consistent", 0, 0, "cell2mat", "", "numkit:cell2mat:dimMismatch");
+            if (colWidth[j] == keel::kInvalidIndex) colWidth[j] = tc;
+            else if (colWidth[j] != tc)
+                throw Error("cell2mat: dimensions of arrays being concatenated are not consistent", 0, 0, "cell2mat", "", "numkit:cell2mat:dimMismatch");
+        }
+    }
     if (R == 1u || C == 1u) {
         keel::Array<Value> flat(c.numel(), scratch.allocator());
         for (keel::usize i = 0u; i < c.numel(); ++i) flat[i] = c.cellAt(i);
@@ -296,6 +329,9 @@ Value iscellstr(const Value &c, keel::Allocator *mr)
 
 Value cellstr(const Value &x, keel::Allocator *mr)
 {
+    auto charOrEmpty0 = [mr](keel::StringRef s) {
+        return s.empty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : Value::fromString(s, mr);
+    };
     if (x.isCell()) {
         keel::usize shape[Dims::kMaxRank];
         fillDimsBuf(x.dims(), shape);
@@ -303,13 +339,23 @@ Value cellstr(const Value &x, keel::Allocator *mr)
         for (keel::usize i = 0u; i < x.numel(); ++i) {
             const Value &el = x.cellAt(i);
             if (!el.isText()) throw Error("cellstr: cell elements must be text", 0, 0, "cellstr", "", "numkit:cellstr:type");
-            out.cellAt(i) = el.isChar() ? el : Value::fromString(el.asStringRef(), mr);
+            if (el.isString() && el.numel() == 1u && el.stringIsMissing(0u)) {
+                out.cellAt(i) = Value::matrix(0u, 0u, ValueType::CHAR, mr);
+            } else if (el.isChar()) {
+                out.cellAt(i) = el.isEmpty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : el;
+            } else {
+                out.cellAt(i) = charOrEmpty0(el.asStringRef());
+            }
         }
         return out;
     }
     if (x.isChar()) {
         const keel::usize nr = x.dims().rows(), nc = x.dims().cols();
-        if (nr <= 1u) { Value c = Value::cell(1u, 1u, mr); c.cellAt(0u) = x; return c; }
+        if (nr <= 1u) {
+            Value c = Value::cell(1u, 1u, mr);
+            c.cellAt(0u) = x.isEmpty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : x;
+            return c;
+        }
         const char *src = x.charData();
         Value out = Value::cell(nr, 1u, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -318,13 +364,19 @@ Value cellstr(const Value &x, keel::Allocator *mr)
             row.clear();
             for (keel::usize c = 0u; c < nc; ++c) row.push_back(src[r + c * nr]);
             while (!row.empty() && row.back() == ' ') row.pop_back();
-            out.cellAt(r) = Value::fromString(row.as_ref(), mr);
+            out.cellAt(r) = charOrEmpty0(row.as_ref());
         }
         return out;
     }
     if (x.isString()) {
-        Value c = Value::cell(x.numel(), 1u, mr);
-        for (keel::usize i = 0u; i < x.numel(); ++i) c.cellAt(i) = Value::fromString(x.stringElemRef(i), mr);
+        keel::usize shape[Dims::kMaxRank];
+        fillDimsBuf(x.dims(), shape);
+        Value c = Value::cellND(shape, x.dims().ndim(), mr);
+        for (keel::usize i = 0u; i < x.numel(); ++i) {
+            c.cellAt(i) = x.stringIsMissing(i)
+                ? Value::matrix(0u, 0u, ValueType::CHAR, mr)
+                : charOrEmpty0(x.stringElemRef(i));
+        }
         return c;
     }
     throw Error("cellstr: input must be a string array or char array", 0, 0, "cellstr", "", "numkit:cellstr:type");
@@ -374,6 +426,7 @@ Value structure(keel::ArrayRef<Value> nameValuePairs, keel::Allocator *mr)
     bool hasCell = false, hasNonScalarCell = false;
     for (keel::usize i = 0u; i + 1u < nameValuePairs.size(); i += 2u) {
         if (!nameValuePairs[i].isText()) throw Error("struct: field names must be char arrays or strings", 0, 0, "struct", "", "numkit:struct:invalidFieldName");
+        if (!isValidFieldName(nameValuePairs[i].asStringRef())) throw Error("struct: invalid field name", 0, 0, "struct", "", "numkit:struct:invalidFieldName");
         const Value &v = nameValuePairs[i + 1u];
         if (v.isCell()) {
             hasCell = true;
@@ -413,7 +466,7 @@ Value fieldnames(const Value &s, keel::Allocator *mr)
     if (!s.isStruct()) throw Error("fieldnames requires a struct", 0, 0, "fieldnames", "", "numkit:fieldnames:notStruct");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto names = s.fieldNamesInOrder(scratch.allocator());
-    Value c = Value::cell(names.size(), names.empty() ? 0u : 1u, mr);
+    Value c = Value::cell(names.size(), 1u, mr);
     for (keel::usize i = 0u; i < names.size(); ++i) c.cellAt(i) = Value::fromString(names[i].as_ref(), mr);
     return c;
 }
@@ -488,17 +541,34 @@ Value struct2cell(const Value &s, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto names = s.fieldNamesInOrder(scratch.allocator());
     const keel::usize F = names.size();
-    if (!s.isStructArray()) {
-        Value c = Value::cell(F, 1u, mr);
-        const auto &fields = s.structFields();
-        for (keel::usize f = 0u; f < F; ++f) { const Value *val = fields.get(names[f]); c.cellAt(f) = val ? *val : Value::Empty; }
+    const Dims &sd = s.dims();
+    Value c;
+    if (sd.ndim() == 2 && sd.rows() == 1u && sd.cols() == 1u) {
+        c = Value::cell(F, 1u, mr);
+        if (F > 0u) {
+            const auto &fields = s.isStructArray() ? s.structArrayElem(0u) : s.structFields();
+            for (keel::usize f = 0u; f < F; ++f) {
+                const Value *val = fields.get(names[f]);
+                c.cellAt(f) = val ? *val : Value::Empty;
+            }
+        }
         return c;
     }
-    const keel::usize M = s.dims().rows(), N = s.dims().cols();
-    Value c = (N == 1u) ? Value::cell(F, M, mr) : Value::cell3D(F, M, N, mr);
+    if (sd.ndim() == 2 && sd.cols() == 1u) {
+        c = Value::cell(F, sd.rows(), mr);
+    } else {
+        keel::usize shape[Dims::kMaxRank];
+        shape[0] = F;
+        const keel::i32 nd = keel::min(sd.ndim(), Dims::kMaxRank - 1);
+        for (keel::i32 d = 0; d < nd; ++d) shape[1 + d] = sd.dim(d);
+        c = Value::cellND(shape, 1 + nd, mr);
+    }
     for (keel::usize k = 0u; k < s.numel(); ++k) {
         const auto &elemMap = s.structArrayElem(k);
-        for (keel::usize f = 0u; f < F; ++f) { const Value *val = elemMap.get(names[f]); c.cellAt(f + k * F) = val ? *val : Value::Empty; }
+        for (keel::usize f = 0u; f < F; ++f) {
+            const Value *val = elemMap.get(names[f]);
+            c.cellAt(f + k * F) = val ? *val : Value::Empty;
+        }
     }
     return c;
 }
@@ -509,6 +579,10 @@ Value cell2struct(const Value &c, const Value &fields, const Value &dim, keel::A
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto names = extractFieldNames(fields, "cell2struct", scratch.allocator());
     const keel::usize nFields = names.size();
+    for (keel::usize i = 0u; i < nFields; ++i) {
+        if (!isValidFieldName(names[i].as_ref()))
+            throw Error("cell2struct: invalid field name", 0, 0, "cell2struct", "", "numkit:cell2struct:invalidFieldName");
+    }
     if (dim.isUnset() || dim.isEmpty()) {
         if (c.numel() != nFields) throw Error("cell2struct: cell size must equal number of fields", 0, 0, "cell2struct", "", "numkit:cell2struct:shape");
         Value out = Value::structure(mr);
@@ -526,6 +600,11 @@ Value cell2struct(const Value &c, const Value &fields, const Value &dim, keel::A
     for (keel::i32 k = 0; k < d - 1; ++k) strideBefore *= c.dims().dim(k);
     for (keel::i32 k = 0; k < nd; ++k) if (k != d - 1) remDims[remNd++] = c.dims().dim(k);
     Value out = Value::structArray((remNd >= 1) ? remDims[0] : 1u, (remNd >= 2) ? remDims[1] : 1u, mr);
+    if (out.numel() == 0u) {
+        for (keel::usize f = 0u; f < nFields; ++f)
+            out.setFieldAll(names[f].as_ref(), Value::Empty);
+        return out;
+    }
     for (keel::usize lin = 0u; lin < out.numel(); ++lin) {
         const keel::usize low = lin % strideBefore, high = lin / strideBefore;
         for (keel::usize f = 0u; f < nFields; ++f)
@@ -544,7 +623,9 @@ Value getfieldChain(const Value &s, keel::ArrayRef<Value> subsAndFields, keel::A
         if (idx >= cur.numel()) throw Error("Index exceeds array bounds.", 0, 0, "getfield", "", "numkit:getfield:indexOutOfBounds");
         if (cur.isCell()) cur = cur.cellAt(idx);
         else if (cur.isStructArray()) cur = singleStructFromArrayElem(cur, idx, mr);
-        else if (!cur.isStruct()) throw Error("getfield: brace subscript requires a struct or cell array", 0, 0, "getfield", "", "numkit:getfield:notStruct");
+        else if (cur.isStruct()) { /* scalar struct at idx == 0 stays cur */ }
+        else if (cur.isNumeric() || cur.isLogical() || cur.isChar() || cur.isString()) cur = cur.elemAt(idx, mr);
+        else throw Error("getfield: unsupported array type for subscript", 0, 0, "getfield", "", "numkit:getfield:notStruct");
     }
     return cur;
 }

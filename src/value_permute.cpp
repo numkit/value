@@ -298,6 +298,64 @@ Value Value::standardizeMissing(const Value &indicator, keel::Allocator *alloc) 
     const ValueType IT = indicator.type();
     const bool indNum = indicator.isNumeric() || indicator.isLogical();
 
+    auto collectTextIndicators = [&](keel::Array<keel::String> &inds, keel::Allocator *salloc) -> bool {
+        if (indicator.isChar()) {
+            if (indicator.dims().dim(0) > 1u && !indicator.isEmpty()) return false;
+            inds.push_back(indicator.toString(salloc));
+            return true;
+        }
+        if (indicator.isString()) {
+            for (keel::usize i = 0u; i < indicator.numel(); ++i) {
+                if (!indicator.stringIsMissing(i))
+                    inds.push_back(keel::String(indicator.stringElemRef(i), salloc));
+            }
+            return true;
+        }
+        if (indicator.isCell()) {
+            for (keel::usize i = 0u; i < indicator.numel(); ++i) {
+                const Value &el = indicator.cellAt(i);
+                if (!el.isText()) return false;
+                if (!(el.isString() && el.stringIsMissing(0u)))
+                    inds.push_back(el.toString(salloc));
+            }
+            return true;
+        }
+        return false;
+    };
+
+    if (T == ValueType::STRING || T == ValueType::CELL) {
+        keel::ArenaTemp scratch = keel::get_scratch(alloc);
+        keel::Array<keel::String> inds(scratch.allocator());
+        if (!collectTextIndicators(inds, scratch.allocator())) {
+            throw Error(keel::format("standardizeMissing: indicator must be text for {} inputs (got {})",
+                                     mtypeName(T), mtypeName(IT)),
+                        0, 0, "standardizeMissing", "", "numkit:standardizeMissing:indicatorsText");
+        }
+        Value out = Value::like(*this, T, alloc);
+        auto matchesTextInd = [&](keel::StringRef s) -> bool {
+            for (const auto &ind : inds)
+                if (s == ind.as_ref()) return true;
+            return false;
+        };
+        if (T == ValueType::STRING) {
+            for (keel::usize i = 0u; i < n; ++i) {
+                if (stringIsMissing(i) || matchesTextInd(stringElemRef(i)))
+                    out.stringSetMissing(i);
+                else
+                    out.stringElemSet(i, stringElemRef(i));
+            }
+        } else {
+            for (keel::usize i = 0u; i < n; ++i) {
+                const Value &el = cellAt(i);
+                if (el.isText() && !(el.isString() && el.stringIsMissing(0u)) && matchesTextInd(el.asStringRef()))
+                    out.cellAt(i) = Value::matrix(0u, 0u, ValueType::CHAR, alloc);
+                else
+                    out.cellAt(i) = el;
+            }
+        }
+        return out;
+    }
+
     if (T == ValueType::CHAR) {
         const bool charRow = (IT == ValueType::CHAR) &&
                              (indicator.numel() == 0u || indicator.dims().dim(0) <= 1u);

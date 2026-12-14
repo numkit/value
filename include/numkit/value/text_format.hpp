@@ -38,6 +38,11 @@ namespace numkit {
 [[nodiscard]] Value sprintfCall(keel::ArrayRef<Value> opts,
                                 keel::Allocator *mr = nullptr);
 
+/// Multi-output entry point `[str, errmsg] = sprintf(fmt, ...)`.
+void sprintfCallMulti(keel::ArrayRef<Value> opts,
+                      keel::MutArrayRef<Value> outs,
+                      keel::Allocator *mr = nullptr);
+
 /// Render a Value for terminal display (`disp`).
 [[nodiscard]] keel::String dispFormat(const Value &a);
 

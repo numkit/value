@@ -135,6 +135,7 @@ add_library(numkit_value STATIC
     src/value_tensor_find.cpp
     src/value_tensor_pad.cpp
     src/value_tensor_shape.cpp
+    src/value_tensor_issorted.cpp
     src/value_tensor_sort.cpp
     src/value_tensor_sortrows.cpp
     src/value_tensor_sparse.cpp

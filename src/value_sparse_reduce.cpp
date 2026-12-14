@@ -528,4 +528,68 @@ Value sparseMeanOpts(const Value &v, const Value *opts, keel::usize nOpts, keel:
     return sparseMean(v, parseSparseReduceDimOpt(v, opts, nOpts), alloc);
 }
 
+void sparseMinMax(const Value &v, keel::i64 dim, bool isMax, bool omitNan,
+                  keel::u8 cmpMode, keel::MutArrayRef<Value> outs,
+                  keel::Allocator *alloc)
+{
+    if (outs.empty()) return;
+    keel::Allocator *a = pickAlloc(alloc);
+    const bool wantIdx = outs.size() >= 2u;
+    const keel::i32 d32 = (dim > 2) ? 3 : keel::as<keel::i32>(dim);
+    keel::ArenaTemp scratch = keel::get_scratch(a);
+    keel::Array<keel::f64> idxArr(scratch.allocator());
+    keel::Array<keel::f64> *idxPtr = wantIdx ? &idxArr : nullptr;
+
+    auto makeIdxVal = [&](keel::usize r, keel::usize c) -> Value {
+        Value iv = Value::matrix(r, c, ValueType::DOUBLE, a);
+        if (r * c > 0u && idxArr.size() == r * c) {
+            keel::copy_n(idxArr.data(), r * c, iv.doubleDataMut());
+        }
+        return iv;
+    };
+
+    if (dim > 2) {
+        outs[0] = v;
+        if (wantIdx) {
+            Value iv = Value::matrix(v.dims().rows(), v.dims().cols(), ValueType::DOUBLE, a);
+            keel::fill_n(iv.doubleDataMut(), v.dims().rows() * v.dims().cols(), 1.0);
+            outs[1] = keel::move(iv);
+        }
+        return;
+    }
+
+    if (v.isComplex()) {
+        withSparseComplex(v, scratch.allocator(), [&](const auto &mc) {
+            auto rm = keel::sparse::reduce_minmax(mc, d32, isMax, omitNan, cmpMode, idxPtr, a);
+            const keel::usize orow = rm.rows, ocol = rm.cols;
+            outs[0] = SparseValueAccess::makeComplex(keel::move(rm), 0u, a);
+            if (wantIdx) outs[1] = makeIdxVal(orow, ocol);
+        });
+    } else if (v.isLogical()) {
+        withSparseLogical(v, scratch.allocator(), [&](const auto &ml) {
+            auto rm = keel::sparse::reduce_minmax(ml, d32, isMax, omitNan, cmpMode, idxPtr, a);
+            const keel::usize orow = rm.rows, ocol = rm.cols;
+            outs[0] = SparseValueAccess::makeLogical(keel::move(rm), 0u, a);
+            if (wantIdx) outs[1] = makeIdxVal(orow, ocol);
+        });
+    } else {
+        withSparseDouble(v, scratch.allocator(), [&](const auto &md) {
+            auto rm = keel::sparse::reduce_minmax(md, d32, isMax, omitNan, cmpMode, idxPtr, a);
+            const keel::usize orow = rm.rows, ocol = rm.cols;
+            outs[0] = SparseValueAccess::makeDouble(keel::move(rm), 0u, a);
+            if (wantIdx) outs[1] = makeIdxVal(orow, ocol);
+        });
+    }
+}
+
+Value sparseAnyAll(const Value &v, keel::i64 dim, bool isAny, keel::Allocator *alloc)
+{
+    keel::Allocator *a = pickAlloc(alloc);
+    const keel::i32 d32 = (dim > 2) ? 3 : keel::as<keel::i32>(dim);
+    keel::ArenaTemp scratch = keel::get_scratch(a);
+    return withSparseAny(v, scratch.allocator(), [&](const auto &m) {
+        return SparseValueAccess::makeLogical(keel::sparse::reduce_any_all(m, d32, isAny, a), 0u, a);
+    });
+}
+
 } // namespace numkit

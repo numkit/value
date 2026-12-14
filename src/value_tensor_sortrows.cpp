@@ -40,10 +40,17 @@ void validateSortRowsArgs(const Value &x, const keel::i32 *cols, keel::usize nCo
     }
 }
 
+using RowSortCmp = tensor_detail::SortCmp;
+inline keel::String toAsciiLowerStr(keel::StringRef sv) { return tensor_detail::toAsciiLowerStr(sv); }
+inline bool isNvOptionKey(const Value &v) { return tensor_detail::isSortNvKey(v); }
+inline NanPlace parseRowNanPlace(const Value &v, const char *fn) { return tensor_detail::parseNanPlacementVal(v, fn); }
+inline RowSortCmp parseRowCmpMethod(const Value &v, const char *fn) { return tensor_detail::parseCmpMethodVal(v, fn); }
+
 template <typename C>
 keel::Tuple<Value, Value>
 sortRowsComplexImpl(const Value &x, ValueType vt, const C *data,
-                    const keel::i32 *colsIn, keel::usize nColsIn, keel::Allocator *mr)
+                    const keel::i32 *colsIn, keel::usize nColsIn,
+                    NanPlace nanPlace, RowSortCmp cmpMethod, keel::Allocator *mr)
 {
     const keel::usize R = x.dims().rows();
     const keel::usize ncols = x.dims().cols();
@@ -65,28 +72,34 @@ sortRowsComplexImpl(const Value &x, ValueType vt, const C *data,
         nKeys = ncols;
     }
 
-    auto cxLess = [](const C &a, const C &b) noexcept {
+    const bool useReal = (cmpMethod == RowSortCmp::Real);
+    auto cxCmp = [useReal](const C &a, const C &b, bool desc, NanPlace np) noexcept -> keel::i32 {
         const bool an = tensor_detail::isNanComplex(a);
         const bool bn = tensor_detail::isNanComplex(b);
+        const bool nanFirst = (np == NanPlace::Auto) ? desc : (np == NanPlace::First);
         if (an || bn) {
-            if (an && bn) return false;
-            return bn;
+            if (an && bn) return 0;
+            return (nanFirst ? an : bn) ? -1 : 1;
         }
-        return tensor_detail::complexMagAngleLess(a, b);
+        const bool ab = useReal ? tensor_detail::complexRealLess(a, b)
+                                : tensor_detail::complexMagAngleLess(a, b);
+        const bool ba = useReal ? tensor_detail::complexRealLess(b, a)
+                                : tensor_detail::complexMagAngleLess(b, a);
+        if (ab) return desc ? 1 : -1;
+        if (ba) return desc ? -1 : 1;
+        return 0;
     };
 
     keel::stable_sort(perm.data(), R,
-        [data, R, ncols, keysPtr, nKeys, cxLess](keel::usize a, keel::usize b) noexcept {
+        [data, R, ncols, keysPtr, nKeys, nanPlace, cxCmp](keel::usize a, keel::usize b) noexcept {
             for (keel::usize k = 0u; k < nKeys; ++k) {
                 const keel::i32 rawCol = keysPtr[k];
                 if (rawCol == 0) continue;
                 const bool desc = rawCol < 0;
                 const keel::usize c = keel::as<keel::usize>(desc ? -rawCol : rawCol) - 1u;
                 if (c >= ncols) continue;
-                const C &va = data[c * R + a];
-                const C &vb = data[c * R + b];
-                if (cxLess(va, vb)) return !desc;
-                if (cxLess(vb, va)) return desc;
+                const keel::i32 ord = cxCmp(data[c * R + a], data[c * R + b], desc, nanPlace);
+                if (ord != 0) return ord < 0;
             }
             return false;
         },
@@ -105,20 +118,95 @@ sortRowsComplexImpl(const Value &x, ValueType vt, const C *data,
 }
 
 keel::Tuple<Value, Value>
-sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols, keel::Allocator *mr)
+sortRowsTextImpl(const Value &x, const keel::i32 *colsIn, keel::usize nColsIn,
+                 NanPlace nanPlace, keel::Allocator *mr)
+{
+    const keel::usize R = x.dims().rows();
+    const keel::usize C = x.dims().cols();
+    const bool isStr = (x.type() == ValueType::STRING);
+    if (R == 0u)
+        return keel::make_tuple(x, Value::matrix(0u, 1u, ValueType::DOUBLE, mr));
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    auto perm = scratch.alloc_slice<keel::usize>(R);
+    for (keel::usize i = 0u; i < R; ++i) perm[i] = i;
+
+    keel::Array<keel::i32> defKeys(scratch.allocator());
+    const keel::i32 *keysPtr = colsIn;
+    keel::usize nKeys = nColsIn;
+    if (nColsIn == 0u && C > 0u) {
+        defKeys.resize_uninit(C);
+        for (keel::usize c = 0u; c < C; ++c)
+            defKeys[c] = keel::as<keel::i32>(c + 1u);
+        keysPtr = defKeys.data();
+        nKeys = C;
+    }
+
+    keel::stable_sort(perm.data(), R,
+        [&x, R, C, keysPtr, nKeys, isStr, nanPlace](keel::usize a, keel::usize b) {
+            for (keel::usize k = 0u; k < nKeys; ++k) {
+                const keel::i32 rawCol = keysPtr[k];
+                if (rawCol == 0) continue;
+                const bool desc = rawCol < 0;
+                const keel::usize c = keel::as<keel::usize>(desc ? -rawCol : rawCol) - 1u;
+                if (c >= C) continue;
+                if (isStr) {
+                    const bool an = x.stringIsMissing(c * R + a);
+                    const bool bn = x.stringIsMissing(c * R + b);
+                    const bool nanFirst = (nanPlace == NanPlace::Auto) ? desc : (nanPlace == NanPlace::First);
+                    if (an || bn) {
+                        if (an && bn) continue;
+                        return nanFirst ? an : bn;
+                    }
+                    const keel::i32 cmp = tensor_detail::compareLexText(x.stringElemRef(c * R + a),
+                                                                        x.stringElemRef(c * R + b));
+                    if (cmp != 0) return desc ? (cmp > 0) : (cmp < 0);
+                } else {
+                    const keel::i32 cmp = tensor_detail::compareLexText(x.cellAt(c * R + a).asStringRef(),
+                                                                        x.cellAt(c * R + b).asStringRef());
+                    if (cmp != 0) return desc ? (cmp > 0) : (cmp < 0);
+                }
+            }
+            return false;
+        },
+        scratch.allocator());
+
+    Value out = isStr ? Value::stringArray(R, C, mr) : Value::cell(R, C, mr);
+    for (keel::usize c = 0u; c < C; ++c) {
+        for (keel::usize i = 0u; i < R; ++i) {
+            tensor_detail::copyCellElem(out, c * R + i, x, c * R + perm[i]);
+        }
+    }
+    auto idx = Value::matrixUninit(R, 1u, ValueType::DOUBLE, mr);
+    keel::f64 *id = idx.doubleDataMut();
+    for (keel::usize i = 0u; i < R; ++i) id[i] = keel::index_0_to_1_f64(perm[i]);
+    return keel::make_tuple(keel::move(out), keel::move(idx));
+}
+
+keel::Tuple<Value, Value>
+sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols,
+             NanPlace nanPlace, RowSortCmp cmpMethod, keel::Allocator *mr)
 {
     validateSortRowsArgs(x, cols, nCols);
 
     if (x.type() == ValueType::COMPLEX_SINGLE)
-        return sortRowsComplexImpl(x, ValueType::COMPLEX_SINGLE, x.complexSingleData(), cols, nCols, mr);
+        return sortRowsComplexImpl(x, ValueType::COMPLEX_SINGLE, x.complexSingleData(),
+                                   cols, nCols, nanPlace, cmpMethod, mr);
     if (x.type() == ValueType::COMPLEX)
-        return sortRowsComplexImpl(x, ValueType::COMPLEX, x.complexData(), cols, nCols, mr);
+        return sortRowsComplexImpl(x, ValueType::COMPLEX, x.complexData(),
+                                   cols, nCols, nanPlace, cmpMethod, mr);
+
+    if (x.type() == ValueType::STRING || x.type() == ValueType::CELL)
+        return sortRowsTextImpl(x, cols, nCols, nanPlace, mr);
 
     Value m = tensor_detail::valueToDouble(x, mr);
     const keel::usize R = m.dims().rows();
     const keel::usize C = m.dims().cols();
-    if (R == 0u)
-        return keel::make_tuple(keel::move(m), Value::matrix(0u, 1u, ValueType::DOUBLE, mr));
+    if (R == 0u) {
+        const ValueType outVt = (x.type() == ValueType::EMPTY) ? ValueType::DOUBLE : x.type();
+        return keel::make_tuple(Value::matrix(0u, C, outVt, mr),
+                                Value::matrix(0u, 1u, ValueType::DOUBLE, mr));
+    }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto perm = scratch.alloc_slice<keel::usize>(R);
@@ -135,9 +223,10 @@ sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols, keel::All
         nKeys = C;
     }
 
+    const bool useAbs = (cmpMethod == RowSortCmp::Abs);
     const keel::f64 *md = m.doubleData();
     keel::stable_sort(perm.data(), R,
-        [md, R, C, keysPtr, nKeys](keel::usize a, keel::usize b) noexcept {
+        [md, R, C, keysPtr, nKeys, nanPlace, useAbs](keel::usize a, keel::usize b) noexcept {
             for (keel::usize k = 0u; k < nKeys; ++k) {
                 const keel::i32 rawCol = keysPtr[k];
                 if (rawCol == 0) continue;
@@ -148,18 +237,58 @@ sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols, keel::All
                 const keel::f64 bv = md[cIdx * R + b];
                 const bool aNan = keel::is_nan(av);
                 const bool bNan = keel::is_nan(bv);
-                if (aNan && bNan) continue;
-                if (aNan) return desc;
-                if (bNan) return !desc;
-                if (av < bv) return !desc;
-                if (av > bv) return desc;
+                const bool nanFirst = (nanPlace == NanPlace::Auto) ? desc : (nanPlace == NanPlace::First);
+                if (aNan || bNan) {
+                    if (aNan && bNan) continue;
+                    return nanFirst ? aNan : bNan;
+                }
+                if (useAbs) {
+                    if (tensor_detail::realAbsLess(av, bv)) return !desc;
+                    if (tensor_detail::realAbsLess(bv, av)) return desc;
+                } else {
+                    if (av < bv) return !desc;
+                    if (av > bv) return desc;
+                }
             }
             return false;
         },
         scratch.allocator());
 
-    auto sorted = Value::matrixUninit(R, C, ValueType::DOUBLE, mr);
-    tensor_detail::gatherRowsColMajor(md, R, C, perm.data(), R, sorted.doubleDataMut());
+    const ValueType vt = x.type();
+    Value sorted;
+    auto gatherTyped = [&](auto tag) {
+        using T = decltype(tag);
+        sorted = Value::matrixUninit(R, C, vt, mr);
+        tensor_detail::gatherRowsColMajor(x.data<T>(), R, C, perm.data(), R, sorted.dataMut<T>());
+    };
+    if (C == 0u) {
+        sorted = Value::matrix(R, 0u, (vt == ValueType::EMPTY) ? ValueType::DOUBLE : vt, mr);
+    } else {
+        switch (vt) {
+        case ValueType::DOUBLE:  gatherTyped(keel::f64{}); break;
+        case ValueType::SINGLE:  gatherTyped(keel::f32{}); break;
+        case ValueType::INT8:    gatherTyped(keel::i8{});  break;
+        case ValueType::INT16:   gatherTyped(keel::i16{}); break;
+        case ValueType::INT32:   gatherTyped(keel::i32{}); break;
+        case ValueType::INT64:   gatherTyped(keel::i64{}); break;
+        case ValueType::UINT8:   gatherTyped(keel::u8{});  break;
+        case ValueType::UINT16:  gatherTyped(keel::u16{}); break;
+        case ValueType::UINT32:  gatherTyped(keel::u32{}); break;
+        case ValueType::UINT64:  gatherTyped(keel::u64{}); break;
+        case ValueType::LOGICAL:
+            sorted = Value::matrixUninit(R, C, ValueType::LOGICAL, mr);
+            tensor_detail::gatherRowsColMajor(x.logicalData(), R, C, perm.data(), R, sorted.logicalDataMut());
+            break;
+        case ValueType::CHAR:
+            sorted = Value::matrixUninit(R, C, ValueType::CHAR, mr);
+            tensor_detail::gatherRowsColMajor(x.charData(), R, C, perm.data(), R, sorted.charDataMut());
+            break;
+        default:
+            sorted = Value::matrixUninit(R, C, ValueType::DOUBLE, mr);
+            tensor_detail::gatherRowsColMajor(md, R, C, perm.data(), R, sorted.doubleDataMut());
+            break;
+        }
+    }
     auto idx = Value::matrixUninit(R, 1u, ValueType::DOUBLE, mr);
     keel::f64 *id = idx.doubleDataMut();
     for (keel::usize i = 0u; i < R; ++i)
@@ -372,44 +501,63 @@ keel::Tuple<Value, Value> topkrowsImpl(
 
 keel::Tuple<Value, Value> sortrows(const Value &x, keel::Allocator *mr)
 {
-    return sortRowsImpl(x, nullptr, 0u, mr);
+    return sortRowsImpl(x, nullptr, 0u, NanPlace::Auto, RowSortCmp::Auto, mr);
 }
 
 keel::Tuple<Value, Value> sortrows(const Value &x, keel::ArrayRef<keel::i32> cols, keel::Allocator *mr)
 {
-    return sortRowsImpl(x, cols.data(), cols.size(), mr);
+    return sortRowsImpl(x, cols.data(), cols.size(), NanPlace::Auto, RowSortCmp::Auto, mr);
 }
 
 void sortrows(const Value &x, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::i32> cols(scratch.allocator());
+    NanPlace nanPlace = NanPlace::Auto;
+    RowSortCmp cmpMethod = RowSortCmp::Auto;
 
     auto dirDescend = [](keel::StringRef sv) -> bool {
-        keel::String s = keel::String::from(sv);
-        s.to_ascii_lower_in_place();
+        const keel::String s = toAsciiLowerStr(sv);
         if (s == "ascend") return false;
         if (s == "descend") return true;
         throw Error("sortrows: direction must be 'ascend' or 'descend'",
                     0, 0, "sortrows", "", "numkit:sortrows:badDirection");
     };
     auto collectDirs = [&](const Value &v, keel::Array<keel::u8> &out) {
-        if (v.type() == ValueType::CELL ||
-            (v.type() == ValueType::STRING && v.numel() > 1u)) {
+        if (v.type() == ValueType::CELL) {
             for (const auto &e : v.cellDataVec())
                 out.push_back(dirDescend(e.toString()) ? keel::u8{1} : keel::u8{0});
+        } else if (v.type() == ValueType::STRING && v.numel() > 1u) {
+            for (keel::usize idx = 0u; idx < v.numel(); ++idx)
+                out.push_back(dirDescend(v.stringElemRef(idx)) ? keel::u8{1} : keel::u8{0});
         } else {
             out.push_back(dirDescend(v.toString()) ? keel::u8{1} : keel::u8{0});
         }
     };
-    auto isDirArg = [](const Value &v) { return v.isText() || v.isCell(); };
+    auto isDirArg = [](const Value &v) {
+        return (v.isText() && !isNvOptionKey(v)) || v.isCell();
+    };
 
-    if (!opts.empty() && !opts[0].isEmpty()) {
-        const auto &c = opts[0];
-        if (isDirArg(c)) {
-            const keel::usize C = x.dims().cols();
-            keel::Array<keel::u8> dirs(scratch.allocator());
-            collectDirs(c, dirs);
+    keel::usize i = 0u;
+    const keel::usize C = x.dims().cols();
+    if (i < opts.size() && !opts[i].isText() && !opts[i].isCell()) {
+        if (!opts[i].isEmpty()) {
+            const keel::ArrayRef<keel::f64> cv = opts[i].viewDouble(scratch);
+            cols.reserve(cv.size());
+            for (keel::usize k = 0u; k < cv.size(); ++k) {
+                const keel::f64 v = cv[k];
+                if (v != keel::floor(v))
+                    throw Error("sortrows: column index must be an integer",
+                                0, 0, "sortrows", "", "numkit:sortrows:badCol");
+                cols.push_back(keel::as<keel::i32>(v));
+            }
+        }
+        ++i;
+    }
+    if (i < opts.size() && !opts[i].isEmpty() && isDirArg(opts[i])) {
+        keel::Array<keel::u8> dirs(scratch.allocator());
+        collectDirs(opts[i], dirs);
+        if (cols.empty()) {
             if (dirs.size() == 1u) {
                 const bool d = dirs[0] != 0u;
                 for (keel::usize k = 1u; k <= C; ++k)
@@ -422,101 +570,50 @@ void sortrows(const Value &x, keel::ArrayRef<Value> opts, keel::MutArrayRef<Valu
                     cols.push_back(dirs[k] ? -keel::as<keel::i32>(k + 1u) : keel::as<keel::i32>(k + 1u));
             }
         } else {
-            const keel::ArrayRef<keel::f64> cv = c.viewDouble(scratch);
-            cols.reserve(cv.size());
-            for (keel::usize i = 0u; i < cv.size(); ++i) {
-                const keel::f64 v = cv[i];
-                if (v != keel::floor(v))
-                    throw Error("sortrows: column index must be an integer",
-                                0, 0, "sortrows", "", "numkit:sortrows:badCol");
-                cols.push_back(keel::as<keel::i32>(v));
-            }
-            if (opts.size() >= 2u && !opts[1].isEmpty()) {
-                if (!isDirArg(opts[1]))
-                    throw Error("sortrows: direction must be 'ascend' or 'descend'",
-                                0, 0, "sortrows", "", "numkit:sortrows:badDirection");
-                keel::Array<keel::u8> dirs(scratch.allocator());
-                collectDirs(opts[1], dirs);
-                if (dirs.size() == 1u) {
-                    const bool d = dirs[0] != 0u;
-                    for (auto &cc : cols) {
-                        const keel::i32 a = (cc < 0) ? -cc : cc;
-                        cc = d ? -a : a;
-                    }
-                } else {
-                    if (dirs.size() != cols.size())
-                        throw Error("sortrows: number of directions must match the number of sort columns",
-                                    0, 0, "sortrows", "", "numkit:sortrows:dirCount");
-                    for (keel::usize i = 0u; i < cols.size(); ++i) {
-                        const keel::i32 a = (cols[i] < 0) ? -cols[i] : cols[i];
-                        cols[i] = dirs[i] ? -a : a;
-                    }
+            if (dirs.size() == 1u) {
+                const bool d = dirs[0] != 0u;
+                for (auto &cc : cols) {
+                    const keel::i32 a = (cc < 0) ? -cc : cc;
+                    cc = d ? -a : a;
+                }
+            } else {
+                if (dirs.size() != cols.size())
+                    throw Error("sortrows: number of directions must match the number of sort columns",
+                                0, 0, "sortrows", "", "numkit:sortrows:dirCount");
+                for (keel::usize k = 0u; k < cols.size(); ++k) {
+                    const keel::i32 a = (cols[k] < 0) ? -cols[k] : cols[k];
+                    cols[k] = dirs[k] ? -a : a;
                 }
             }
         }
+        ++i;
+    } else if (i < opts.size() && !opts[i].isText()) {
+        throw Error("sortrows: direction must be 'ascend' or 'descend'",
+                    0, 0, "sortrows", "", "numkit:sortrows:badDirection");
     }
-    auto [sorted, idx] = sortrows(x, keel::ArrayRef<keel::i32>(cols.data(), cols.size()), mr);
+
+    while (i < opts.size()) {
+        if (!opts[i].isText() || (opts[i].isString() && !opts[i].isScalar()))
+            throw Error("sortrows: invalid name-value argument",
+                        0, 0, "sortrows", "", "numkit:sortrows:badArg");
+        const keel::String nm = toAsciiLowerStr(opts[i].toString());
+        if (i + 1u >= opts.size())
+            throw Error(keel::format("sortrows: missing value for parameter '{}'", opts[i].toString()),
+                        0, 0, "sortrows", "", "numkit:sortrows:unmatchedPVPair");
+        if (nm == "missingplacement") {
+            nanPlace = parseRowNanPlace(opts[i + 1u], "sortrows");
+        } else if (nm == "comparisonmethod") {
+            cmpMethod = parseRowCmpMethod(opts[i + 1u], "sortrows");
+        } else {
+            throw Error(keel::format("sortrows: unknown parameter '{}'", opts[i].toString()),
+                        0, 0, "sortrows", "", "numkit:sortrows:badOption");
+        }
+        i = i + 2u;
+    }
+
+    auto [sorted, idx] = sortRowsImpl(x, cols.data(), cols.size(), nanPlace, cmpMethod, mr);
     if (outs.size() > 0u) outs[0] = keel::move(sorted);
     if (outs.size() > 1u) outs[1] = keel::move(idx);
-}
-
-Value issortedrows(const Value &x, keel::Allocator *mr)
-{
-    return issortedrows(x, keel::ArrayRef<Value>{}, mr);
-}
-
-Value issortedrows(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
-{
-    if (x.isEmpty() || x.isScalar())
-        return Value::logicalScalar(true, mr);
-    const auto &d = x.dims();
-    if (d.ndim() > 2)
-        throw Error("issortedrows: input must be 2-D");
-    const keel::usize R = d.rows(), C = d.cols();
-    if (R < 2u) return Value::logicalScalar(true, mr);
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::i32> keys(scratch.allocator());
-    if (!opts.empty() && !opts[0].isText() && !opts[0].isCell()) {
-        const auto cv = opts[0].viewDouble(scratch);
-        keys.reserve(cv.size());
-        for (keel::f64 v : cv)
-            keys.push_back(keel::as<keel::i32>(v));
-    } else {
-        keys.reserve(C);
-        for (keel::usize c = 0u; c < C; ++c)
-            keys.push_back(keel::as<keel::i32>(c + 1u));
-    }
-    bool forceDesc = false, hasDir = false;
-    if (opts.size() >= 1u && opts.back().isText()) {
-        const keel::String ds = opts.back().toString();
-        if (ds.equals_ignore_ascii_case("descend")) { forceDesc = true; hasDir = true; }
-        else if (ds.equals_ignore_ascii_case("ascend")) { forceDesc = false; hasDir = true; }
-    }
-    const keel::ArrayRef<keel::f64> dv = x.viewDouble(scratch);
-    const keel::f64 *p = dv.data();
-    auto getElem = [&](keel::usize row, keel::usize col) { return p[col * R + row]; };
-    for (keel::usize i = 1u; i < R; ++i) {
-        for (keel::usize ki = 0u; ki < keys.size(); ++ki) {
-            const keel::i32 rawCol = keys[ki];
-            if (rawCol == 0) continue;
-            const bool desc = hasDir ? forceDesc : (rawCol < 0);
-            const keel::usize c = keel::as<keel::usize>(rawCol < 0 ? -rawCol : rawCol) - 1u;
-            if (c >= C)
-                throw Error("issortedrows: column index out of range");
-            const keel::f64 a = getElem(i - 1u, c);
-            const keel::f64 b = getElem(i, c);
-            if (keel::is_nan(a) || keel::is_nan(b))
-                return Value::logicalScalar(false, mr);
-            if (!desc) {
-                if (a < b) break;
-                if (a > b) return Value::logicalScalar(false, mr);
-            } else {
-                if (a > b) break;
-                if (a < b) return Value::logicalScalar(false, mr);
-            }
-        }
-    }
-    return Value::logicalScalar(true, mr);
 }
 
 keel::Tuple<Value, Value> topkrows(const Value &x, keel::usize k, keel::ArrayRef<keel::i32> cols,

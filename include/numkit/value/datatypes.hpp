@@ -63,7 +63,27 @@ namespace numkit {
 [[nodiscard]] Value standardizeMissing(const Value &x, const Value &indicator, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value anymissing(const Value &x, keel::Allocator *mr = nullptr);
 // `issorted` and `issortedrows` are declared in <numkit/value/tensor_ops.hpp>.
-[[nodiscard]] Value isuniform(const Value &x, keel::Allocator *mr = nullptr);
+/// @brief Test whether elements are uniformly spaced and optionally return step size (`[tf, step] = isuniform(x)`).
+/// @param x     Input vector.
+/// @param outs  Output slice receiving `[tf]` or `[tf, step]`.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+void isuniform(const Value &x, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param x   Input vector.
+/// @param mr  Memory resource for output allocation (`nullptr` for process default).
+/// @return    Logical scalar `true` when uniformly spaced.
+[[nodiscard]] inline Value isuniform(const Value &x, keel::Allocator *mr = nullptr)
+{ Value out; isuniform(x, keel::MutArrayRef<Value>(&out, 1u), mr); return out; }
+
+/// @brief Typed multi-output @ref isuniform returning `[tf]` or `[tf, step]`.
+/// @tparam N  Output arity in `[1, 2]`.
+/// @param x   Input vector.
+/// @param mr  Memory resource for output allocation (`nullptr` for process default).
+/// @return    Structured tuple `{tf[, step]}`.
+template <keel::usize N> requires (N >= 1u && N <= 2u)
+[[nodiscard]] inline ValueOut<N> isuniform(const Value &x, keel::Allocator *mr = nullptr)
+{ Value buf[N]; isuniform(x, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf); }
 [[nodiscard]] Value classOf(const Value &x, keel::Allocator *mr = nullptr);
 
 // ── Deep Equality ───────────────────────────────────────────────────────────
@@ -208,6 +228,9 @@ void orderfields(const Value &s,
                                 const Value &fields,
                                 const Value &dim = Value{},
                                 keel::Allocator *mr = nullptr);
+
+/// Return `true` iff `name` is a valid structure field name (ASCII letter followed by alphanumeric/`_`, length <= 63).
+[[nodiscard]] bool isValidFieldName(keel::StringRef name) noexcept;
 
 /// Traverse chained `{idx}` struct-array subscripts and `.field` accesses (`getfield(s, ...)`).
 [[nodiscard]] Value getfieldChain(const Value &s,

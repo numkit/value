@@ -170,24 +170,50 @@ void find(const Value &x, keel::usize k, bool fromLast, keel::MutArrayRef<Value>
     outs[1] = keel::move(colV);
 
     if (outs.size() >= 3u) {
-        if (x.type() == ValueType::COMPLEX) {
-            Value valV = mk(ValueType::COMPLEX);
-            const keel::c64 *src = x.complexData();
-            keel::c64 *vd = valV.complexDataMut();
+        auto copyTypedOut = [&](auto tag) {
+            using T = decltype(tag);
+            Value valV = mk(x.type());
+            const T *src = x.data<T>();
+            T *vd = valV.dataMut<T>();
             for (keel::usize t = 0u; t < count; ++t) vd[t] = src[lin[start + t]];
             outs[2] = keel::move(valV);
-        } else if (x.type() == ValueType::COMPLEX_SINGLE) {
-            Value valV = mk(ValueType::COMPLEX_SINGLE);
-            const keel::c32 *src = x.complexSingleData();
-            keel::c32 *vd = valV.complexSingleDataMut();
+        };
+        switch (x.type()) {
+        case ValueType::COMPLEX:        copyTypedOut(keel::c64{}); break;
+        case ValueType::COMPLEX_SINGLE: copyTypedOut(keel::c32{}); break;
+        case ValueType::SINGLE:         copyTypedOut(keel::f32{}); break;
+        case ValueType::INT8:           copyTypedOut(keel::i8{});  break;
+        case ValueType::INT16:          copyTypedOut(keel::i16{}); break;
+        case ValueType::INT32:          copyTypedOut(keel::i32{}); break;
+        case ValueType::INT64:          copyTypedOut(keel::i64{}); break;
+        case ValueType::UINT8:          copyTypedOut(keel::u8{});  break;
+        case ValueType::UINT16:         copyTypedOut(keel::u16{}); break;
+        case ValueType::UINT32:         copyTypedOut(keel::u32{}); break;
+        case ValueType::UINT64:         copyTypedOut(keel::u64{}); break;
+        case ValueType::LOGICAL: {
+            Value valV = mk(ValueType::LOGICAL);
+            const keel::u8 *src = x.logicalData();
+            keel::u8 *vd = valV.logicalDataMut();
             for (keel::usize t = 0u; t < count; ++t) vd[t] = src[lin[start + t]];
             outs[2] = keel::move(valV);
-        } else {
+            break;
+        }
+        case ValueType::CHAR: {
+            Value valV = mk(ValueType::CHAR);
+            const char *src = x.charData();
+            char *vd = valV.charDataMut();
+            for (keel::usize t = 0u; t < count; ++t) vd[t] = src[lin[start + t]];
+            outs[2] = keel::move(valV);
+            break;
+        }
+        default: {
             Value valV = mk(ValueType::DOUBLE);
             keel::f64 *vd = valV.doubleDataMut();
             const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
             for (keel::usize t = 0u; t < count; ++t) vd[t] = xv[lin[start + t]];
             outs[2] = keel::move(valV);
+            break;
+        }
         }
     }
 }

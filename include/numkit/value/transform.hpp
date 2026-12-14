@@ -93,18 +93,20 @@ template <typename Fn, typename... Args>
 {
     const Value *inputs[sizeof...(Args)] = {&args...};
     const keel::usize numels[sizeof...(Args)] = {args.numel()...};
+    bool anySingle = false;
     keel::usize nMax = 0u;
     const Value *ref = inputs[0];
     for (keel::usize k = 0u; k < sizeof...(Args); ++k) {
+        if (inputs[k]->type() == ValueType::SINGLE) anySingle = true;
         if (numels[k] == 0u)
-            return Value::forDims(inputs[k]->dims(), ValueType::DOUBLE, mr);
+            return Value::forDims(inputs[k]->dims(), anySingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
         if (numels[k] > nMax) {
             nMax = numels[k];
             ref = inputs[k];
         }
     }
     if (nMax == 1u)
-        return Value::scalar(fn(args.toScalar()...), mr);
+        return narrowDoubleToSingleIf(Value::scalar(fn(args.toScalar()...), mr), anySingle, mr);
     for (keel::usize k = 0u; k < sizeof...(Args); ++k) {
         if (numels[k] != 1u && numels[k] != nMax) {
             throw Error(keel::format("{}: Non-scalar arguments must match in size.", fnName),
@@ -113,8 +115,9 @@ template <typename Fn, typename... Args>
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::f64 *ptrs[sizeof...(Args)] = {args.viewDouble(scratch).data()...};
-    return detail_transform::evalSameNumelTuple<sizeof...(Args)>(
+    Value out = detail_transform::evalSameNumelTuple<sizeof...(Args)>(
         ptrs, numels, nMax, ref->dims(), fn, mr, detail_transform::MakeIdxSeq<sizeof...(Args)>{});
+    return narrowDoubleToSingleIf(out, anySingle, mr);
 }
 
 } // namespace numkit

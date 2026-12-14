@@ -318,28 +318,60 @@ Value ismatrix(const Value &x, keel::Allocator *mr)
     return Value::logicalScalar(x.dims().ndim() <= 2, mr);
 }
 
-Value isuniform(const Value &x, keel::Allocator *mr)
+void isuniform(const Value &x, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    if (x.isEmpty() || x.isScalar()) return Value::logicalScalar(true, mr);
-    const keel::usize n = x.numel();
+    if (outs.empty()) return;
     const auto &d = x.dims();
-    if (d.ndim() > 2 || (d.rows() != 1u && d.cols() != 1u))
+    if (!x.isEmpty() && (d.ndim() > 2 || (d.rows() != 1u && d.cols() != 1u)))
         throw Error("isuniform: input must be a vector");
-    if (n < 2u) return Value::logicalScalar(true, mr);
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> pv = x.viewDouble(scratch);
-    const keel::f64 *p = pv.data();
-    for (keel::usize i = 0u; i < n; ++i)
-        if (!keel::is_finite(p[i])) return Value::logicalScalar(false, mr);
-    const keel::f64 step = p[1] - p[0];
-    keel::f64 scale = keel::abs(step);
-    for (keel::usize i = 0u; i < n; ++i) scale = keel::max(scale, keel::abs(p[i]));
-    const keel::f64 tol = 4.0 * keel::Limits<keel::f64>::kEpsilon * scale;
-    for (keel::usize i = 1u; i < n - 1u; ++i) {
-        const keel::f64 s = p[i + 1u] - p[i];
-        if (keel::abs(s - step) > tol) return Value::logicalScalar(false, mr);
+    const bool isSingle = (x.type() == ValueType::SINGLE || x.type() == ValueType::COMPLEX_SINGLE);
+    auto makeStep = [&](bool ok, keel::f64 stepVal) -> Value {
+        if (isSingle) {
+            Value v = Value::matrix(1u, 1u, ValueType::SINGLE, mr);
+            v.singleDataMut()[0] = ok ? keel::as<keel::f32>(stepVal) : keel::kNaNF;
+            return v;
+        }
+        return Value::scalar(ok ? stepVal : keel::kNaN, mr);
+    };
+    const keel::usize n = x.numel();
+    if (n < 2u) {
+        outs[0] = Value::logicalScalar(false, mr);
+        if (outs.size() >= 2u) outs[1] = makeStep(false, keel::kNaN);
+        return;
     }
-    return Value::logicalScalar(true, mr);
+
+    auto checkUniform = [&](const auto *p, auto epsVal) {
+        using T = decltype(epsVal);
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (!keel::is_finite(p[i])) {
+                outs[0] = Value::logicalScalar(false, mr);
+                if (outs.size() >= 2u) outs[1] = makeStep(false, keel::kNaN);
+                return;
+            }
+        }
+        const T step = p[1] - p[0];
+        T scale = keel::abs(step);
+        for (keel::usize i = 0u; i < n; ++i)
+            scale = keel::max(scale, keel::abs(p[i]));
+        const T tol = keel::as<T>(4) * epsVal * scale;
+        bool ok = true;
+        for (keel::usize i = 1u; i < n - 1u; ++i) {
+            const T s = p[i + 1u] - p[i];
+            if (keel::abs(s - step) > tol) { ok = false; break; }
+        }
+        outs[0] = Value::logicalScalar(ok, mr);
+        if (outs.size() >= 2u) outs[1] = makeStep(ok, keel::as<keel::f64>(step));
+    };
+
+    if (isSingle) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const auto pv = x.viewSingle(scratch);
+        checkUniform(pv.data(), keel::Limits<keel::f32>::kEpsilon);
+    } else {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const auto pv = x.viewDouble(scratch);
+        checkUniform(pv.data(), keel::Limits<keel::f64>::kEpsilon);
+    }
 }
 
 Value allfinite(const Value &x, keel::Allocator *mr)

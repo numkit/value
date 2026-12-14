@@ -17,6 +17,7 @@ namespace numkit {
 
 class Value;        // forward decl
 struct ObjectState; // OBJECT instance state (see object.hpp); held by keel::Arc
+struct NativePayload; // Native builtin payload (see object.hpp); held by keel::Arc
 struct SparseData;  // CSC sparse storage (see sparse_ops.hpp); owned by HeapObject
 
 void destroySparseData(SparseData *sp, keel::Allocator *alloc) noexcept;
@@ -53,6 +54,7 @@ struct HeapObject
     // OBJECT (class instance / array)
     keel::String *objClass = nullptr;
     keel::Array<keel::Arc<ObjectState>> objStates;
+    keel::Arc<NativePayload> objMeta;
     bool objIsHandle = false;
 
     // Capacity for appendScalar amortization

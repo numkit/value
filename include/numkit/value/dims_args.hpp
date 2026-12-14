@@ -83,6 +83,45 @@ inline void stripTrailingOnes(keel::Array<keel::usize> &dims)
         dims.pop_back();
 }
 
+inline Dims parseEmptyDims(keel::ArrayRef<Value> args, keel::StringRef fnName, keel::Allocator *mr)
+{
+    Dims d(keel::usize{0u}, keel::usize{0u});
+    if (!args.empty()) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<keel::usize> dims = parseDimsArgsND(args, fnName, scratch.allocator());
+        stripTrailingOnes(dims);
+        d = Dims(dims.data(), keel::as<keel::i32>(dims.size()));
+    }
+    if (d.numel() != 0u) {
+        throw Error(keel::format("{}: at least one dimension must be 0", fnName).c_str(),
+                    0, 0, fnName, "", "numkit:empty:emptyNonZero");
+    }
+    return d;
+}
+
+inline Value makeEmptyOfType(ValueType t, keel::ArrayRef<Value> args, keel::Allocator *mr)
+{
+    const char *tn = mtypeName(t);
+    keel::SmallString<64> fnName;
+    keel::format_into(fnName, "{}.empty", tn);
+    const Dims d = parseEmptyDims(args, fnName.as_ref(), mr);
+    const keel::i32 nd = d.ndim();
+    auto copyDims = [&](keel::usize *buf) {
+        for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
+    };
+    if (t == ValueType::STRING) {
+        if (nd >= 4) { keel::usize b[Dims::kMaxRank]; copyDims(b); return Value::stringArrayND(b, nd, mr); }
+        if (nd == 3) return Value::stringArray3D(d.rows(), d.cols(), d.pages(), mr);
+        return Value::stringArray(d.rows(), d.cols(), mr);
+    }
+    if (t == ValueType::CELL) {
+        if (nd >= 4) { keel::usize b[Dims::kMaxRank]; copyDims(b); return Value::cellND(b, nd, mr); }
+        if (nd == 3) return Value::cell3D(d.rows(), d.cols(), d.pages(), mr);
+        return Value::cell(d.rows(), d.cols(), mr);
+    }
+    return Value::forDims(d, t, mr);
+}
+
 inline bool valueTypeFromName(keel::StringRef name, ValueType &out)
 {
     if      (name == "double")  { out = ValueType::DOUBLE;  return true; }
