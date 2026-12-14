@@ -1,4 +1,5 @@
 #include "value_internal.hpp"
+#include <numkit/value/sparse_ops.hpp>
 
 namespace numkit {
 
@@ -668,6 +669,30 @@ keel::usize Value::deepBytes() const
     // Structs/cells have no flat buffer (rawBytes() == 0), so their reported
     // size must be the sum of everything they contain, recursively, plus
     // their own schema — mirroring MATLAB's whos.
+    if (isSparse()) {
+        const SparseData *sp = heap_->sparseData;
+        if (sp == nullptr)
+            return 0;
+        const auto cscBytes = [](const auto &mat, keel::usize elemSz) noexcept -> keel::usize {
+            return mat.col_ptr.size() * sizeof(keel::i64) +
+                   mat.row_idx.size() * sizeof(keel::i64) +
+                   mat.values.size() * elemSz;
+        };
+        if (sp->isLogical)
+            return cscBytes(sp->l, sizeof(keel::u8));
+        if (sp->isComplex)
+            return cscBytes(sp->c, sizeof(keel::c64));
+        return cscBytes(sp->d, sp->isSingle ? sizeof(keel::f32) : sizeof(keel::f64));
+    }
+    if (isString()) {
+        keel::usize total = 0;
+        const keel::usize n = numel();
+        for (keel::usize i = 0; i < n; ++i) {
+            if (!stringIsMissing(i))
+                total += stringElemRef(i).size();
+        }
+        return total;
+    }
     if (isStruct()) {
         // Field names are the struct's own metadata, stored once for the
         // whole array.
