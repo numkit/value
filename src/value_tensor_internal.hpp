@@ -87,59 +87,6 @@ inline Value valueToDouble(const Value &x, keel::Allocator *mr)
     return out;
 }
 
-inline Value narrowDoubleToType(const Value &d, ValueType targetType, keel::Allocator *mr)
-{
-    if (d.isComplex()) {
-        if (targetType == ValueType::SINGLE) {
-            const keel::usize n = d.numel();
-            if (n == 0u) return Value::forDims(d.dims(), ValueType::COMPLEX_SINGLE, mr);
-            Value r = Value::forDimsUninit(d.dims(), ValueType::COMPLEX_SINGLE, mr);
-            const keel::c64 *src = d.data<keel::c64>();
-            keel::c32 *dst = r.dataMut<keel::c32>();
-            for (keel::usize i = 0u; i < n; ++i)
-                dst[i] = keel::c32(keel::as<keel::f32>(src[i].real()), keel::as<keel::f32>(src[i].imag()));
-            return r;
-        }
-        return d;
-    }
-    if (d.type() == targetType || targetType == ValueType::DOUBLE)
-        return d;
-    const keel::usize n = d.numel();
-    if (targetType == ValueType::SINGLE) {
-        if (n == 0u) return Value::forDims(d.dims(), ValueType::SINGLE, mr);
-        Value r = Value::forDimsUninit(d.dims(), ValueType::SINGLE, mr);
-        coerce::copyAsSingle(d, keel::MutArrayRef<keel::f32>(r.dataMut<keel::f32>(), n));
-        return r;
-    }
-    if (targetType != ValueType::LOGICAL && targetType != ValueType::CHAR
-        && !isIntegerType(targetType))
-        return d;
-    if (n == 0u)
-        return Value::forDims(d.dims(), targetType, mr);
-    if (targetType == ValueType::LOGICAL) {
-        if (d.isScalar())
-            return Value::logicalScalar(d.toScalar() != 0.0, mr);
-        Value r = Value::forDimsUninit(d.dims(), ValueType::LOGICAL, mr);
-        coerce::copyAsLogicalBytes(d, keel::MutArrayRef<keel::u8>(r.logicalSpanMut().data(), n));
-        return r;
-    }
-    if (targetType == ValueType::CHAR) {
-        Value r = Value::forDimsUninit(d.dims(), ValueType::CHAR, mr);
-        keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const keel::ArrayRef<keel::f64> dv = coerce::viewDouble(d, scratch);
-        char *dst = r.dataMut<char>();
-        for (keel::usize i = 0u; i < n; ++i) {
-            const keel::f64 v = dv[i];
-            if (!keel::is_finite(v) || v <= 0.0) dst[i] = '\0';
-            else {
-                const keel::f64 t = keel::trunc(v);
-                dst[i] = keel::as<char>(t > 255.0 ? keel::u8{255} : keel::as<keel::u8>(t));
-            }
-        }
-        return r;
-    }
-    return convertSaturateRound(d, targetType, mr);
-}
 
 template <typename T>
 inline bool isNonzeroElemT(const T *p, keel::usize i) noexcept { return p[i] != T{0}; }

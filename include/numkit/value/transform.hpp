@@ -50,7 +50,7 @@ template <typename Fn>
     for (keel::usize i = 0u; i < n; ++i)
         od[i] = fn(xp[i]);
 #endif
-    return wantSingle ? narrowDoubleToSingle(out, mr) : out;
+    return wantSingle ? coerce::narrowDoubleToSingle(out, mr) : out;
 }
 
 namespace detail_transform {
@@ -106,7 +106,7 @@ template <typename Fn, typename... Args>
         }
     }
     if (nMax == 1u)
-        return narrowDoubleToSingleIf(Value::scalar(fn(args.toScalar()...), mr), anySingle, mr);
+        return coerce::narrowDoubleToSingleIf(Value::scalar(fn(args.toScalar()...), mr), anySingle, mr);
     for (keel::usize k = 0u; k < sizeof...(Args); ++k) {
         if (numels[k] != 1u && numels[k] != nMax) {
             throw Error(keel::format("{}: Non-scalar arguments must match in size.", fnName),
@@ -117,7 +117,7 @@ template <typename Fn, typename... Args>
     const keel::f64 *ptrs[sizeof...(Args)] = {coerce::viewDouble(args, scratch).data()...};
     Value out = detail_transform::evalSameNumelTuple<sizeof...(Args)>(
         ptrs, numels, nMax, ref->dims(), fn, mr, detail_transform::MakeIdxSeq<sizeof...(Args)>{});
-    return narrowDoubleToSingleIf(out, anySingle, mr);
+    return coerce::narrowDoubleToSingleIf(out, anySingle, mr);
 }
 
 /// Allocate `Dst` output matching `src.dims()`, zeroing empties without invoking `fn(dst, n)`.

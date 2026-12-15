@@ -279,12 +279,12 @@ Value SparseValueAccess::toFull(const Value &v, keel::Allocator *alloc)
         Value out = Value::matrix(m, n, ValueType::COMPLEX, a);
         if (m > 0u && n > 0u)
             keel::sparse::to_dense(sd->complexMat(), out.dataMut<keel::c64>(), m);
-        return narrowDoubleToSingleIf(out, sd->isSingle, a);
+        return coerce::narrowDoubleToSingleIf(out, sd->isSingle, a);
     }
     Value out = Value::matrix(m, n, ValueType::DOUBLE, a);
     if (m > 0u && n > 0u)
         keel::sparse::to_dense(sd->doubleMat(), out.dataMut<keel::f64>(), m);
-    return narrowDoubleToSingleIf(out, sd->isSingle, a);
+    return coerce::narrowDoubleToSingleIf(out, sd->isSingle, a);
 }
 
 keel::f64 SparseValueAccess::elemDouble(const Value &v, keel::usize row, keel::usize col)
@@ -567,8 +567,8 @@ void sparseFind(const Value &v, keel::usize kLimit, bool findLast,
     outJ = makeFindOut(ValueType::DOUBLE, cIdx.data() + start, sizeof(keel::f64));
     if (nargout >= 3u) {
         if (sd->isLogical()) outV = makeFindOut(ValueType::LOGICAL, lVals.data() + start, sizeof(keel::u8));
-        else if (sd->isComplex()) outV = narrowDoubleToSingleIf(makeFindOut(ValueType::COMPLEX, cVals.data() + start, sizeof(keel::c64)), sd->isSingle, a);
-        else outV = narrowDoubleToSingleIf(makeFindOut(ValueType::DOUBLE, dVals.data() + start, sizeof(keel::f64)), sd->isSingle, a);
+        else if (sd->isComplex()) outV = coerce::narrowDoubleToSingleIf(makeFindOut(ValueType::COMPLEX, cVals.data() + start, sizeof(keel::c64)), sd->isSingle, a);
+        else outV = coerce::narrowDoubleToSingleIf(makeFindOut(ValueType::DOUBLE, dVals.data() + start, sizeof(keel::f64)), sd->isSingle, a);
     }
 }
 

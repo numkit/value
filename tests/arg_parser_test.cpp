@@ -791,7 +791,7 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     // convertSaturateRound
     const keel::f64 srcVals[] = {-200.6, 42.4, 300.2};
     Value srcD = numkit::fromVector(keel::ArrayRef<keel::f64>(srcVals, 3u), true, ValueType::DOUBLE, mr);
-    Value satI8 = numkit::convertSaturateRound(srcD, ValueType::INT8, mr);
+    Value satI8 = numkit::coerce::convertSaturateRound(srcD, ValueType::INT8, mr);
     EXPECT_EQ(satI8.type(), ValueType::INT8);
     EXPECT_EQ(satI8.data<keel::i8>()[0], -128);
     EXPECT_EQ(satI8.data<keel::i8>()[1], 42);

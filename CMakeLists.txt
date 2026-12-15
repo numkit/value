@@ -98,7 +98,9 @@ if(NOT TARGET keel::sparse)
 endif()
 
 add_library(numkit_value STATIC
+    src/arg_parser.cpp
     src/argcheck.cpp
+    src/argcheck_scalars.cpp
     src/data_buffer.cpp
     src/dictionary_map.cpp
     src/dims.cpp
@@ -139,6 +141,7 @@ add_library(numkit_value STATIC
     src/value_tensor_issorted.cpp
     src/value_tensor_sort.cpp
     src/value_tensor_sortrows.cpp
+    src/value_tensor_topkrows.cpp
     src/value_tensor_sparse.cpp
     src/value_tensor_tile_flip.cpp
     src/value_type.cpp

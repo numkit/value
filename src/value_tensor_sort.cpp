@@ -553,7 +553,7 @@ void sort(const Value &x, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> o
     if (isIntegerType(vt) || vt == ValueType::LOGICAL || vt == ValueType::CHAR) {
         Value xd = tensor_detail::valueToDouble(x, mr);
         auto [sortedD, idxD] = sort(xd, dim, descend, nanPlace, mr);
-        if (outs.size() > 0u) outs[0] = tensor_detail::narrowDoubleToType(sortedD, vt, mr);
+        if (outs.size() > 0u) outs[0] = coerce::narrowDoubleToType(sortedD, vt, mr);
         if (outs.size() > 1u) outs[1] = keel::move(idxD);
         return;
     }

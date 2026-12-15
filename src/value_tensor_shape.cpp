@@ -151,8 +151,8 @@ inline Value castCatOperand(const Value &v, ValueType outType, keel::Allocator *
     if (v.type() == outType) return v;
     if (outType == ValueType::COMPLEX || outType == ValueType::COMPLEX_SINGLE) {
         Value r = cast(v, outType == ValueType::COMPLEX_SINGLE ? "single" : "double", alloc);
-        promoteToComplex(r, alloc);
-        return outType == ValueType::COMPLEX_SINGLE ? narrowDoubleToSingleIf(r, true, alloc) : r;
+        coerce::promoteToComplex(r, alloc);
+        return outType == ValueType::COMPLEX_SINGLE ? coerce::narrowDoubleToSingleIf(r, true, alloc) : r;
     }
     return cast(v, mtypeName(outType), alloc);
 }

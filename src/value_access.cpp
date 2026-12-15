@@ -115,36 +115,6 @@ Value elemAt(const Value &v, keel::usize idx, keel::Allocator *mr)
 }
 
 
-template <class C, class RealT, ValueType TargetVT>
-static Value narrowComplexTyped(Value v, const C *d, keel::Allocator *mr)
-{
-    const keel::usize n = v.numel();
-    for (keel::usize i = 0; i < n; ++i)
-        if (d[i].imag() != RealT{0}) return v;
-    const Dims &dm = v.dims();
-    const keel::i32 nd = dm.ndim();
-    keel::usize dimsBuf[Dims::kMaxRank];
-    for (keel::i32 i = 0; i < nd; ++i) dimsBuf[i] = dm.dim(i);
-    Value r = Value::matrixNDUninit(dimsBuf, nd, TargetVT, mr);
-    RealT *o = r.dataMut<RealT>();
-    for (keel::usize i = 0; i < n; ++i) o[i] = d[i].real();
-    return r;
-}
-
-namespace coerce {
-
-// Narrow complex result with all-zero imaginary part back to real (DOUBLE/SINGLE).
-Value narrowComplex(Value v, keel::Allocator *mr)
-{
-    if (v.type() == ValueType::COMPLEX)
-        return narrowComplexTyped<keel::c64, keel::f64, ValueType::DOUBLE>(keel::move(v), v.data<keel::c64>(), mr);
-    if (v.type() == ValueType::COMPLEX_SINGLE)
-        return narrowComplexTyped<keel::c32, keel::f32, ValueType::SINGLE>(keel::move(v), v.data<keel::c32>(), mr);
-    return v;
-}
-
-} // namespace coerce
-
 namespace {
 
 [[noreturn]] void throwNotArrayOfType(ValueType expected)
@@ -563,29 +533,6 @@ void setCaptures(Value &v, const Value *captures, keel::usize count)
 
 } // namespace fn_handle
 
-namespace coerce {
-
-keel::c64 toComplex(const Value &v)
-{
-    if (v.isSparse()) {
-        if (v.numel() != 1u)
-            throw numkit::Error("Matrix must be scalar");
-        return v.toComplexScalar();
-    }
-    if (v.isScalar() && (v.isNumeric() || v.isLogical() || v.isChar()))
-        return v.toComplexScalar();
-    throw numkit::Error("Cannot convert to complex");
-}
-keel::c32 toComplexSingle(const Value &v)
-{
-    if (v.type() == ValueType::COMPLEX_SINGLE && v.isScalar())
-        return v.data<keel::c32>()[0];
-    const keel::c64 c = toComplex(v);
-    return keel::c32(keel::as<keel::f32>(c.real()), keel::as<keel::f32>(c.imag()));
-}
-
-} // namespace coerce
-
 keel::c64 complexElem(const Value &v, keel::usize i)
 {
     if (i >= v.numel())
@@ -621,6 +568,8 @@ keel::c64 elemAsComplex(const Value &v, keel::usize i)
     }
     return keel::c64(elemAsDouble(v, i), 0.0);
 }
+
+namespace coerce {
 
 void promoteToComplex(Value &v, keel::Allocator *mr)
 {
@@ -659,6 +608,8 @@ void promoteToComplex(Value &v, keel::Allocator *mr)
     vh->dense().buffer = newBuf;
     vh->type = isS ? ValueType::COMPLEX_SINGLE : ValueType::COMPLEX;
 }
+
+} // namespace coerce
 
 keel::f64 doubleElem(const Value &v, keel::usize i) {
     if (i >= v.numel()) throw numkit::Error("Index out of bounds");

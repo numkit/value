@@ -17,7 +17,7 @@ void indexSet2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
     }
 
     if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && rhs.isComplex())
-        promoteToComplex(self);
+        coerce::promoteToComplex(self);
 
     const keel::usize total = checkedMulSize(nrows, ncols);
     if (!rhs.isScalar() && total != rhs.numel())
@@ -162,7 +162,7 @@ void indexSet3D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
     }
 
     if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && rhs.isComplex())
-        promoteToComplex(self);
+        coerce::promoteToComplex(self);
 
     const keel::usize total = checkedMulSize(checkedMulSize(nrows, ncols), npages);
     if (!rhs.isScalar() && total != rhs.numel())
@@ -323,7 +323,7 @@ void indexSetND(Value &self, const keel::usize *const *perDimIdx,
     const Value &rhs = ((&self) == &val) ? (selfCopy = val, selfCopy) : val;
 
     if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && rhs.isComplex())
-        promoteToComplex(self, mr);
+        coerce::promoteToComplex(self, mr);
 
     constexpr keel::i32 kMaxNd = Dims::kMaxRank;
     if (self.dims().ndim() > kMaxNd)

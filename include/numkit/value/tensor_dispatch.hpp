@@ -84,7 +84,7 @@ Value elementwiseTyped(const Value &a, const Value &b, ValueType targetType, Op 
             keel::unused(hold);
             return coerce::viewSingle(v, scratch).data();
         } else {
-            hold = convertSaturateRound(v, targetType, scratch.allocator());
+            hold = coerce::convertSaturateRound(v, targetType, scratch.allocator());
             return hold.data<T>();
         }
     };
@@ -158,7 +158,7 @@ Value elementwiseComplex(const Value &a, const Value &b, Op op, keel::Allocator 
     auto r = createForDimsUninit(outD, ValueType::COMPLEX, mr);
     runValueBroadcast(av.data(), a.dims(), bv.data(), b.dims(), r.dataMut<keel::c64>(), outD,
                       keel::move(op), kCheapElementwiseThreshold / 2u);
-    return narrowComplexIfReal(narrowDoubleToSingleIf(r, outSingle, mr), mr);
+    return coerce::narrowComplex(coerce::narrowDoubleToSingleIf(r, outSingle, mr), mr);
 }
 
 template <typename Op>
@@ -210,13 +210,13 @@ Value unaryComplex(const Value &a, Op op, keel::Allocator *mr = nullptr)
                 return keel::c32(keel::as<keel::f32>(w.real()), keel::as<keel::f32>(w.imag()));
             },
             kCheapElementwiseThreshold / 2u);
-        return narrowComplexIfReal(r, mr);
+        return coerce::narrowComplex(r, mr);
     }
     if (a.numel() == 0u) return createLike(a, ValueType::COMPLEX, mr);
     auto r = createLikeUninit(a, ValueType::COMPLEX, mr);
     runValueUnaryMap(a.data<keel::c64>(), r.dataMut<keel::c64>(), a.numel(), keel::move(op),
                      kCheapElementwiseThreshold / 2u);
-    return narrowComplexIfReal(r, mr);
+    return coerce::narrowComplex(r, mr);
 }
 
 [[nodiscard]] inline ValueType resolveIntegerPairType(const Value &a, const Value &b)

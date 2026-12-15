@@ -14,6 +14,7 @@
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_out.hpp>
 
 namespace {
 
@@ -167,9 +168,18 @@ TEST(ValueArchitectureTest, CoerceNamespaceHelpers)
     ASSERT_EQ(dv.size(), 3u);
     EXPECT_DOUBLE_EQ(dv[1], 3.0);
 
+    Value dvVal = numkit::coerce::toDoubleValue(idxVal, mr);
+    EXPECT_EQ(dvVal.type(), ValueType::DOUBLE);
+    EXPECT_DOUBLE_EQ(dvVal.data<keel::f64>()[2], 2.0);
+
     auto arr = numkit::coerce::toDoubleArray(idxVal, mr);
     ASSERT_EQ(arr.size(), 3u);
     EXPECT_DOUBLE_EQ(arr[2], 2.0);
+
+    Value buf[2] = {Value::scalar(1.0, mr), Value::scalar(2.0, mr)};
+    numkit::ValueOut<2u> packed = numkit::moveValueOut(buf);
+    EXPECT_DOUBLE_EQ(keel::get<0>(packed).toScalar(), 1.0);
+    EXPECT_DOUBLE_EQ(keel::get<1>(packed).toScalar(), 2.0);
 
     keel::usize zeroBased[3]{};
     EXPECT_TRUE(numkit::coerce::tryCopyIndices1BasedTo0Based(

@@ -12,6 +12,7 @@
 #include <keel/tuple.h>
 
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_out.hpp>
 
 namespace numkit {
 

@@ -265,42 +265,42 @@ TEST(DatatypesTest, CoercionsDispatchTransformAndReductions)
 
     const keel::f32 sRaw[2] = {1.5f, -2.5f};
     numkit::Value sVec = numkit::fromRow(keel::ArrayRef<keel::f32>(sRaw, 2u), mr);
-    numkit::Value dVec = numkit::widenSingleToDouble(sVec, mr);
+    numkit::Value dVec = numkit::coerce::widenSingleToDouble(sVec, mr);
     EXPECT_EQ(dVec.type(), numkit::ValueType::DOUBLE);
     EXPECT_DOUBLE_EQ(dVec.data<keel::f64>()[0], 1.5);
     EXPECT_DOUBLE_EQ(dVec.data<keel::f64>()[1], -2.5);
 
-    numkit::Value sBack = numkit::narrowDoubleToSingle(dVec, mr);
+    numkit::Value sBack = numkit::coerce::narrowDoubleToSingle(dVec, mr);
     EXPECT_EQ(sBack.type(), numkit::ValueType::SINGLE);
     EXPECT_FLOAT_EQ(sBack.data<keel::f32>()[1], -2.5f);
 
     numkit::Value cz = numkit::Value::complexScalar(3.0, 0.0, mr);
-    numkit::Value czDemoted = numkit::narrowComplexIfReal(cz, mr);
+    numkit::Value czDemoted = numkit::coerce::narrowComplex(cz, mr);
     EXPECT_EQ(czDemoted.type(), numkit::ValueType::DOUBLE);
     EXPECT_DOUBLE_EQ(czDemoted.toScalar(), 3.0);
 
     const keel::i32 iRaw[2] = {10, 20};
     numkit::Value iVec = numkit::fromRow(keel::ArrayRef<keel::i32>(iRaw, 2u), mr);
-    numkit::Value asD = numkit::toDoubleArray(iVec, mr);
+    numkit::Value asD = numkit::coerce::toDoubleValue(iVec, mr);
     EXPECT_EQ(asD.type(), numkit::ValueType::DOUBLE);
     EXPECT_DOUBLE_EQ(asD.data<keel::f64>()[0], 10.0);
     EXPECT_DOUBLE_EQ(asD.data<keel::f64>()[1], 20.0);
 
-    numkit::Value narrowed = numkit::narrowDoubleToType(asD, numkit::ValueType::UINT8, mr);
+    numkit::Value narrowed = numkit::coerce::narrowDoubleToType(asD, numkit::ValueType::UINT8, mr);
     EXPECT_EQ(narrowed.type(), numkit::ValueType::UINT8);
     EXPECT_EQ(narrowed.data<keel::u8>()[0], keel::u8{10u});
     EXPECT_EQ(narrowed.data<keel::u8>()[1], keel::u8{20u});
 
-    EXPECT_EQ(numkit::preservedSetOpType(numkit::ValueType::SINGLE, numkit::ValueType::DOUBLE),
+    EXPECT_EQ(numkit::coerce::preservedSetOpType(numkit::ValueType::SINGLE, numkit::ValueType::DOUBLE),
               numkit::ValueType::SINGLE);
-    EXPECT_EQ(numkit::preservedSetOpType(numkit::ValueType::COMPLEX_SINGLE, numkit::ValueType::DOUBLE),
+    EXPECT_EQ(numkit::coerce::preservedSetOpType(numkit::ValueType::COMPLEX_SINGLE, numkit::ValueType::DOUBLE),
               numkit::ValueType::COMPLEX_SINGLE);
 
-    numkit::Value scaled = numkit::scaleRealOrComplexRow(asD, 2.0, mr);
+    numkit::Value scaled = numkit::coerce::scaleRealOrComplexRow(asD, 2.0, mr);
     EXPECT_DOUBLE_EQ(scaled.data<keel::f64>()[0], 20.0);
     EXPECT_DOUBLE_EQ(scaled.data<keel::f64>()[1], 40.0);
 
-    numkit::Value strCodes = numkit::toDoubleMatrixWithStringCodes(numkit::Value::fromString("AB", mr), mr);
+    numkit::Value strCodes = numkit::coerce::toDoubleMatrixWithStringCodes(numkit::Value::fromString("AB", mr), mr);
     EXPECT_EQ(strCodes.type(), numkit::ValueType::DOUBLE);
     EXPECT_DOUBLE_EQ(strCodes.data<keel::f64>()[0], 65.0);
     EXPECT_DOUBLE_EQ(strCodes.data<keel::f64>()[1], 66.0);

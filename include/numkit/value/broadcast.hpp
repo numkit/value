@@ -41,9 +41,9 @@ inline constexpr keel::u32 kElementwiseMaxWorkers = 6u;
 {
     Value ca = a, cb = b;
     if (a.isComplex() && !b.isComplex())
-        numkit::promoteToComplex(cb, mr);
+        numkit::coerce::promoteToComplex(cb, mr);
     else if (!a.isComplex() && b.isComplex())
-        numkit::promoteToComplex(ca, mr);
+        numkit::coerce::promoteToComplex(ca, mr);
     return {ca, cb};
 }
 

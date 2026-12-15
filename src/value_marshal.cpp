@@ -309,11 +309,15 @@ Value sliceBlock(const Value &v, keel::usize rows, keel::usize cols, keel::Alloc
     return out;
 }
 
+namespace coerce {
+
 Value convertSaturateRound(const Value &src, ValueType targetType, keel::Allocator *alloc)
 {
     keel::ArenaTemp scratch = keel::get_scratch(alloc);
-    return fromBuffer(src.dims(), coerce::viewDouble(src, scratch), targetType, alloc);
+    return fromBuffer(src.dims(), viewDouble(src, scratch), targetType, alloc);
 }
+
+} // namespace coerce
 
 Value fromPerm0(keel::ArrayRef<keel::usize> perm, bool asMatrix,
                 bool singleMatrix, keel::Allocator *alloc)

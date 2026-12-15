@@ -102,7 +102,7 @@ void elemSet(Value &self, keel::usize idx, const Value &val)
 {
     // Promote double/single->complex if assigning complex value
     if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && val.isComplex())
-        promoteToComplex(self);
+        coerce::promoteToComplex(self);
     writeScalar(self, idx, val);
 }
 
@@ -119,7 +119,7 @@ void indexSet(Value &self, const keel::usize *indices, keel::usize count, const 
     }
 
     if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && rhs.isComplex())
-        promoteToComplex(self);
+        coerce::promoteToComplex(self);
 
     if (!rhs.isScalar() && count != rhs.numel())
         throw numkit::Error(
@@ -238,7 +238,7 @@ void indexSetByDouble(Value &self, const Value &idx, const Value &val, keel::All
         ensureSize(self, maxIdx, mr);
 
     if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && rhs.isComplex())
-        promoteToComplex(self, mr);
+        coerce::promoteToComplex(self, mr);
 
     if (vm::isLogicalScalar(self)) {
         assignInlineLogicalScalar(self, count, rhs);
@@ -391,7 +391,7 @@ void logicalIndexSet(Value &self, const keel::u8 *mask, keel::usize maskLen,
     const keel::usize n = keel::min(maskLen, self.numel());
 
     if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && rhs.isComplex())
-        promoteToComplex(self, mr);
+        coerce::promoteToComplex(self, mr);
 
     if (rhs.isScalar()) {
         if (n == 0)

@@ -120,9 +120,9 @@ Value numericConstructor(ValueType targetType, const Value &x, keel::Allocator *
     const keel::usize n = x.numel();
     if (n == 0u) return createLike(x, targetType, mr);
     if constexpr (keel::IsIntegral<T>) {
-        return convertSaturateRound(x, targetType, mr);
+        return coerce::convertSaturateRound(x, targetType, mr);
     } else if constexpr (keel::IsSame<T, keel::f64>) {
-        return toDoubleArray(x, mr);
+        return coerce::toDoubleValue(x, mr);
     } else {
         Value r = createLikeUninit(x, ValueType::SINGLE, mr);
         keel::f32 *dst = r.dataMut<keel::f32>();
@@ -299,9 +299,9 @@ Value cast(const Value &v, const Value &targetOrLike, const Value &proto, keel::
         const keel::StringRef cname(mtypeName(proto.type()));
         Value r = cast(v, cname, mr);
         if (proto.isComplex() && !r.isComplex())
-            promoteToComplex(r, mr);
+            coerce::promoteToComplex(r, mr);
         if (proto.type() == ValueType::COMPLEX_SINGLE && r.type() == ValueType::COMPLEX)
-            r = narrowDoubleToSingleIf(r, true, mr);
+            r = coerce::narrowDoubleToSingleIf(r, true, mr);
         if (proto.isSparse() && !r.isSparse())
             r = numkit::sparse(keel::ArrayRef<Value>(&r, 1u), mr);
         return r;
