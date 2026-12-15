@@ -19,7 +19,7 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
         return self;
     }
     if (self.type() == ValueType::STRUCT) {
-        Value r = Value::structArray(rows, cols, mr);
+        Value r = structs::createArray(rows, cols, mr);
         ValueInternalAccess::heap(r)->structs().fieldOrder = ValueInternalAccess::heap(self)->structs().fieldOrder.clone(ValueInternalAccess::heap(r)->alloc);
         const auto &src = ValueInternalAccess::heap(self)->structs().elems;
         auto &dst = ValueInternalAccess::heap(r)->structs().elems;
@@ -243,7 +243,7 @@ void resize2D(Value &self, keel::usize newRows, keel::usize newCols, keel::Alloc
         return;
     }
     if (ValueInternalAccess::heap(self)->type == ValueType::STRUCT) {
-        Value grown = Value::structArray(newRows, newCols, mr);
+        Value grown = structs::createArray(newRows, newCols, mr);
         ValueInternalAccess::heap(grown)->structs().fieldOrder = ValueInternalAccess::heap(self)->structs().fieldOrder.clone(ValueInternalAccess::heap(grown)->alloc);
         {
             auto &dst = ValueInternalAccess::heap(grown)->structs().elems;

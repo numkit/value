@@ -88,7 +88,7 @@ Value elemAt(const Value &v, keel::usize idx, keel::Allocator *mr)
             ? strings::missing(mr)
             : strings::scalar(strings::elemRef(v, idx), mr);
     case ValueType::STRUCT: {
-        Value out = Value::structure(mr);
+        Value out = structs::create(mr);
         HeapObject *oh = ValueInternalAccess::heap(out);
         HeapObject *vh = ValueInternalAccess::heap(v);
         oh->structs().fieldOrder = vh->structs().fieldOrder.clone(oh->alloc);

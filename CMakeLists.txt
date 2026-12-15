@@ -131,6 +131,7 @@ add_library(numkit_value STATIC
     src/value_sparse_linalg.cpp
     src/value_sparse_ops.cpp
     src/value_sparse_reduce.cpp
+    src/value_structs.cpp
     src/value_tensor_construct.cpp
     src/value_tensor_find.cpp
     src/value_tensor_pad.cpp

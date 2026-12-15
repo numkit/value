@@ -6,7 +6,6 @@
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/complex.h>
-#include <keel/hash_map.h>
 #include <keel/md_ref.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
@@ -216,9 +215,6 @@ public:
     }
 
     static Value fromString(keel::StringRef s, keel::Allocator *alloc = nullptr);
-    static Value structure(keel::Allocator *alloc = nullptr);
-    static Value structArray(keel::usize rows, keel::usize cols,
-                             keel::Allocator *alloc = nullptr);
     static Value deleted();
 
     // ── Factories — complex scalars ──────────────────────────
@@ -406,32 +402,6 @@ public:
     {
         return keel::MatRef<keel::c64>(viewComplex(scratch), dims().rows(), dims().cols());
     }
-
-    // ── Struct ───────────────────────────────────────────────
-    Value &field(keel::StringRef name);
-    const Value &field(keel::StringRef name) const;
-    bool hasField(keel::StringRef name) const;
-    keel::HashMap<keel::String, Value> &structFields();
-    const keel::HashMap<keel::String, Value> &structFields() const;
-
-    void setField(keel::usize linearIdx, keel::StringRef name, const Value &v);
-    void setFieldAll(keel::StringRef name, const Value &v);
-    void removeField(keel::StringRef name);
-    keel::Array<keel::String> fieldNamesInOrder(keel::Allocator *alloc = nullptr) const;
-    [[nodiscard]] const Value *tryField(keel::StringRef name) const noexcept;
-    [[nodiscard]] const Value *tryFieldIgnoreCase(keel::StringRef name) const noexcept;
-    void mergeStructFields(const Value &src, bool skipEmpty = false);
-    void mergeStructFields(const Value &src, keel::ArrayRef<const char *const> allowedNames,
-                           bool skipEmpty = false);
-    static Value structureWithFields(keel::ArrayRef<const char *const> names, const Value &fill,
-                                     keel::Allocator *alloc = nullptr);
-
-    bool isStructArray() const;
-    keel::HashMap<keel::String, Value> &structArrayElem(keel::usize i);
-    void growStructArrayTo(keel::usize idx, keel::Allocator *alloc = nullptr);
-    keel::usize growStructArrayND(const keel::usize *coords, keel::i32 nd,
-                                  keel::Allocator *alloc = nullptr);
-    const keel::HashMap<keel::String, Value> &structArrayElem(keel::usize i) const;
 
 private:
     // ── 16-byte layout ───────────────────────────────────────

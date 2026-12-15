@@ -463,8 +463,8 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
         break;
     }
     case ValueType::STRUCT: {
-        const auto names = v.fieldNamesInOrder();
-        if (v.isStructArray()) {
+        const auto names = structs::fieldNamesInOrder(v);
+        if (structs::isArray(v)) {
             const auto &d = v.dims();
             keel::format_into(os, "  {}x{} struct array with fields:\n\n", d.rows(), d.cols());
             if (v.numel() > 0) {
@@ -474,7 +474,7 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
         } else {
             os.append("  struct with fields:\n\n");
             if (v.numel() > 0) {
-                const auto &m = v.structArrayElem(0);
+                const auto &m = structs::arrayElem(v, 0);
                 for (const auto &k : names) {
                     if (const Value *vp = m.get(k))
                         keel::format_into(os, "    {}: {}\n", k, debugString(*vp));

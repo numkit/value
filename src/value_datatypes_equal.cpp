@@ -17,6 +17,7 @@
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit {
 namespace {
@@ -229,18 +230,18 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
     }
     if (t == ValueType::STRUCT) {
         if (n == 0u) {
-            const auto fa = a.fieldNamesInOrder(mr);
-            const auto fb = b.fieldNamesInOrder(mr);
+            const auto fa = structs::fieldNamesInOrder(a, mr);
+            const auto fb = structs::fieldNamesInOrder(b, mr);
             if (fa.size() != fb.size()) return false;
             for (const auto &name : fa)
-                if (!b.hasField(name.as_ref())) return false;
+                if (!structs::hasField(b, name.as_ref())) return false;
             return true;
         }
-        const bool aArr = a.isStructArray();
-        const bool bArr = b.isStructArray();
+        const bool aArr = structs::isArray(a);
+        const bool bArr = structs::isArray(b);
         for (keel::usize i = 0u; i < n; ++i) {
-            const auto &ma = aArr ? a.structArrayElem(i) : a.structFields();
-            const auto &mb = bArr ? b.structArrayElem(i) : b.structFields();
+            const auto &ma = aArr ? structs::arrayElem(a, i) : structs::fields(a);
+            const auto &mb = bArr ? structs::arrayElem(b, i) : structs::fields(b);
             if (ma.size() != mb.size()) return false;
             for (auto entry : ma) {
                 const Value *bv = mb.get(entry.key);

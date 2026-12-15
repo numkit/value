@@ -294,25 +294,6 @@ Value Value::fromString(keel::StringRef s, keel::Allocator *mr)
     return m;
 }
 
-Value Value::structure(keel::Allocator *mr)
-{
-    return structArray(1, 1, mr);
-}
-
-Value Value::structArray(keel::usize rows, keel::usize cols, keel::Allocator *mr)
-{
-    const keel::usize n = checkedMulSize(rows, cols);
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Struct, ValueType::STRUCT, mr));
-    h->dims = {rows, cols};
-    auto &elems = h->structs().elems;
-    elems.reserve(n);
-    for (keel::usize i = 0; i < n; ++i)
-        elems.push_back(keel::HashMap<keel::String, Value>(h->alloc));
-    m.heap_ = h.release();
-    return m;
-}
-
 Value Value::complexScalar(keel::c64 v, keel::Allocator *mr)
 {
     Value m;
@@ -514,13 +495,13 @@ keel::usize deepBytesDepth(const Value &val, keel::i32 depth)
         // Field names are the struct's own metadata, stored once for the
         // whole array.
         keel::usize total = 0u;
-        const auto order = val.fieldNamesInOrder();
+        const auto order = structs::fieldNamesInOrder(val);
         for (const auto &nm : order)
             total += nm.size();
-        const keel::usize n = val.numel();
-        const bool arr = val.isStructArray();
+        ConstStructView sv(val);
+        const keel::usize n = sv.count();
         for (keel::usize e = 0u; e < n; ++e) {
-            const auto &fm = arr ? val.structArrayElem(e) : val.structFields();
+            const auto &fm = sv.elem(e);
             for (const auto &nm : order) {
                 if (const Value *vp = fm.get(nm))
                     total += deepBytesDepth(*vp, depth + 1);

@@ -1,5 +1,6 @@
 #include <numkit/value/sparse_ops.hpp>
 
+#include <keel/hash_map.h>
 #include <keel/math.h>
 #include <numkit/value/error.hpp>
 

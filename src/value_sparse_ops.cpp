@@ -3,6 +3,7 @@
 #include <keel/math.h>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit {
 namespace {
@@ -266,7 +267,7 @@ Value sparseIchol(const Value &A, const Value &opts, keel::Allocator *alloc)
     if (!opts.isUnset()) {
         if (!opts.isStruct())
             throw Error("ichol: second argument must be an options struct.", 0, 0, "ichol", "", "numkit:ichol:badOpts");
-        const auto &f = opts.structFields();
+        const auto &f = structs::fields(opts);
         if (const Value *tv = f.get("type")) {
             keel::String s = tv->toString();
             s.to_ascii_lower_in_place();

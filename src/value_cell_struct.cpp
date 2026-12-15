@@ -20,6 +20,7 @@
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit {
 namespace {
@@ -31,13 +32,13 @@ void fillDimsBuf(const Dims &d, keel::usize *buf) noexcept
 
 Value singleStructFromArrayElem(const Value &arr, keel::usize idx, keel::Allocator *mr)
 {
-    Value single = Value::structure(mr);
-    const auto &m = arr.structArrayElem(idx);
+    Value single = structs::create(mr);
+    const auto &m = structs::arrayElem(arr, idx);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto names = arr.fieldNamesInOrder(scratch.allocator());
+    const auto names = structs::fieldNamesInOrder(arr, scratch.allocator());
     for (keel::usize i = 0u; i < names.size(); ++i) {
         const Value *val = m.get(names[i]);
-        single.field(names[i]) = val ? *val : Value();
+        structs::fieldMut(single, names[i]) = val ? *val : Value();
     }
     return single;
 }
@@ -68,7 +69,7 @@ Value setfieldAt(const Value &cur, keel::ArrayRef<Value> path, const Value &val,
         if (!isValidFieldName(fname))
             throw Error(keel::format("setfield: invalid field name '{}'", fname),
                         0, 0, "setfield", "", "numkit:setfield:invalidFieldName");
-        const Value sub = (cur.isStruct() && cur.numel() == 1u && cur.hasField(fname)) ? cur.field(fname) : Value::structure(mr);
+        const Value sub = (cur.isStruct() && cur.numel() == 1u && structs::hasField(cur, fname)) ? structs::field(cur, fname) : structs::create(mr);
         return setfield(cur, fname, setfieldAt(sub, path.slice(1u), val, mr), mr);
     }
     const keel::usize idx = resolveCellSubscriptLinear(cur, path[0], "setfield");
@@ -86,13 +87,13 @@ Value setfieldAt(const Value &cur, keel::ArrayRef<Value> path, const Value &val,
         indexSet(out, &idx, 1u, val);
         return out;
     }
-    Value out = cur.isStruct() ? cur : Value::structArray(0u, 0u, mr);
-    if (idx >= out.numel()) out.growStructArrayTo(idx, mr);
+    Value out = cur.isStruct() ? cur : structs::createArray(0u, 0u, mr);
+    if (idx >= out.numel()) structs::growArrayTo(out, idx, mr);
     const Value elem = (path.size() == 1u) ? val : setfieldAt(singleStructFromArrayElem(out, idx, mr), path.slice(1u), val, mr);
     if (!elem.isStruct() || elem.numel() != 1u) throw Error("setfield: struct-array element assignment requires a scalar struct", 0, 0, "setfield", "", "numkit:setfield:badStructElem");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto names = elem.fieldNamesInOrder(scratch.allocator());
-    for (keel::usize i = 0u; i < names.size(); ++i) out.setField(idx, names[i], elem.field(names[i]));
+    const auto names = structs::fieldNamesInOrder(elem, scratch.allocator());
+    for (keel::usize i = 0u; i < names.size(); ++i) structs::setField(out, idx, names[i], structs::field(elem, names[i]));
     return out;
 }
 
@@ -415,14 +416,14 @@ Value mat2cell(const Value &x, keel::ArrayRef<Value> dimSizes, keel::Allocator *
     return mat2cellND(x, parts, nd, mr);
 }
 
-Value structure(keel::Allocator *mr) { return Value::structure(mr); }
+Value structure(keel::Allocator *mr) { return structs::create(mr); }
 
 Value structure(keel::ArrayRef<Value> nameValuePairs, keel::Allocator *mr)
 {
     if (nameValuePairs.size() == 1u) {
         if (nameValuePairs[0].isStruct()) return nameValuePairs[0];
         if (nameValuePairs[0].isNumeric() && nameValuePairs[0].isEmpty())
-            return Value::structArray(0u, 0u, mr);
+            return structs::createArray(0u, 0u, mr);
     }
     if (nameValuePairs.size() % 2u != 0u) throw Error("struct: field name/value arguments must come in pairs", 0, 0, "struct", "", "numkit:struct:oddArgs");
     keel::usize arrRows = 1u, arrCols = 1u;
@@ -441,24 +442,24 @@ Value structure(keel::ArrayRef<Value> nameValuePairs, keel::Allocator *mr)
         }
     }
     if (!hasNonScalarCell) {
-        Value s = Value::structure(mr);
+        Value s = structs::create(mr);
         for (keel::usize i = 0u; i + 1u < nameValuePairs.size(); i += 2u) {
             const Value &v = nameValuePairs[i + 1u];
-            s.field(nameValuePairs[i].asStringRef()) = (hasCell && v.isCell()) ? cells::at(v, 0u) : v;
+            structs::fieldMut(s, nameValuePairs[i].asStringRef()) = (hasCell && v.isCell()) ? cells::at(v, 0u) : v;
         }
         return s;
     }
-    Value s = Value::structArray(arrRows, arrCols, mr);
+    Value s = structs::createArray(arrRows, arrCols, mr);
     for (keel::usize i = 0u; i + 1u < nameValuePairs.size(); i += 2u) {
         const keel::StringRef fname = nameValuePairs[i].asStringRef();
         const Value &v = nameValuePairs[i + 1u];
         if (v.isCell() && v.numel() != 1u) {
             if (arrRows == 0u || arrCols == 0u)
-                s.setFieldAll(fname, Value::Empty);
+                structs::setFieldAll(s, fname, Value::Empty);
             else
-                for (keel::usize k = 0u; k < arrRows * arrCols; ++k) s.setField(k, fname, cells::at(v, k));
+                for (keel::usize k = 0u; k < arrRows * arrCols; ++k) structs::setField(s, k, fname, cells::at(v, k));
         } else {
-            s.setFieldAll(fname, v.isCell() ? cells::at(v, 0u) : v);
+            structs::setFieldAll(s, fname, v.isCell() ? cells::at(v, 0u) : v);
         }
     }
     return s;
@@ -468,7 +469,7 @@ Value fieldnames(const Value &s, keel::Allocator *mr)
 {
     if (!s.isStruct()) throw Error("fieldnames requires a struct", 0, 0, "fieldnames", "", "numkit:fieldnames:notStruct");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto names = s.fieldNamesInOrder(scratch.allocator());
+    const auto names = structs::fieldNamesInOrder(s, scratch.allocator());
     Value c = cells::create(names.size(), 1u, mr);
     for (keel::usize i = 0u; i < names.size(); ++i) cells::atMut(c, i) = Value::fromString(names[i].as_ref(), mr);
     return c;
@@ -478,7 +479,7 @@ void orderfields(const Value &s, const Value &orderArg, keel::MutArrayRef<Value>
 {
     if (!s.isStruct()) throw Error("orderfields requires a struct", 0, 0, "orderfields", "", "numkit:orderfields:notStruct");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto orig = s.fieldNamesInOrder(scratch.allocator());
+    const auto orig = structs::fieldNamesInOrder(s, scratch.allocator());
     const keel::usize nFields = orig.size();
     keel::Array<keel::usize> permIdx(scratch.allocator());
 
@@ -487,7 +488,7 @@ void orderfields(const Value &s, const Value &orderArg, keel::MutArrayRef<Value>
         keel::iota(permIdx.begin(), permIdx.end(), keel::usize{0u});
         keel::sort(permIdx.begin(), permIdx.end(), [&](keel::usize a, keel::usize b) { return orig[a] < orig[b]; });
     } else if (orderArg.isStruct()) {
-        const auto target = orderArg.fieldNamesInOrder(scratch.allocator());
+        const auto target = structs::fieldNamesInOrder(orderArg, scratch.allocator());
         if (target.size() != nFields) throw Error("orderfields: field mismatch", 0, 0, "orderfields", "", "numkit:orderfields:fieldMismatch");
         for (keel::usize i = 0u; i < target.size(); ++i) {
             keel::usize found = nFields;
@@ -516,10 +517,10 @@ void orderfields(const Value &s, const Value &orderArg, keel::MutArrayRef<Value>
     }
 
     if (!outs.empty()) {
-        Value re = Value::structArray(s.dims().rows(), s.dims().cols(), mr);
+        Value re = structs::createArray(s.dims().rows(), s.dims().cols(), mr);
         for (keel::usize p = 0u; p < permIdx.size(); ++p) {
             const keel::StringRef name = orig[permIdx[p]].as_ref();
-            for (keel::usize k = 0u; k < re.numel(); ++k) if (const Value *v = s.structArrayElem(k).get(name)) re.setField(k, name, *v);
+            for (keel::usize k = 0u; k < re.numel(); ++k) if (const Value *v = structs::arrayElem(s, k).get(name)) structs::setField(re, k, name, *v);
         }
         outs[0] = keel::move(re);
     }
@@ -542,14 +543,14 @@ Value struct2cell(const Value &s, keel::Allocator *mr)
 {
     if (!s.isStruct()) throw Error("struct2cell requires a struct", 0, 0, "struct2cell", "", "numkit:struct2cell:notStruct");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto names = s.fieldNamesInOrder(scratch.allocator());
+    const auto names = structs::fieldNamesInOrder(s, scratch.allocator());
     const keel::usize F = names.size();
     const Dims &sd = s.dims();
     Value c;
     if (sd.ndim() == 2 && sd.rows() == 1u && sd.cols() == 1u) {
         c = cells::create(F, 1u, mr);
         if (F > 0u) {
-            const auto &fields = s.isStructArray() ? s.structArrayElem(0u) : s.structFields();
+            const auto &fields = structs::isArray(s) ? structs::arrayElem(s, 0u) : structs::fields(s);
             for (keel::usize f = 0u; f < F; ++f) {
                 const Value *val = fields.get(names[f]);
                 cells::atMut(c, f) = val ? *val : Value::Empty;
@@ -567,7 +568,7 @@ Value struct2cell(const Value &s, keel::Allocator *mr)
         c = cells::createND(shape, 1 + nd, mr);
     }
     for (keel::usize k = 0u; k < s.numel(); ++k) {
-        const auto &elemMap = s.structArrayElem(k);
+        const auto &elemMap = structs::arrayElem(s, k);
         for (keel::usize f = 0u; f < F; ++f) {
             const Value *val = elemMap.get(names[f]);
             cells::atMut(c, f + k * F) = val ? *val : Value::Empty;
@@ -588,8 +589,8 @@ Value cell2struct(const Value &c, const Value &fields, const Value &dim, keel::A
     }
     if (dim.isUnset() || dim.isEmpty()) {
         if (c.numel() != nFields) throw Error("cell2struct: cell size must equal number of fields", 0, 0, "cell2struct", "", "numkit:cell2struct:shape");
-        Value out = Value::structure(mr);
-        for (keel::usize i = 0u; i < nFields; ++i) out.field(names[i].as_ref()) = cells::at(c, i);
+        Value out = structs::create(mr);
+        for (keel::usize i = 0u; i < nFields; ++i) structs::fieldMut(out, names[i].as_ref()) = cells::at(c, i);
         return out;
     }
     const keel::f64 df = dim.toScalar();
@@ -602,16 +603,16 @@ Value cell2struct(const Value &c, const Value &fields, const Value &dim, keel::A
     keel::i32 remNd = 0;
     for (keel::i32 k = 0; k < d - 1; ++k) strideBefore *= c.dims().dim(k);
     for (keel::i32 k = 0; k < nd; ++k) if (k != d - 1) remDims[remNd++] = c.dims().dim(k);
-    Value out = Value::structArray((remNd >= 1) ? remDims[0] : 1u, (remNd >= 2) ? remDims[1] : 1u, mr);
+    Value out = structs::createArray((remNd >= 1) ? remDims[0] : 1u, (remNd >= 2) ? remDims[1] : 1u, mr);
     if (out.numel() == 0u) {
         for (keel::usize f = 0u; f < nFields; ++f)
-            out.setFieldAll(names[f].as_ref(), Value::Empty);
+            structs::setFieldAll(out, names[f].as_ref(), Value::Empty);
         return out;
     }
     for (keel::usize lin = 0u; lin < out.numel(); ++lin) {
         const keel::usize low = lin % strideBefore, high = lin / strideBefore;
         for (keel::usize f = 0u; f < nFields; ++f)
-            out.setField(lin, names[f].as_ref(), cells::at(c, low + f * strideBefore + high * (nFields * strideBefore)));
+            structs::setField(out, lin, names[f].as_ref(), cells::at(c, low + f * strideBefore + high * (nFields * strideBefore)));
     }
     return out;
 }
@@ -625,7 +626,7 @@ Value getfieldChain(const Value &s, keel::ArrayRef<Value> subsAndFields, keel::A
         const keel::usize idx = resolveCellSubscriptLinear(cur, subsAndFields[i], "getfield");
         if (idx >= cur.numel()) throw Error("Index exceeds array bounds.", 0, 0, "getfield", "", "numkit:getfield:indexOutOfBounds");
         if (cur.isCell()) cur = cells::at(cur, idx);
-        else if (cur.isStructArray()) cur = singleStructFromArrayElem(cur, idx, mr);
+        else if (structs::isArray(cur)) cur = singleStructFromArrayElem(cur, idx, mr);
         else if (cur.isStruct()) { /* scalar struct at idx == 0 stays cur */ }
         else if (cur.isNumeric() || cur.isLogical() || cur.isChar() || cur.isString()) cur = elemAt(cur, idx, mr);
         else throw Error("getfield: unsupported array type for subscript", 0, 0, "getfield", "", "numkit:getfield:notStruct");

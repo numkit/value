@@ -285,8 +285,8 @@ Value entries(const Value &m, const Value &format, keel::Allocator *mr)
         return c;
     }
     if (fmt == "struct") {
-        Value s = Value::structArray(ord.size(), 1u, a);
-        for (keel::usize i = 0u; i < ord.size(); ++i) { s.setField(i, "Key", keyAt(p, ord[i], a)); s.setField(i, "Value", p->vals[ord[i]]); }
+        Value s = structs::createArray(ord.size(), 1u, a);
+        for (keel::usize i = 0u; i < ord.size(); ++i) { structs::setField(s, i, "Key", keyAt(p, ord[i], a)); structs::setField(s, i, "Value", p->vals[ord[i]]); }
         return s;
     }
     if (fmt == "table") {

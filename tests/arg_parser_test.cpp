@@ -17,6 +17,7 @@
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace {
 
@@ -65,7 +66,7 @@ TEST(ArgParserTest, TextScalarPredicate)
     EXPECT_FALSE(isTextScalar(arrStr));
 
     EXPECT_FALSE(isTextScalar(Value::scalar(1.0, mr)));
-    EXPECT_FALSE(isTextScalar(Value::structure(mr)));
+    EXPECT_FALSE(isTextScalar(numkit::structs::create(mr)));
 }
 
 TEST(ArgParserTest, OptIntAndSizeValidation)
@@ -266,9 +267,9 @@ TEST(ArgParserTest, PrefixDisambiguationAndErrors)
 TEST(ArgParserTest, StructAndPositionalSupport)
 {
     auto *mr = keel::default_allocator();
-    Value st = Value::structure(mr);
-    st.field("NumCoeffs") = Value::scalar(8.0, mr);
-    st.field("Method") = Value::fromString("fast", mr);
+    Value st = numkit::structs::create(mr);
+    numkit::structs::fieldMut(st, "NumCoeffs") = Value::scalar(8.0, mr);
+    numkit::structs::fieldMut(st, "Method") = Value::fromString("fast", mr);
 
     keel::f64 pct = 0.95;
     keel::i32 nc = 13;
@@ -293,26 +294,26 @@ TEST(ArgParserTest, StructAndPositionalSupport)
 TEST(ArgParserTest, LeadingStructsAndRawNvPairs)
 {
     auto *mr = keel::default_allocator();
-    Value s1 = Value::structure(mr);
-    s1.field("RelTol") = Value::scalar(1e-4, mr);
-    Value s2 = Value::structure(mr);
-    s2.field("AbsTol") = Value::scalar(1e-8, mr);
+    Value s1 = numkit::structs::create(mr);
+    numkit::structs::fieldMut(s1, "RelTol") = Value::scalar(1e-4, mr);
+    Value s2 = numkit::structs::create(mr);
+    numkit::structs::fieldMut(s2, "AbsTol") = Value::scalar(1e-8, mr);
 
     Value args[] = {s1, s2, Value::fromString("MaxStep", mr), Value::scalar(0.1, mr)};
     ArgParser p(args, "odeset", 1u);
 
-    Value out = Value::structure(mr);
+    Value out = numkit::structs::create(mr);
     p.consumeLeadingStructs([&](const Value &s) {
-        for (const auto &fn : s.fieldNamesInOrder())
-            out.field(fn) = s.field(fn);
+        for (const auto &fn : numkit::structs::fieldNamesInOrder(s))
+            numkit::structs::fieldMut(out, fn) = numkit::structs::field(s, fn);
     });
     p.forEachRawNvPair([&](keel::StringRef k, const Value &v) {
-        out.field(k) = v;
+        numkit::structs::fieldMut(out, k) = v;
     });
 
-    EXPECT_DOUBLE_EQ(out.field("RelTol").toScalar(), 1e-4);
-    EXPECT_DOUBLE_EQ(out.field("AbsTol").toScalar(), 1e-8);
-    EXPECT_DOUBLE_EQ(out.field("MaxStep").toScalar(), 0.1);
+    EXPECT_DOUBLE_EQ(numkit::structs::field(out, "RelTol").toScalar(), 1e-4);
+    EXPECT_DOUBLE_EQ(numkit::structs::field(out, "AbsTol").toScalar(), 1e-8);
+    EXPECT_DOUBLE_EQ(numkit::structs::field(out, "MaxStep").toScalar(), 0.1);
 }
 
 TEST(ArgParserTest, SlotParserTrailingEnumAndMiddleUnset)
@@ -479,20 +480,20 @@ TEST(ValueHelpersTest, DimsAndStructAndArgcheckHelpers)
     EXPECT_EQ(dRep2.dim(2), 4u);
 
     const char *const kFields[] = {"AbsTol", "MaxStep", "RelTol"};
-    Value s = Value::structureWithFields(keel::ArrayRef<const char *const>(kFields, 3u), Value::Empty, mr);
-    EXPECT_NE(s.tryField("MaxStep"), nullptr);
-    EXPECT_EQ(s.tryField("maxstep"), nullptr);
-    s.field("RelTol") = Value::scalar(1e-5, mr);
-    const Value *tolPtr = s.tryFieldIgnoreCase("reltol");
+    Value s = numkit::structs::createWithFields(keel::ArrayRef<const char *const>(kFields, 3u), Value::Empty, mr);
+    EXPECT_NE(numkit::structs::tryField(s, "MaxStep"), nullptr);
+    EXPECT_EQ(numkit::structs::tryField(s, "maxstep"), nullptr);
+    numkit::structs::fieldMut(s, "RelTol") = Value::scalar(1e-5, mr);
+    const Value *tolPtr = numkit::structs::tryFieldIgnoreCase(s, "reltol");
     ASSERT_NE(tolPtr, nullptr);
     EXPECT_DOUBLE_EQ(tolPtr->toScalar(), 1e-5);
 
-    Value patch = Value::structure(mr);
-    patch.field("MaxStep") = Value::scalar(0.25, mr);
-    patch.field("ExtraIgnored") = Value::scalar(99.0, mr);
-    s.mergeStructFields(patch, keel::ArrayRef<const char *const>(kFields, 3u), false);
-    EXPECT_DOUBLE_EQ(s.field("MaxStep").toScalar(), 0.25);
-    EXPECT_EQ(s.tryField("ExtraIgnored"), nullptr);
+    Value patch = numkit::structs::create(mr);
+    numkit::structs::fieldMut(patch, "MaxStep") = Value::scalar(0.25, mr);
+    numkit::structs::fieldMut(patch, "ExtraIgnored") = Value::scalar(99.0, mr);
+    numkit::structs::mergeFields(s, patch, keel::ArrayRef<const char *const>(kFields, 3u), false);
+    EXPECT_DOUBLE_EQ(numkit::structs::field(s, "MaxStep").toScalar(), 0.25);
+    EXPECT_EQ(numkit::structs::tryField(s, "ExtraIgnored"), nullptr);
 
     keel::usize idx = 99u, sec = 99u;
     EXPECT_EQ(numkit::argcheck::resolvePrefixChoice(
@@ -534,7 +535,7 @@ TEST(ValueHelpersTest, DeclarativeRequireEngineAndScalarExtractors)
     EXPECT_EQ(Value::logicalScalar(true, mr).toComplexScalar(), keel::c64(1.0, 0.0));
     Value cxMat = numkit::createComplexMatrix(2u, 2u, mr);
     EXPECT_THROW(cxMat.toComplexScalar(), Error);
-    EXPECT_THROW(Value::structure(mr).toComplexScalar(), Error);
+    EXPECT_THROW(numkit::structs::create(mr).toComplexScalar(), Error);
 
     // isNonEmptyVector
     Value vecRow = Value::matrix(1u, 3u, ValueType::DOUBLE, mr);
@@ -596,7 +597,7 @@ TEST(ValueHelpersTest, DeclarativeRequireEngineAndScalarExtractors)
     EXPECT_EQ(expectedTextScalar(Value::fromString("abc", mr), 2, "name", "odeget"), "abc");
     EXPECT_EQ(expectedTextScalar(numkit::strings::scalar("xyz", mr), 2, "name", "odeget"), "xyz");
     EXPECT_THROW(expectedTextScalar(Value::scalar(1.0, mr), 2, "name", "odeget"), Error);
-    requireStruct(Value::structure(mr), "odeget", "options", 1);
+    requireStruct(numkit::structs::create(mr), "odeget", "options", 1);
     EXPECT_THROW(requireStruct(Value::scalar(1.0, mr), "odeget", "options", 1), Error);
 }
 
@@ -672,7 +673,7 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
     Value unused;
     EXPECT_FALSE(tryTransformSameRealNumeric(Value::complexScalar(1.0, 1.0, mr), unused, mr, addTwo));
     EXPECT_FALSE(tryTransformSameRealNumeric(Value::logicalScalar(true, mr), unused, mr, addTwo));
-    EXPECT_FALSE(tryTransformSameRealNumeric(Value::structure(mr), unused, mr, addTwo));
+    EXPECT_FALSE(tryTransformSameRealNumeric(numkit::structs::create(mr), unused, mr, addTwo));
 
     // Value::transformByElemWidth across 1/2/4/8/16-byte elements + EMPTY
     auto reverseWidth = []<class Elem>(keel::ArrayRef<Elem> src, keel::MutArrayRef<Elem> dst) {

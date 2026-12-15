@@ -75,11 +75,11 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
         return result;
     }
     case ValueType::STRUCT: {
-        auto result = Value::structArray(rr, cc, mr);
+        auto result = structs::createArray(rr, cc, mr);
         if (!ValueInternalAccess::heap(self)->structs().fieldOrder.empty()) {
             ValueInternalAccess::heap(result)->structs().fieldOrder = ValueInternalAccess::heap(self)->structs().fieldOrder.clone(ValueInternalAccess::heap(result)->alloc);
         } else {
-            auto fnms = self.fieldNamesInOrder();
+            auto fnms = structs::fieldNamesInOrder(self);
             ValueInternalAccess::heap(result)->structs().fieldOrder = fnms.clone(ValueInternalAccess::heap(result)->alloc);
         }
         for (keel::usize i = 0; i < count; ++i) {
@@ -306,11 +306,11 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
     }
     if (t == ValueType::STRUCT) {
         auto &d = self.dims();
-        auto result = Value::structArray(nrows, ncols, mr);
+        auto result = structs::createArray(nrows, ncols, mr);
         if (!ValueInternalAccess::heap(self)->structs().fieldOrder.empty()) {
             ValueInternalAccess::heap(result)->structs().fieldOrder = ValueInternalAccess::heap(self)->structs().fieldOrder.clone(ValueInternalAccess::heap(result)->alloc);
         } else {
-            auto fnms = self.fieldNamesInOrder();
+            auto fnms = structs::fieldNamesInOrder(self);
             ValueInternalAccess::heap(result)->structs().fieldOrder = fnms.clone(ValueInternalAccess::heap(result)->alloc);
         }
         for (keel::usize c = 0; c < ncols; ++c) {

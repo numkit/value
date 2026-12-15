@@ -134,12 +134,12 @@ Value ValueInternalAccess::concatStructs(const Value *elems, keel::usize count, 
     if (ops.empty())
         return Value::matrix(0, 0, ValueType::DOUBLE, mr);
 
-    const keel::Array<keel::String> fields0 = ops[0]->fieldNamesInOrder();
+    const keel::Array<keel::String> fields0 = structs::fieldNamesInOrder(*ops[0]);
     {
         keel::Array<keel::String> sorted0 = fields0.clone(mr);
         keel::sort(sorted0);
         for (keel::usize k = 1; k < ops.size(); ++k) {
-            keel::Array<keel::String> fk = ops[k]->fieldNamesInOrder();
+            keel::Array<keel::String> fk = structs::fieldNamesInOrder(*ops[k]);
             keel::sort(fk);
             bool same = (fk.size() == sorted0.size());
             if (same) {
@@ -160,7 +160,7 @@ Value ValueInternalAccess::concatStructs(const Value *elems, keel::usize count, 
     }
 
     auto srcElem = [](const Value &v, keel::usize flat) -> const keel::HashMap<keel::String, Value> & {
-        return v.isStructArray() ? v.structArrayElem(flat) : v.structFields();
+        return structs::isArray(v) ? structs::arrayElem(v, flat) : structs::fields(v);
     };
 
     keel::usize totalA = 0, b = 0;
@@ -182,7 +182,7 @@ Value ValueInternalAccess::concatStructs(const Value *elems, keel::usize count, 
     }
     const keel::usize rows = vertical ? totalA : b;
     const keel::usize cols = vertical ? b : totalA;
-    Value out = Value::structArray(rows, cols, mr);
+    Value out = structs::createArray(rows, cols, mr);
     keel::usize off = 0;
     for (const Value *op : ops) {
         const keel::usize r = op->dims().rows(), c = op->dims().cols();
@@ -194,7 +194,7 @@ Value ValueInternalAccess::concatStructs(const Value *elems, keel::usize count, 
                 const auto &m = srcElem(*op, src);
                 for (const keel::String &name : fields0) {
                     if (const Value *vp = m.get(name))
-                        out.setField(dst, name, *vp);
+                        structs::setField(out, dst, name, *vp);
                 }
             }
         }

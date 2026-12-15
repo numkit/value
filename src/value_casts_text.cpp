@@ -21,6 +21,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit {
 
@@ -432,11 +433,11 @@ Value strvcat(keel::ArrayRef<Value> args, keel::Allocator *mr)
 static bool structHasField(const Value &s, keel::StringRef field)
 {
     if (!s.isStruct()) return false;
-    if (s.isStructArray()) {
+    if (structs::isArray(s)) {
         if (s.numel() == 0u) return false;
-        return s.structArrayElem(0u).contains(field);
+        return structs::arrayElem(s, 0u).contains(field);
     }
-    return s.hasField(field);
+    return structs::hasField(s, field);
 }
 
 Value isfield(const Value &s, keel::StringRef field, keel::Allocator *mr)
@@ -477,16 +478,16 @@ Value getfield(const Value &s, keel::StringRef field, keel::Allocator *)
         throw Error("getfield requires a struct", 0, 0, "getfield", "", "numkit:getfield:notStruct");
     if (s.numel() == 0u)
         throw Error("getfield: struct array is empty", 0, 0, "getfield", "", "numkit:getfield:emptyArray");
-    if (s.isStructArray()) {
-        const auto &elem0 = s.structArrayElem(0u);
+    if (structs::isArray(s)) {
+        const auto &elem0 = structs::arrayElem(s, 0u);
         const Value *val = elem0.get(field);
         if (!val)
             throw Error(keel::format("getfield: no such field '{}'", field), 0, 0, "getfield", "", "numkit:getfield:noField");
         return *val;
     }
-    if (!s.hasField(field))
+    if (!structs::hasField(s, field))
         throw Error(keel::format("getfield: no such field '{}'", field), 0, 0, "getfield", "", "numkit:getfield:noField");
-    return s.field(field);
+    return structs::field(s, field);
 }
 
 Value getfield(const Value &s, const Value &field, keel::Allocator *mr)
@@ -514,17 +515,17 @@ Value setfield(const Value &s, keel::StringRef field, const Value &val, keel::Al
     if (s.isStruct()) {
         out = s;
     } else if (s.isEmpty()) {
-        out = Value::structure(mr);
+        out = structs::create(mr);
     } else {
         throw Error("setfield: first argument must be a struct or []", 0, 0, "setfield", "", "numkit:setfield:notStruct");
     }
-    if (out.isStructArray()) {
-        out.setFieldAll(field, val);
+    if (structs::isArray(out)) {
+        structs::setFieldAll(out, field, val);
     } else if (out.numel() == 0u) {
-        out.growStructArrayTo(0u, mr);
-        out.field(field) = val;
+        structs::growArrayTo(out, 0u, mr);
+        structs::fieldMut(out, field) = val;
     } else {
-        out.field(field) = val;
+        structs::fieldMut(out, field) = val;
     }
     return out;
 }
@@ -538,10 +539,10 @@ namespace {
 
 bool structHasFieldName(const Value &st, keel::StringRef name, keel::Allocator *mr)
 {
-    if (!st.isStructArray() && st.numel() == 1u)
-        return st.hasField(name);
+    if (!structs::isArray(st) && st.numel() == 1u)
+        return structs::hasField(st, name);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto names = st.fieldNamesInOrder(scratch.allocator());
+    const auto names = structs::fieldNamesInOrder(st, scratch.allocator());
     for (keel::usize i = 0u; i < names.size(); ++i) {
         if (names[i].as_ref() == name)
             return true;
@@ -559,7 +560,7 @@ Value rmfield(const Value &s, keel::StringRef field, keel::Allocator *mr)
         throw Error(keel::format("rmfield: A field named '{}' doesn't exist.", field),
                     0, 0, "rmfield", "", "numkit:rmfield:InvalidFieldname");
     Value out = s;
-    out.removeField(field);
+    structs::removeField(out, field);
     return out;
 }
 
@@ -582,7 +583,7 @@ Value rmfield(const Value &s, const Value &field, keel::Allocator *mr)
             if (!structHasFieldName(out, fname, mr))
                 throw Error(keel::format("rmfield: A field named '{}' doesn't exist.", fname),
                             0, 0, "rmfield", "", "numkit:rmfield:InvalidFieldname");
-            out.removeField(fname);
+            structs::removeField(out, fname);
         }
         return out;
     }

@@ -10,6 +10,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 #include <numkit/value/value.hpp>
 
 #include <keel/array.h>
@@ -178,23 +179,24 @@ struct TablePayload : NativePayload
 
     Value buildProperties(keel::Allocator *mr) const
     {
-        Value st = Value::structure(mr);
+        Value st = structs::create(mr);
+        MutStructView stv(st);
         Value vn = cells::create(1, varNames.size(), mr);
         {
             MutCellView vnv(vn);
             for (keel::usize i = 0; i < varNames.size(); ++i)
                 vnv[i] = Value::fromString(varNames[i], mr);
         }
-        st.field("VariableNames") = keel::move(vn);
+        stv.field("VariableNames") = keel::move(vn);
 
         if (rowNames.empty()) {
-            st.field("RowNames") = cells::create(0, 0, mr);
+            stv.field("RowNames") = cells::create(0, 0, mr);
         } else {
             Value rn = cells::create(rowNames.size(), 1, mr);
             MutCellView rnv(rn);
             for (keel::usize i = 0; i < rowNames.size(); ++i)
                 rnv[i] = Value::fromString(rowNames[i], mr);
-            st.field("RowNames") = keel::move(rn);
+            stv.field("RowNames") = keel::move(rn);
         }
 
         Value dn = cells::create(1, 2, mr);
@@ -203,44 +205,45 @@ struct TablePayload : NativePayload
             dnv[0] = Value::fromString(dimNames.size() > 0 ? dimNames[0].as_ref() : keel::StringRef("Row"), mr);
             dnv[1] = Value::fromString(dimNames.size() > 1 ? dimNames[1].as_ref() : keel::StringRef("Variables"), mr);
         }
-        st.field("DimensionNames") = keel::move(dn);
+        stv.field("DimensionNames") = keel::move(dn);
 
-        st.field("Description") = Value::fromString(description, mr);
+        stv.field("Description") = Value::fromString(description, mr);
 
         if (varUnits.empty()) {
-            st.field("VariableUnits") = cells::create(1, 0, mr);
+            stv.field("VariableUnits") = cells::create(1, 0, mr);
         } else {
             Value vu = cells::create(1, varUnits.size(), mr);
             MutCellView vuv(vu);
             for (keel::usize i = 0; i < varUnits.size(); ++i)
                 vuv[i] = Value::fromString(varUnits[i], mr);
-            st.field("VariableUnits") = keel::move(vu);
+            stv.field("VariableUnits") = keel::move(vu);
         }
 
         if (varDescriptions.empty()) {
-            st.field("VariableDescriptions") = cells::create(1, 0, mr);
+            stv.field("VariableDescriptions") = cells::create(1, 0, mr);
         } else {
             Value vd = cells::create(1, varDescriptions.size(), mr);
             MutCellView vdv(vd);
             for (keel::usize i = 0; i < varDescriptions.size(); ++i)
                 vdv[i] = Value::fromString(varDescriptions[i], mr);
-            st.field("VariableDescriptions") = keel::move(vd);
+            stv.field("VariableDescriptions") = keel::move(vd);
         }
         return st;
     }
 
     void applyProperties(const Value &st)
     {
-        if (!st.isStruct())
+        ConstStructView stv(st);
+        if (!stv)
             throw Error("table: Properties must be a scalar struct",
                         0, 0, "table", "", "numkit:table:invalidProperties");
-        if (st.hasField("VariableNames")) {
-            auto vn = extractNames(st.field("VariableNames"), "table", "VariableNames");
+        if (stv.hasField("VariableNames")) {
+            auto vn = extractNames(stv.field("VariableNames"), "table", "VariableNames");
             validateUniqueNames(vn, cols.size(), "table", "VariableNames");
             varNames = keel::move(vn);
         }
-        if (st.hasField("RowNames")) {
-            const Value &rnv = st.field("RowNames");
+        if (stv.hasField("RowNames")) {
+            const Value &rnv = stv.field("RowNames");
             if (rnv.isEmpty()) {
                 rowNames.clear();
             } else {
@@ -249,16 +252,16 @@ struct TablePayload : NativePayload
                 rowNames = keel::move(rn);
             }
         }
-        if (st.hasField("DimensionNames")) {
-            auto dn = extractNames(st.field("DimensionNames"), "table", "DimensionNames");
+        if (stv.hasField("DimensionNames")) {
+            auto dn = extractNames(stv.field("DimensionNames"), "table", "DimensionNames");
             validateUniqueNames(dn, 2, "table", "DimensionNames");
             dimNames = keel::move(dn);
         }
-        if (st.hasField("Description")) {
-            description.assign(st.field("Description").toString().as_ref());
+        if (stv.hasField("Description")) {
+            description.assign(stv.field("Description").toString().as_ref());
         }
-        if (st.hasField("VariableUnits")) {
-            const Value &vuv = st.field("VariableUnits");
+        if (stv.hasField("VariableUnits")) {
+            const Value &vuv = stv.field("VariableUnits");
             if (vuv.isEmpty()) {
                 varUnits.clear();
             } else {
@@ -269,8 +272,8 @@ struct TablePayload : NativePayload
                 varUnits = keel::move(vu);
             }
         }
-        if (st.hasField("VariableDescriptions")) {
-            const Value &vdv = st.field("VariableDescriptions");
+        if (stv.hasField("VariableDescriptions")) {
+            const Value &vdv = stv.field("VariableDescriptions");
             if (vdv.isEmpty()) {
                 varDescriptions.clear();
             } else {

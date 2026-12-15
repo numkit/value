@@ -5,6 +5,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/detail/heap_object.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit {
 namespace {
@@ -279,7 +280,7 @@ void sparseIlu(const Value &a, const Value &optsVal, keel::MutArrayRef<Value> ou
         if (!optsVal.isStruct())
             throw Error("ilu: second argument must be an options struct.",
                         0, 0, "ilu", "", "numkit:ilu:badOpts");
-        const auto &f = optsVal.structFields();
+        const auto &f = structs::fields(optsVal);
         if (const Value *tv = f.get("type")) {
             keel::String s = tv->toString();
             s.to_ascii_lower_in_place();

@@ -19,6 +19,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit {
 
@@ -654,7 +655,7 @@ keel::String dispFormat(const Value &a)
             }
         }
     } else if (a.isStruct()) {
-        for (auto entry : a.structFields()) {
+        for (auto entry : structs::fields(a)) {
             out.append("    ");
             out.append(entry.key);
             out.append(": ");

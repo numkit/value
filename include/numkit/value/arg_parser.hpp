@@ -16,6 +16,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::argcheck {
 
@@ -974,10 +975,10 @@ public:
                 }
                 const Value &st = peek();
                 const keel::i32 stPos = currentArgPos();
-                for (const auto &fname : st.fieldNamesInOrder()) {
+                for (const auto &fname : structs::fieldNamesInOrder(st)) {
                     dispatchKey(fname.as_ref(), stPos,
                                 [&](const auto &opt) {
-                                    opt.apply(st.field(fname), stPos, m_fn);
+                                    opt.apply(structs::field(st, fname), stPos, m_fn);
                                 },
                                 opts...);
                 }

@@ -194,7 +194,7 @@ TEST(DatatypesTest, StructConstructionOrderAndChains)
         numkit::Value::fromString("alpha", mr), numkit::Value::scalar(99.0, mr),
     };
     numkit::Value sArr = numkit::structure(keel::ArrayRef<numkit::Value>(nv, 4u), mr);
-    EXPECT_TRUE(sArr.isStructArray());
+    EXPECT_TRUE(numkit::structs::isArray(sArr));
     EXPECT_EQ(sArr.numel(), 2u);
     EXPECT_TRUE(numkit::isfield(sArr, "alpha", mr).toBool());
     EXPECT_FALSE(numkit::isfield(sArr, "missing", mr).toBool());
@@ -226,7 +226,7 @@ TEST(DatatypesTest, StructConstructionOrderAndChains)
     EXPECT_DOUBLE_EQ(numkit::cells::at(sc, 3u).toScalar(), 20.0);
 
     numkit::Value roundTrip = numkit::cell2struct(sc, fns, numkit::Value::scalar(1.0, mr), mr);
-    EXPECT_TRUE(roundTrip.isStructArray());
+    EXPECT_TRUE(numkit::structs::isArray(roundTrip));
     EXPECT_DOUBLE_EQ(numkit::getfieldChain(roundTrip, keel::ArrayRef<numkit::Value>(getArgs, 2u), mr).toScalar(), 20.0);
 }
 

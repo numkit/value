@@ -172,11 +172,11 @@ Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen,
         return result;
     }
     case ValueType::STRUCT: {
-        auto result = Value::structArray(rr, cc, mr);
+        auto result = structs::createArray(rr, cc, mr);
         if (!ValueInternalAccess::heap(self)->structs().fieldOrder.empty()) {
             ValueInternalAccess::heap(result)->structs().fieldOrder = ValueInternalAccess::heap(self)->structs().fieldOrder.clone(ValueInternalAccess::heap(result)->alloc);
         } else {
-            auto fnms = self.fieldNamesInOrder();
+            auto fnms = structs::fieldNamesInOrder(self);
             ValueInternalAccess::heap(result)->structs().fieldOrder = fnms.clone(ValueInternalAccess::heap(result)->alloc);
         }
         keel::usize k = 0;

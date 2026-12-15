@@ -9,6 +9,7 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 #include <keel/atomic.h>
 #include <keel/format.h>
@@ -545,9 +546,9 @@ numkit_val *numkit_struct_create(size_t rows, size_t cols, numkit_error *err)
     clearError(err);
     try {
         if (rows == 1 && cols == 1) {
-            return boxValue(Value::structure());
+            return boxValue(numkit::structs::create());
         }
-        return boxValue(Value::structArray(rows, cols));
+        return boxValue(numkit::structs::createArray(rows, cols));
     } catch (const std::exception &ex) {
         setError(err, 1, ex.what());
         return nullptr;
@@ -561,7 +562,7 @@ size_t numkit_struct_num_fields(const numkit_val *s)
 {
     if (!s || !s->val.isStruct()) return 0;
     try {
-        return s->val.fieldNamesInOrder().size();
+        return numkit::structs::fieldNamesInOrder(s->val).size();
     } catch (...) {
         return 0;
     }
@@ -577,7 +578,7 @@ size_t numkit_struct_field_name(const numkit_val *s,
         return 0;
     }
     try {
-        auto names = s->val.fieldNamesInOrder();
+        auto names = numkit::structs::fieldNamesInOrder(s->val);
         if (field_idx >= names.size()) {
             if (buf && buf_cap > 0) buf[0] = '\0';
             return 0;
@@ -600,11 +601,11 @@ numkit_val *numkit_struct_get(const numkit_val *s,
         return nullptr;
     }
     try {
-        if (s->val.isStructArray()) {
+        if (numkit::structs::isArray(s->val)) {
             if (linear_idx >= s->val.numel()) {
                 throw numkit::Error("Struct array index out of bounds");
             }
-            const auto &m = s->val.structArrayElem(linear_idx);
+            const auto &m = numkit::structs::arrayElem(s->val, linear_idx);
             const Value *vp = m.get(keel::StringRef(field));
             if (!vp) {
                 throw numkit::Error(
@@ -615,7 +616,7 @@ numkit_val *numkit_struct_get(const numkit_val *s,
         if (linear_idx != 0) {
             throw numkit::Error("Struct index out of bounds");
         }
-        return boxValue(s->val.field(field));
+        return boxValue(numkit::structs::field(s->val, field));
     } catch (const std::exception &ex) {
         setError(err, 1, ex.what());
         return nullptr;
@@ -637,7 +638,7 @@ int numkit_struct_set(numkit_val *s,
         return 1;
     }
     try {
-        s->val.setField(linear_idx, field, val ? val->val : Value::Empty);
+        numkit::structs::setField(s->val, linear_idx, field, val ? val->val : Value::Empty);
         return 0;
     } catch (const std::exception &ex) {
         setError(err, 1, ex.what());

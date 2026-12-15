@@ -22,6 +22,7 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit {
 
@@ -522,9 +523,9 @@ Value repmatND(const Value &x, keel::ArrayRef<keel::usize> tiles, keel::Allocato
                             0, 0, "repmat", "", "numkit:repmat:tooManyDimsCell");
         } else {
             if (effNdim <= 2) {
-                r = Value::structArray(outD[0], effNdim >= 2 ? outD[1] : 1u, mr);
+                r = structs::createArray(outD[0], effNdim >= 2 ? outD[1] : 1u, mr);
             } else {
-                r = Value::structArray(0u, 0u, mr);
+                r = structs::createArray(0u, 0u, mr);
                 keel::usize maxCoords[kMaxNd];
                 bool anyZero = false;
                 for (keel::i32 i = 0; i < effNdim; ++i) {
@@ -532,7 +533,7 @@ Value repmatND(const Value &x, keel::ArrayRef<keel::usize> tiles, keel::Allocato
                     maxCoords[i] = outD[i] - 1u;
                 }
                 if (!anyZero)
-                    r.growStructArrayND(maxCoords, effNdim, mr);
+                    structs::growArrayND(r, maxCoords, effNdim, mr);
             }
         }
         if (x.numel() == 0u || r.numel() == 0u) return r;
@@ -543,7 +544,7 @@ Value repmatND(const Value &x, keel::ArrayRef<keel::usize> tiles, keel::Allocato
         for (keel::i32 i = inDims.ndim(); i < outNdim; ++i) srcStrides[i] = 0u;
 
         const keel::Array<keel::String> structFieldsOrder =
-            (t == ValueType::STRUCT) ? x.fieldNamesInOrder() : keel::Array<keel::String>(mr);
+            (t == ValueType::STRUCT) ? structs::fieldNamesInOrder(x) : keel::Array<keel::String>(mr);
 
         const keel::usize total = r.numel();
         for (keel::usize outIdx = 0u; outIdx < total; ++outIdx) {
@@ -559,10 +560,10 @@ Value repmatND(const Value &x, keel::ArrayRef<keel::usize> tiles, keel::Allocato
             } else if (t == ValueType::CELL) {
                 cells::atMut(r, outIdx) = cells::at(x, srcIdx);
             } else {
-                const auto &srcFields = x.isStructArray() ? x.structArrayElem(srcIdx) : x.structFields();
+                const auto &srcFields = structs::isArray(x) ? structs::arrayElem(x, srcIdx) : structs::fields(x);
                 for (const auto &fname : structFieldsOrder) {
                     if (const Value *val = srcFields.get(fname))
-                        r.setField(outIdx, fname, *val);
+                        structs::setField(r, outIdx, fname, *val);
                 }
             }
         }
@@ -758,15 +759,15 @@ Value transpose2D(const Value &x, const char *fnName, keel::Allocator *mr)
         return r;
     }
     if (t == ValueType::STRUCT) {
-        if (!x.isStructArray())
+        if (!structs::isArray(x))
             return x;
-        auto r = Value::structArray(cols, rows, mr);
-        for (const auto &fn : x.fieldNamesInOrder())
-            r.setFieldAll(fn, Value());
+        auto r = structs::createArray(cols, rows, mr);
+        for (const auto &fn : structs::fieldNamesInOrder(x))
+            structs::setFieldAll(r, fn, Value());
         for (keel::usize i = 0u; i < rows; ++i)
             for (keel::usize j = 0u; j < cols; ++j)
-                for (auto entry : x.structArrayElem(j * rows + i))
-                    r.setField(i * cols + j, entry.key, entry.value);
+                for (auto entry : structs::arrayElem(x, j * rows + i))
+                    structs::setField(r, i * cols + j, entry.key, entry.value);
         return r;
     }
     if (t == ValueType::FUNC_HANDLE)

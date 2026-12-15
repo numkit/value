@@ -15,6 +15,7 @@
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 #include <keel/arena.h>
 
@@ -372,11 +373,11 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
         EXPECT_GT(arena.used(), before);
 
         // fieldNamesInOrder: outer array + every inner String in alloc
-        Value st = Value::structure();
-        st.setField(0, "beta", Value::scalar(2.0));
-        st.setField(0, "alpha", Value::scalar(1.0));
+        Value st = numkit::structs::create();
+        numkit::structs::setField(st, 0, "beta", Value::scalar(2.0));
+        numkit::structs::setField(st, 0, "alpha", Value::scalar(1.0));
         before = arena.used();
-        keel::Array<keel::String> fields = st.fieldNamesInOrder(alloc);
+        keel::Array<keel::String> fields = numkit::structs::fieldNamesInOrder(st, alloc);
         ASSERT_EQ(fields.size(), keel::usize{2});
         EXPECT_EQ(fields.allocator(), alloc);
         EXPECT_EQ(fields[0].as_ref(), "beta");
