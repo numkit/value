@@ -28,10 +28,10 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
         return r;
     }
     if (self.type() == ValueType::CELL || self.type() == ValueType::STRING) {
-        Value r = (self.type() == ValueType::CELL) ? Value::cell(rows, cols, mr)
-                                              : Value::stringArray(rows, cols, mr);
-        const auto &src = self.cellDataVec();
-        auto &dst = r.cellDataVec();
+        Value r = (self.type() == ValueType::CELL) ? cells::create(rows, cols, mr)
+                                              : strings::array(rows, cols, mr);
+        const auto &src = cells::items(self);
+        MutCellView dst(r);
         for (keel::usize i = 0; i < src.size() && i < dst.size(); ++i)
             dst[i] = src[i];
         return r;
@@ -91,12 +91,12 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
         for (keel::i32 i = 0; i < nd; ++i)
             dbuf[i] = newDims.dim(i);
         Value r = (self.type() == ValueType::CELL)
-            ? (nd == 3 ? Value::cell3D(newDims.rows(), newDims.cols(), newDims.pages(), mr)
-                       : Value::cellND(dbuf, nd, mr))
-            : (nd == 3 ? Value::stringArray3D(newDims.rows(), newDims.cols(), newDims.pages(), mr)
-                       : Value::stringArrayND(dbuf, nd, mr));
-        const auto &src = self.cellDataVec();
-        auto &dst = r.cellDataVec();
+            ? (nd == 3 ? cells::create3D(newDims.rows(), newDims.cols(), newDims.pages(), mr)
+                       : cells::createND(dbuf, nd, mr))
+            : (nd == 3 ? strings::array3D(newDims.rows(), newDims.cols(), newDims.pages(), mr)
+                       : strings::arrayND(dbuf, nd, mr));
+        const auto &src = cells::items(self);
+        MutCellView dst(r);
         for (keel::usize i = 0; i < src.size() && i < dst.size(); ++i)
             dst[i] = src[i];
         return r;
@@ -228,8 +228,8 @@ void resize2D(Value &self, keel::usize newRows, keel::usize newCols, keel::Alloc
     const keel::usize cr = keel::min(oldR, newRows), cc = keel::min(oldC, newCols);
     if (ValueInternalAccess::heap(self)->type == ValueType::CELL || ValueInternalAccess::heap(self)->type == ValueType::STRING) {
         Value grown = (ValueInternalAccess::heap(self)->type == ValueType::CELL)
-                          ? Value::cell(newRows, newCols, mr)
-                          : Value::stringArray(newRows, newCols, mr);
+                          ? cells::create(newRows, newCols, mr)
+                          : strings::array(newRows, newCols, mr);
         if (ValueInternalAccess::heap(self)->type == ValueType::STRING)
             keel::fill(ValueInternalAccess::heap(grown)->cells().items.begin(), ValueInternalAccess::heap(grown)->cells().items.end(), Value());
         {
@@ -313,8 +313,8 @@ void resize3D(Value &self, keel::usize nr, keel::usize nc, keel::usize np, keel:
     const keel::usize cr = keel::min(oR, nr), cc = keel::min(oC, nc), cp = keel::min(oP, np);
     if (ValueInternalAccess::heap(self)->type == ValueType::CELL || ValueInternalAccess::heap(self)->type == ValueType::STRING) {
         Value grown = (ValueInternalAccess::heap(self)->type == ValueType::CELL)
-                          ? Value::cell3D(nr, nc, np, mr)
-                          : Value::stringArray3D(nr, nc, np, mr);
+                          ? cells::create3D(nr, nc, np, mr)
+                          : strings::array3D(nr, nc, np, mr);
         if (ValueInternalAccess::heap(self)->type == ValueType::STRING)
             keel::fill(ValueInternalAccess::heap(grown)->cells().items.begin(), ValueInternalAccess::heap(grown)->cells().items.end(), Value());
         {
@@ -408,8 +408,8 @@ void resizeND(Value &self, const keel::usize *newDims, keel::i32 nd, keel::Alloc
 
     if (t == ValueType::CELL || t == ValueType::STRING) {
         auto newArr = (t == ValueType::CELL)
-                          ? Value::cellND(newDims, nd, mr)
-                          : Value::stringArrayND(newDims, nd, mr);
+                          ? cells::createND(newDims, nd, mr)
+                          : strings::arrayND(newDims, nd, mr);
         if (t == ValueType::STRING)
             keel::fill(ValueInternalAccess::heap(newArr)->cells().items.begin(), ValueInternalAccess::heap(newArr)->cells().items.end(), Value());
         if (commonTotal > 0) {

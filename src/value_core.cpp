@@ -293,121 +293,6 @@ Value Value::fromString(keel::StringRef s, keel::Allocator *mr)
     m.heap_ = h.release();
     return m;
 }
-Value Value::cell(keel::usize rows, keel::usize cols, keel::Allocator *mr)
-{
-    const keel::usize total = checkedMulSize(rows, cols);
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::CELL, mr));
-    h->dims = {rows, cols};
-    h->cells().items.resize(total);
-    m.heap_ = h.release();
-    return m;
-}
-Value Value::cell3D(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *mr)
-{
-    const keel::usize total = checkedMulSize(checkedMulSize(rows, cols), pages);
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::CELL, mr));
-    h->dims = {rows, cols, pages};
-    h->cells().items.resize(total);
-    m.heap_ = h.release();
-    return m;
-}
-Value Value::cellND(const keel::usize *dims, keel::i32 nd, keel::Allocator *mr)
-{
-    if (nd <= 0) return cell(0, 0, mr);
-    if (nd == 1) return cell(dims[0], 1, mr);
-    if (nd == 2) return cell(dims[0], dims[1], mr);
-    if (nd == 3) return cell3D(dims[0], dims[1], dims[2], mr);
-    Dims newDims(dims, nd);
-    const keel::usize total = checkedMulDims(dims, nd);
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::CELL, mr));
-    h->dims = keel::move(newDims);
-    h->cells().items.resize(total);
-    m.heap_ = h.release();
-    return m;
-}
-Value Value::csl(keel::usize n, keel::Allocator *mr)
-{
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::CSL, mr));
-    h->dims = {1, n};
-    h->cells().items.resize(n);
-    m.heap_ = h.release();
-    return m;
-}
-Value collapseCsl(Value v)
-{
-    if (!v.isCsl())
-        return v;  // pass-through: a non-CSL value is already a single value
-    keel::usize n = v.cslCount();
-    if (n == 1)
-        return keel::move(v.cslAt(0));  // unwrap the sole element
-    if (n == 0) {
-        throw numkit::Error(
-            "Insufficient number of values: a comma-separated list expanded to 0 "
-            "values where 1 is required");
-    }
-    throw numkit::Error(
-        keel::format_small<128>(
-            "Too many values: a comma-separated list expanded to {} values where 1 is required",
-            n).c_str());
-}
-
-Value Value::stringScalar(keel::StringRef s, keel::Allocator *mr)
-{
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::STRING, mr));
-    h->dims = {1, 1};
-    h->cells().items.push_back(Value::fromString(s, h->alloc));
-    m.heap_ = h.release();
-    return m;
-}
-Value Value::stringMissing(keel::Allocator *mr)
-{
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::STRING, mr));
-    h->dims = {1, 1};
-    h->cells().items.push_back(Value());
-    m.heap_ = h.release();
-    return m;
-}
-Value Value::stringArray(keel::usize rows, keel::usize cols, keel::Allocator *mr)
-{
-    const keel::usize total = checkedMulSize(rows, cols);
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::STRING, mr));
-    h->dims = {rows, cols};
-    h->cells().items.assign(total, Value::fromString("", h->alloc));
-    m.heap_ = h.release();
-    return m;
-}
-Value Value::stringArray3D(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *mr)
-{
-    const keel::usize total = checkedMulSize(checkedMulSize(rows, cols), pages);
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::STRING, mr));
-    h->dims = {rows, cols, pages};
-    h->cells().items.assign(total, Value::fromString("", h->alloc));
-    m.heap_ = h.release();
-    return m;
-}
-Value Value::stringArrayND(const keel::usize *dims, keel::i32 nd, keel::Allocator *mr)
-{
-    if (nd <= 0) return stringArray(0, 0, mr);
-    if (nd == 1) return stringArray(dims[0], 1, mr);
-    if (nd == 2) return stringArray(dims[0], dims[1], mr);
-    if (nd == 3) return stringArray3D(dims[0], dims[1], dims[2], mr);
-    Dims newDims(dims, nd);
-    const keel::usize total = checkedMulDims(dims, nd);
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::STRING, mr));
-    h->dims = keel::move(newDims);
-    h->cells().items.assign(total, Value::fromString("", h->alloc));
-    m.heap_ = h.release();
-    return m;
-}
 
 Value Value::structure(keel::Allocator *mr)
 {
@@ -527,10 +412,6 @@ bool Value::isCsl() const
 {
     return type() == ValueType::CSL;
 }
-keel::usize Value::cslCount() const
-{
-    return (isHeap() && heap_->kind == StorageKind::Cell) ? heap_->cells().items.size() : 0u;
-}
 bool Value::isStruct() const
 {
     return type() == ValueType::STRUCT;
@@ -624,8 +505,8 @@ keel::usize deepBytesDepth(const Value &val, keel::i32 depth)
         keel::usize total = 0u;
         const keel::usize n = val.numel();
         for (keel::usize i = 0u; i < n; ++i) {
-            if (!val.stringIsMissing(i))
-                total += val.stringElemRef(i).size();
+            if (!strings::isMissing(val, i))
+                total += strings::elemRef(val, i).size();
         }
         return total;
     }
@@ -648,10 +529,11 @@ keel::usize deepBytesDepth(const Value &val, keel::i32 depth)
         return total;
     }
     if (val.isCell()) {
+        ConstCellView cv(val);
         keel::usize total = 0u;
-        const keel::usize n = val.numel();
+        const keel::usize n = cv.size();
         for (keel::usize i = 0u; i < n; ++i)
-            total += deepBytesDepth(val.cellAt(i), depth + 1);
+            total += deepBytesDepth(cv[i], depth + 1);
         return total;
     }
     if (val.isObject()) {

@@ -23,6 +23,7 @@
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/transform.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 namespace {
@@ -61,9 +62,9 @@ Value stringArrayToFloat(ValueType targetType, const Value &x, keel::Allocator *
     const keel::usize n = x.numel();
     if (n == 0u) return createLike(x, targetType, mr);
     if (x.isScalar()) {
-        const keel::f64 v = x.stringIsMissing(0u)
+        const keel::f64 v = strings::isMissing(x, 0u)
                                 ? keel::Limits<keel::f64>::quiet_nan()
-                                : parseStringNum(x.stringElemRef(0u));
+                                : parseStringNum(strings::elemRef(x, 0u));
         auto r = Value::matrix(1u, 1u, targetType, mr);
         r.dataMut<T>()[0] = keel::as<T>(v);
         return r;
@@ -71,9 +72,9 @@ Value stringArrayToFloat(ValueType targetType, const Value &x, keel::Allocator *
     Value out = createLikeUninit(x, targetType, mr);
     T *dst = out.dataMut<T>();
     for (keel::usize i = 0u; i < n; ++i) {
-        const keel::f64 v = x.stringIsMissing(i)
+        const keel::f64 v = strings::isMissing(x, i)
                                 ? keel::Limits<keel::f64>::quiet_nan()
-                                : parseStringNum(x.stringElemRef(i));
+                                : parseStringNum(strings::elemRef(x, i));
         dst[i] = keel::as<T>(v);
     }
     return out;

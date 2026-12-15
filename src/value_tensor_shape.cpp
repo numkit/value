@@ -24,6 +24,8 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/object.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 
@@ -183,7 +185,7 @@ Value catDim3(const Value *values, keel::usize count, keel::Allocator *mr)
         return objects::concatN(values, count, Dims(R, C, totalPages), mr);
 
     const bool isCell = (outType == ValueType::CELL);
-    Value r = isCell ? Value::cell3D(R, C, totalPages, mr)
+    Value r = isCell ? cells::create3D(R, C, totalPages, mr)
                      : Value::matrix3dUninit(R, C, totalPages, outType, mr);
     if (isCell) {
         keel::usize pageOff = 0u;
@@ -194,9 +196,9 @@ Value catDim3(const Value *values, keel::usize count, keel::Allocator *mr)
             const keel::usize base = pageOff * R * C;
             const keel::usize n = R * C * P;
             if (v.isCell()) {
-                for (keel::usize e = 0u; e < n; ++e) r.cellAt(base + e) = v.cellAt(e);
+                for (keel::usize e = 0u; e < n; ++e) cells::atMut(r, base + e) = cells::at(v, e);
             } else {
-                for (keel::usize e = 0u; e < n; ++e) r.cellAt(base + e) = v;
+                for (keel::usize e = 0u; e < n; ++e) cells::atMut(r, base + e) = v;
             }
             pageOff += P;
         }
@@ -306,12 +308,12 @@ Value reshape(const Value &x, keel::usize rows, keel::usize cols, keel::usize pa
     if (x.type() == ValueType::CELL || x.type() == ValueType::STRING) {
         const bool is3D = d.pages > 0u;
         Value r = (x.type() == ValueType::CELL)
-            ? (is3D ? Value::cell3D(d.rows, d.cols, d.pages, mr)
-                    : Value::cell(d.rows, d.cols, mr))
-            : (is3D ? Value::stringArray3D(d.rows, d.cols, d.pages, mr)
-                    : Value::stringArray(d.rows, d.cols, mr));
-        const auto &src = x.cellDataVec();
-        auto &dst = r.cellDataVec();
+            ? (is3D ? cells::create3D(d.rows, d.cols, d.pages, mr)
+                    : cells::create(d.rows, d.cols, mr))
+            : (is3D ? strings::array3D(d.rows, d.cols, d.pages, mr)
+                    : strings::array(d.rows, d.cols, mr));
+        const auto &src = cells::items(x);
+        MutCellView dst(r);
         for (keel::usize i = 0u; i < src.size() && i < dst.size(); ++i)
             dst[i] = src[i];
         return r;

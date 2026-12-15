@@ -18,6 +18,7 @@
 #include <numkit/value/shape_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/subscripts.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 
@@ -497,7 +498,7 @@ keel::String formatCyclic(keel::StringRef fmt, keel::ArrayRef<Value> args,
         if (a.isString()) {
             const keel::usize n = a.numel();
             for (keel::usize j = 0u; j < n; ++j)
-                stream.push_back(Value::stringScalar(a.stringElem(j), p));
+                stream.push_back(strings::scalar(strings::elem(a, j), p));
             continue;
         }
         if (a.isChar() || a.isScalar()) {
@@ -533,7 +534,7 @@ Value sprintfValue(const Value &fmt, keel::ArrayRef<Value> args, keel::Allocator
                     0, 0, "sprintf", "", "MATLAB:printf:invalidFormat");
     const keel::String result = formatCyclic(fmt.toString(), args, 0u, mr);
     if (fmt.isString())
-        return Value::stringScalar(result, mr);
+        return strings::scalar(result, mr);
     return result.empty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr)
                           : Value::fromString(result, mr);
 }

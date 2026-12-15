@@ -57,12 +57,12 @@ void scatterNonPrimitive1D(Value &dst, keel::usize count, const Value &rhs, IdxF
                 keel::format_small<96>("Conversion to cell from {} is not possible",
                                        mtypeName(rhs.type())).c_str());
         if (rhs.isScalar()) {
-            const Value &elem = rhs.cellAt(0);
+            const Value &elem = cells::at(rhs, 0);
             for (keel::usize k = 0; k < count; ++k)
-                dst.cellAt(idxAt(k)) = elem;
+                cells::atMut(dst, idxAt(k)) = elem;
         } else {
             for (keel::usize k = 0; k < count; ++k)
-                dst.cellAt(idxAt(k)) = rhs.cellAt(k);
+                cells::atMut(dst, idxAt(k)) = cells::at(rhs, k);
         }
         return;
     }
@@ -71,15 +71,15 @@ void scatterNonPrimitive1D(Value &dst, keel::usize count, const Value &rhs, IdxF
         if (rhs.isScalar()) {
             if (rhs.isString()) {
                 for (keel::usize k = 0; k < count; ++k)
-                    dst.copyStringSlot(idxAt(k), rhs, 0);
+                    strings::copySlot(dst, idxAt(k), rhs, 0);
             } else {
                 const keel::String s = rhs.toString();
                 for (keel::usize k = 0; k < count; ++k)
-                    dst.stringElemSet(idxAt(k), s);
+                    strings::elemSet(dst, idxAt(k), s);
             }
         } else if (rhs.isString()) {
             for (keel::usize k = 0; k < count; ++k)
-                dst.copyStringSlot(idxAt(k), rhs, k);
+                strings::copySlot(dst, idxAt(k), rhs, k);
         } else {
             for (keel::usize k = 0; k < count; ++k)
                 writeElem(dst, idxAt(k), rhs, k);
@@ -233,7 +233,7 @@ void indexSetByDouble(Value &self, const Value &idx, const Value &val, keel::All
         return;
 
     if ((self.isUnset() || self.isDeleted()) && rhs.isCell())
-        self = Value::cell(0, 0, mr);
+        self = cells::create(0, 0, mr);
     if (self.isEmpty() || maxIdx >= self.numel())
         ensureSize(self, maxIdx, mr);
 
@@ -329,7 +329,7 @@ void indexSet1D(Value &self, const Value &idx, const Value &val, keel::Allocator
             "Unable to perform assignment because the left and right sides have a different number of elements");
     if (!indices.empty()) {
         if ((self.isUnset() || self.isDeleted()) && val.isCell())
-            self = Value::cell(0, 0, mr);
+            self = cells::create(0, 0, mr);
         keel::usize maxIdx = 0;
         for (keel::usize u : indices)
             maxIdx = keel::max(maxIdx, u);
@@ -373,7 +373,7 @@ void logicalIndexSet(Value &self, const keel::u8 *mask, keel::usize maskLen,
                         "Unable to perform assignment because the left and right sides have a different number of elements");
             }
             if ((self.isUnset() || self.isDeleted()) && rhs.isCell())
-                self = Value::cell(0, 0, mr);
+                self = cells::create(0, 0, mr);
             if (self.isChar() && rhs.isChar()) {
                 const bool isColVec = (self.dims().cols() == 1 && self.dims().rows() > 1);
                 if (isColVec)
@@ -413,19 +413,19 @@ void logicalIndexSet(Value &self, const keel::u8 *mask, keel::usize maskLen,
         if (self.type() == ValueType::CELL) {
             for (keel::usize i = 0; i < n; ++i)
                 if (mask[i] != 0)
-                    self.cellAt(i) = rhs;
+                    cells::atMut(self, i) = rhs;
             return;
         }
         if (self.type() == ValueType::STRING) {
             if (rhs.isString()) {
                 for (keel::usize i = 0; i < n; ++i)
                     if (mask[i] != 0)
-                        self.copyStringSlot(i, rhs, 0);
+                        strings::copySlot(self, i, rhs, 0);
             } else {
                 const keel::String s = rhs.toString();
                 for (keel::usize i = 0; i < n; ++i)
                     if (mask[i] != 0)
-                        self.stringElemSet(i, s);
+                        strings::elemSet(self, i, s);
             }
             return;
         }
@@ -491,14 +491,14 @@ void logicalIndexSet(Value &self, const keel::u8 *mask, keel::usize maskLen,
         keel::usize k = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (mask[i] != 0)
-                self.cellAt(i) = rhs.cellAt(k++);
+                cells::atMut(self, i) = cells::at(rhs, k++);
         return;
     }
     if (self.type() == ValueType::STRING && rhs.isString()) {
         keel::usize k = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (mask[i] != 0)
-                self.copyStringSlot(i, rhs, k++);
+                strings::copySlot(self, i, rhs, k++);
         return;
     }
     keel::usize k = 0;

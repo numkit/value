@@ -13,6 +13,8 @@
 #include <numkit/value/text_format.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/subscripts.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 #include <keel/arena.h>
 
@@ -109,13 +111,13 @@ TEST(NumkitValueCApi, KeelAllocatorAndContainersIntegration)
         EXPECT_DOUBLE_EQ(numkit::complexElem(cv, 1).real(), 3.0);
         EXPECT_DOUBLE_EQ(numkit::complexElem(cv, 1).imag(), -4.0);
 
-        numkit::Value cell = numkit::Value::cell(1, 2, alloc);
-        cell.cellAt(0) = mat;
-        cell.cellAt(1) = cv;
+        numkit::Value cell = numkit::cells::create(1, 2, alloc);
+        numkit::cells::atMut(cell, 0) = mat;
+        numkit::cells::atMut(cell, 1) = cv;
         numkit::Value cellCopy = cell;
-        cellCopy.cellAt(0) = numkit::Value::scalar(7.0); // COW detach
-        EXPECT_DOUBLE_EQ(numkit::doubleElem(cell.cellAt(0), 1, 2), 13.5);
-        EXPECT_DOUBLE_EQ(cellCopy.cellAt(0).toScalar(), 7.0);
+        numkit::cells::atMut(cellCopy, 0) = numkit::Value::scalar(7.0); // COW detach
+        EXPECT_DOUBLE_EQ(numkit::doubleElem(numkit::cells::at(cell, 0), 1, 2), 13.5);
+        EXPECT_DOUBLE_EQ(numkit::cells::at(cellCopy, 0).toScalar(), 7.0);
     }
     arena.reset();
     EXPECT_EQ(arena.used(), 0u);
@@ -295,16 +297,16 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
     Value vEmptyChar = Value::fromString("");
     EXPECT_TRUE(vEmptyChar.asStringRef().empty());
 
-    Value vStrArr = Value::stringArray(1, 3);
-    vStrArr.stringElemSet(0, "alpha");
-    vStrArr.stringElemSet(1, "beta");
-    vStrArr.stringElemSet(2, "gamma");
+    Value vStrArr = numkit::strings::array(1, 3);
+    numkit::strings::elemSet(vStrArr, 0, "alpha");
+    numkit::strings::elemSet(vStrArr, 1, "beta");
+    numkit::strings::elemSet(vStrArr, 2, "gamma");
     EXPECT_EQ(vStrArr.asStringRef(), "alpha");
-    EXPECT_EQ(vStrArr.stringElemRef(0), "alpha");
-    EXPECT_EQ(vStrArr.stringElemRef(1), "beta");
-    EXPECT_EQ(vStrArr.stringElemRef(2), "gamma");
-    EXPECT_TRUE(vStrArr.stringElemRef(99).empty());
-    EXPECT_TRUE(vChar.stringElemRef(0).empty());
+    EXPECT_EQ(numkit::strings::elemRef(vStrArr, 0), "alpha");
+    EXPECT_EQ(numkit::strings::elemRef(vStrArr, 1), "beta");
+    EXPECT_EQ(numkit::strings::elemRef(vStrArr, 2), "gamma");
+    EXPECT_TRUE(numkit::strings::elemRef(vStrArr, 99).empty());
+    EXPECT_TRUE(numkit::strings::elemRef(vChar, 0).empty());
 
     Value vFh = numkit::fn_handle::create("myfunc");
     numkit::fn_handle::setSource(vFh, "@(x) x + 1");
@@ -334,7 +336,7 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
         EXPECT_GT(arena.used(), before);
 
         before = arena.used();
-        keel::String s2 = vStrArr.stringElem(1, alloc);
+        keel::String s2 = numkit::strings::elem(vStrArr, 1, alloc);
         EXPECT_EQ(s2.as_ref(), "beta");
         EXPECT_EQ(s2.allocator(), alloc);
         EXPECT_GT(arena.used(), before);

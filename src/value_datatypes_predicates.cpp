@@ -20,6 +20,8 @@
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/object.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 namespace {
@@ -36,10 +38,10 @@ void collectTextIndicators(const Value &ind, keel::Allocator *alloc,
     outHasMissing = false;
     if (ind.isString()) {
         for (keel::usize k = 0u; k < ind.numel(); ++k) {
-            if (ind.stringIsMissing(k))
+            if (strings::isMissing(ind, k))
                 outHasMissing = true;
             else
-                outStrs.push_back(keel::String::from(ind.stringElemRef(k), alloc));
+                outStrs.push_back(keel::String::from(strings::elemRef(ind, k), alloc));
         }
         return;
     }
@@ -52,12 +54,12 @@ void collectTextIndicators(const Value &ind, keel::Allocator *alloc,
     }
     if (ind.isCell()) {
         for (keel::usize k = 0u; k < ind.numel(); ++k) {
-            const Value &c = ind.cellAt(k);
+            const Value &c = cells::at(ind, k);
             if (c.isChar()) {
                 outStrs.push_back(c.toString(alloc));
             } else if (c.isString() && c.isScalar()) {
-                if (c.stringIsMissing(0u)) outHasMissing = true;
-                else outStrs.push_back(keel::String::from(c.stringElemRef(0u), alloc));
+                if (strings::isMissing(c, 0u)) outHasMissing = true;
+                else outStrs.push_back(keel::String::from(strings::elemRef(c, 0u), alloc));
             } else {
                 throw Error("ismissing: invalid indicator element in cell",
                             0, 0, "ismissing", "", "numkit:ismissing:badIndicator");
@@ -158,7 +160,7 @@ Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
         keel::u8 *out = r.logicalDataMut();
         if (!have_ind) {
             for (keel::usize i = 0u; i < n; ++i)
-                out[i] = x.stringIsMissing(i) ? 1u : 0u;
+                out[i] = strings::isMissing(x, i) ? 1u : 0u;
             return r;
         }
         keel::ArenaTemp scratch = keel::get_scratch(p);
@@ -166,10 +168,10 @@ Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
         bool indHasMissing = false;
         collectTextIndicators(indicator, scratch.allocator(), indStrs, indHasMissing);
         for (keel::usize i = 0u; i < n; ++i) {
-            if (x.stringIsMissing(i)) {
+            if (strings::isMissing(x, i)) {
                 out[i] = indHasMissing ? 1u : 0u;
             } else {
-                const keel::StringRef s = x.stringElemRef(i);
+                const keel::StringRef s = strings::elemRef(x, i);
                 bool tf = false;
                 for (keel::usize k = 0u; k < indStrs.size(); ++k) {
                     if (s == indStrs[k].as_ref()) { tf = true; break; }
@@ -185,13 +187,13 @@ Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
         if (n == 0u) return r;
         keel::u8 *out = r.logicalDataMut();
         for (keel::usize i = 0u; i < n; ++i) {
-            if (!x.cellAt(i).isChar())
+            if (!cells::at(x, i).isChar())
                 throw Error("ismissing: cell array input must be a cell array of character vectors",
                             0, 0, "ismissing", "", "numkit:ismissing:badCell");
         }
         if (!have_ind) {
             for (keel::usize i = 0u; i < n; ++i)
-                out[i] = (x.cellAt(i).numel() == 0u) ? 1u : 0u;
+                out[i] = (cells::at(x, i).numel() == 0u) ? 1u : 0u;
             return r;
         }
         keel::ArenaTemp scratch = keel::get_scratch(p);
@@ -199,7 +201,7 @@ Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
         bool indHasMissing = false;
         collectTextIndicators(indicator, scratch.allocator(), indStrs, indHasMissing);
         for (keel::usize i = 0u; i < n; ++i) {
-            const keel::String cs = x.cellAt(i).toString(scratch.allocator());
+            const keel::String cs = cells::at(x, i).toString(scratch.allocator());
             bool tf = false;
             for (keel::usize k = 0u; k < indStrs.size(); ++k) {
                 if (cs.as_ref() == indStrs[k].as_ref()) { tf = true; break; }
@@ -253,17 +255,17 @@ Value anymissing(const Value &x, keel::Allocator *mr)
     if (n == 0u) return Value::logicalScalar(false, p);
     if (x.isString()) {
         for (keel::usize i = 0u; i < n; ++i)
-            if (x.stringIsMissing(i)) return Value::logicalScalar(true, p);
+            if (strings::isMissing(x, i)) return Value::logicalScalar(true, p);
         return Value::logicalScalar(false, p);
     }
     if (x.isCell()) {
         for (keel::usize i = 0u; i < n; ++i) {
-            if (!x.cellAt(i).isChar())
+            if (!cells::at(x, i).isChar())
                 throw Error("anymissing: cell array input must be a cell array of character vectors",
                             0, 0, "anymissing", "", "numkit:anymissing:badCell");
         }
         for (keel::usize i = 0u; i < n; ++i)
-            if (x.cellAt(i).numel() == 0u) return Value::logicalScalar(true, p);
+            if (cells::at(x, i).numel() == 0u) return Value::logicalScalar(true, p);
         return Value::logicalScalar(false, p);
     }
     if (x.isSparse()) {

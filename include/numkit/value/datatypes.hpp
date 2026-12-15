@@ -5,7 +5,6 @@
 #pragma once
 
 #include <keel/core.h>
-#include <keel/function_ref.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
 #include <keel/string.h>
@@ -277,16 +276,6 @@ void orderfields(const Value &s,
 
 /// Convert a char array, string array, or cell array into a cell array of character vectors (`cellstr(x)`).
 [[nodiscard]] Value cellstr(const Value &x, keel::Allocator *mr = nullptr);
-
-/// Unwrap nested 1-element cell wrappers (`{{x}} -> x`).
-[[nodiscard]] Value unwrapSingletonCells(const Value &v);
-
-/// Construct a `rows x cols` cell array by invoking `fn(r, c)` in column-major order.
-[[nodiscard]] Value cellFromGrid(keel::usize rows, keel::usize cols, keel::Allocator *mr,
-                                 keel::FunctionRef<Value(keel::usize r, keel::usize c)> fn);
-
-/// Visit each element `0 .. numel() - 1` of a cell array in flat column-major order.
-void forEachCell(const Value &v, keel::FunctionRef<void(keel::usize idx, const Value &elem)> fn);
 
 // ── Attribute Validation ────────────────────────────────────────────────────
 

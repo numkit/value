@@ -11,6 +11,8 @@
 #include <keel/string.h>
 
 #include <numkit/value/argcheck.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 
@@ -110,14 +112,14 @@ inline Value makeEmptyOfType(ValueType t, keel::ArrayRef<Value> args, keel::Allo
         for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
     };
     if (t == ValueType::STRING) {
-        if (nd >= 4) { keel::usize b[Dims::kMaxRank]; copyDims(b); return Value::stringArrayND(b, nd, mr); }
-        if (nd == 3) return Value::stringArray3D(d.rows(), d.cols(), d.pages(), mr);
-        return Value::stringArray(d.rows(), d.cols(), mr);
+        if (nd >= 4) { keel::usize b[Dims::kMaxRank]; copyDims(b); return strings::arrayND(b, nd, mr); }
+        if (nd == 3) return strings::array3D(d.rows(), d.cols(), d.pages(), mr);
+        return strings::array(d.rows(), d.cols(), mr);
     }
     if (t == ValueType::CELL) {
-        if (nd >= 4) { keel::usize b[Dims::kMaxRank]; copyDims(b); return Value::cellND(b, nd, mr); }
-        if (nd == 3) return Value::cell3D(d.rows(), d.cols(), d.pages(), mr);
-        return Value::cell(d.rows(), d.cols(), mr);
+        if (nd >= 4) { keel::usize b[Dims::kMaxRank]; copyDims(b); return cells::createND(b, nd, mr); }
+        if (nd == 3) return cells::create3D(d.rows(), d.cols(), d.pages(), mr);
+        return cells::create(d.rows(), d.cols(), mr);
     }
     return Value::forDims(d, t, mr);
 }

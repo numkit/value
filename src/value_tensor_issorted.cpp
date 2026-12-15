@@ -19,6 +19,8 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 namespace {
@@ -239,24 +241,24 @@ Value issorted(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
                     keel::usize lo = 0u, hi = ext.N;
                     if (isStr) {
                         if (nanFirst) {
-                            while (lo < ext.N && x.stringIsMissing(base + lo * ext.B)) ++lo;
+                            while (lo < ext.N && strings::isMissing(x, base + lo * ext.B)) ++lo;
                             for (keel::usize k = lo; k < ext.N; ++k)
-                                if (x.stringIsMissing(base + k * ext.B)) return false;
+                                if (strings::isMissing(x, base + k * ext.B)) return false;
                             if (strict && lo > 1u) return false;
                         } else {
-                            while (hi > 0u && x.stringIsMissing(base + (hi - 1u) * ext.B)) --hi;
+                            while (hi > 0u && strings::isMissing(x, base + (hi - 1u) * ext.B)) --hi;
                             for (keel::usize k = 0u; k < hi; ++k)
-                                if (x.stringIsMissing(base + k * ext.B)) return false;
+                                if (strings::isMissing(x, base + k * ext.B)) return false;
                             if (strict && (ext.N - hi) > 1u) return false;
                         }
                     }
                     for (keel::usize k = lo + 1u; k < hi; ++k) {
                         const keel::StringRef aRef = isStr
-                            ? x.stringElemRef(base + (k - 1u) * ext.B)
-                            : x.cellAt(base + (k - 1u) * ext.B).asStringRef();
+                            ? strings::elemRef(x, base + (k - 1u) * ext.B)
+                            : cells::at(x, base + (k - 1u) * ext.B).asStringRef();
                         const keel::StringRef bRef = isStr
-                            ? x.stringElemRef(base + k * ext.B)
-                            : x.cellAt(base + k * ext.B).asStringRef();
+                            ? strings::elemRef(x, base + k * ext.B)
+                            : cells::at(x, base + k * ext.B).asStringRef();
                         const keel::i32 c = tensor_detail::compareLexText(aRef, bRef);
                         const bool bad = desc ? (strict ? (c <= 0) : (c < 0))
                                               : (strict ? (c >= 0) : (c > 0));
@@ -344,11 +346,11 @@ Value issortedrows(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *
 
     if (i < opts.size() && ((opts[i].isText() && !tensor_detail::isSortNvKey(opts[i])) || opts[i].isCell())) {
         if (opts[i].type() == ValueType::CELL) {
-            for (const auto &el : opts[i].cellDataVec())
+            for (const auto &el : cells::items(opts[i]))
                 colModes.push_back(parseCheckMode(el.toString()));
         } else if (opts[i].type() == ValueType::STRING && opts[i].numel() > 1u) {
             for (keel::usize k = 0u; k < opts[i].numel(); ++k)
-                colModes.push_back(parseCheckMode(opts[i].stringElemRef(k)));
+                colModes.push_back(parseCheckMode(strings::elemRef(opts[i], k)));
         } else {
             colModes.push_back(parseCheckMode(opts[i].toString()));
         }
@@ -416,19 +418,19 @@ Value issortedrows(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *
                 keel::i32 cmp = 0;
                 if (isStr || isCell) {
                     if (isStr) {
-                        const bool an = x.stringIsMissing(c * R + row - 1u);
-                        const bool bn = x.stringIsMissing(c * R + row);
+                        const bool an = strings::isMissing(x, c * R + row - 1u);
+                        const bool bn = strings::isMissing(x, c * R + row);
                         if (an || bn) {
                             if (an && bn) { cmp = 0; }
                             else { cmp = (nanFirst ? an : bn) ? -1 : 1; }
                         } else {
                             const keel::i32 lc = tensor_detail::compareLexText(
-                                x.stringElemRef(c * R + row - 1u), x.stringElemRef(c * R + row));
+                                strings::elemRef(x, c * R + row - 1u), strings::elemRef(x, c * R + row));
                             cmp = desc ? -lc : lc;
                         }
                     } else {
                         const keel::i32 lc = tensor_detail::compareLexText(
-                            x.cellAt(c * R + row - 1u).asStringRef(), x.cellAt(c * R + row).asStringRef());
+                            cells::at(x, c * R + row - 1u).asStringRef(), cells::at(x, c * R + row).asStringRef());
                         cmp = desc ? -lc : lc;
                     }
                 } else if (isCplx) {

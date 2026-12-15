@@ -77,16 +77,16 @@ Value elemAt(const Value &v, keel::usize idx, keel::Allocator *mr)
         return Value::fromString(keel::StringRef(&ch, 1), mr);
     }
     case ValueType::CELL:
-        return v.cellAt(idx);
+        return cells::at(v, idx);
     case ValueType::OBJECT: {
         // Object-array element → a 1×1 scalar object (value/handle rule).
         keel::usize s = idx;
         return objects::gather(v, &s, Dims(1, 1), mr);
     }
     case ValueType::STRING:
-        return v.stringIsMissing(idx)
-            ? Value::stringMissing(mr)
-            : Value::stringScalar(v.stringElemRef(idx), mr);
+        return strings::isMissing(v, idx)
+            ? strings::missing(mr)
+            : strings::scalar(strings::elemRef(v, idx), mr);
     case ValueType::STRUCT: {
         Value out = Value::structure(mr);
         HeapObject *oh = ValueInternalAccess::heap(out);
@@ -718,19 +718,19 @@ Value Value::forDims(const Dims &d, ValueType t, keel::Allocator *alloc)
         if (nd >= 4) {
             keel::usize buf[Dims::kMaxRank];
             for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
-            return stringArrayND(buf, nd, alloc);
+            return strings::arrayND(buf, nd, alloc);
         }
-        if (nd == 3) return stringArray3D(d.rows(), d.cols(), d.pages(), alloc);
-        return stringArray(d.rows(), d.cols(), alloc);
+        if (nd == 3) return strings::array3D(d.rows(), d.cols(), d.pages(), alloc);
+        return strings::array(d.rows(), d.cols(), alloc);
     }
     if (t == ValueType::CELL) {
         if (nd >= 4) {
             keel::usize buf[Dims::kMaxRank];
             for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
-            return cellND(buf, nd, alloc);
+            return cells::createND(buf, nd, alloc);
         }
-        if (nd == 3) return cell3D(d.rows(), d.cols(), d.pages(), alloc);
-        return cell(d.rows(), d.cols(), alloc);
+        if (nd == 3) return cells::create3D(d.rows(), d.cols(), d.pages(), alloc);
+        return cells::create(d.rows(), d.cols(), alloc);
     }
     if (nd >= 4) {
         keel::usize buf[Dims::kMaxRank];

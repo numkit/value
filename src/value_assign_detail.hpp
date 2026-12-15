@@ -41,12 +41,12 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
             throw numkit::Error(
                 keel::format_small<96>("Conversion to cell from {} is not possible",
                                        mtypeName(val.type())).c_str());
-        dst.cellAt(idx) = val.cellAt(valIdx);
+        cells::atMut(dst, idx) = cells::at(val, valIdx);
         break;
     case ValueType::STRING:
-        if (val.isString())    dst.copyStringSlot(idx, val, valIdx);
-        else if (val.isChar()) dst.stringElemSet(idx, val.asStringRef());
-        else                   dst.stringElemSet(idx, val.toString());
+        if (val.isString())    strings::copySlot(dst, idx, val, valIdx);
+        else if (val.isChar()) strings::elemSet(dst, idx, val.asStringRef());
+        else                   strings::elemSet(dst, idx, val.toString());
         break;
     case ValueType::INT8:   dst.int8DataMut()[idx]   = keel::round_sat<keel::i8  >(elemAsDouble(val, valIdx)); break;
     case ValueType::INT16:  dst.int16DataMut()[idx]  = keel::round_sat<keel::i16 >(elemAsDouble(val, valIdx)); break;
@@ -94,12 +94,12 @@ inline void writeScalar(Value &dst, keel::usize idx, const Value &val)
             throw numkit::Error(
                 keel::format_small<96>("Conversion to cell from {} is not possible",
                                        mtypeName(val.type())).c_str());
-        dst.cellAt(idx) = val.cellAt(0);
+        cells::atMut(dst, idx) = cells::at(val, 0);
         break;
     case ValueType::STRING:
-        if (val.isString())    dst.copyStringSlot(idx, val, 0);
-        else if (val.isChar()) dst.stringElemSet(idx, val.asStringRef());
-        else                   dst.stringElemSet(idx, val.toString());
+        if (val.isString())    strings::copySlot(dst, idx, val, 0);
+        else if (val.isChar()) strings::elemSet(dst, idx, val.asStringRef());
+        else                   strings::elemSet(dst, idx, val.toString());
         break;
     case ValueType::INT8:   dst.int8DataMut()[idx]   = keel::round_sat<keel::i8  >(val.toScalar()); break;
     case ValueType::INT16:  dst.int16DataMut()[idx]  = keel::round_sat<keel::i16 >(val.toScalar()); break;

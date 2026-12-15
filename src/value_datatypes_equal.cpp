@@ -15,6 +15,8 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 namespace {
@@ -96,9 +98,9 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
         || (ta == ValueType::CHAR && tb == ValueType::STRING)) {
         const Value &sVal = (ta == ValueType::STRING) ? a : b;
         const Value &cVal = (ta == ValueType::CHAR) ? a : b;
-        if (sVal.isScalar() && !sVal.stringIsMissing(0u)
+        if (sVal.isScalar() && !strings::isMissing(sVal, 0u)
             && cVal.dims().ndims() == 2 && (cVal.dims().rows() == 1u || cVal.isEmpty()))
-            return sVal.stringElemRef(0u) == cVal.toString();
+            return strings::elemRef(sVal, 0u) == cVal.toString();
         return false;
     }
 
@@ -222,7 +224,7 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
         return n == 0u || keel::mem_cmp(a.rawData(), b.rawData(), n * elementSize(t)) == 0;
     if (t == ValueType::CELL) {
         for (keel::usize i = 0u; i < n; ++i)
-            if (!valuesEqual(a.cellAt(i), b.cellAt(i), nanEqual, mr)) return false;
+            if (!valuesEqual(cells::at(a, i), cells::at(b, i), nanEqual, mr)) return false;
         return true;
     }
     if (t == ValueType::STRUCT) {
@@ -250,13 +252,13 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
     }
     if (t == ValueType::STRING) {
         for (keel::usize i = 0u; i < n; ++i) {
-            const bool ma = a.stringIsMissing(i);
-            const bool mb = b.stringIsMissing(i);
+            const bool ma = strings::isMissing(a, i);
+            const bool mb = strings::isMissing(b, i);
             if (ma || mb) {
                 if (nanEqual && ma && mb) continue;
                 return false;
             }
-            if (a.stringElemRef(i) != b.stringElemRef(i))
+            if (strings::elemRef(a, i) != strings::elemRef(b, i))
                 return false;
         }
         return true;

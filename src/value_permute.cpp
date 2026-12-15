@@ -41,9 +41,9 @@ void validatePermOrder(const keel::i32 *perm, keel::usize n, keel::i32 arrNdims,
 void copyCellOrStringElem(Value &dst, keel::usize dstIdx, const Value &src, keel::usize srcIdx)
 {
     if (src.type() == ValueType::STRING)
-        dst.stringElemSet(dstIdx, src.stringElem(srcIdx));
+        strings::elemSet(dst, dstIdx, strings::elem(src, srcIdx));
     else
-        dst.cellAt(dstIdx) = src.cellAt(srcIdx);
+        cells::atMut(dst, dstIdx) = cells::at(src, srcIdx);
 }
 
 bool typeHasMissing(ValueType t) noexcept
@@ -105,7 +105,7 @@ Value permute(const Value &v, keel::ArrayRef<keel::i32> order1Based, keel::Alloc
             throw Error("permute: cell array rank > 2 not supported",
                         0, 0, "permute", "", "numkit:permute:cellND");
         }
-        Value r = Value::cell(outDimsArr[0], inNd >= 2 ? outDimsArr[1] : 1u, alloc);
+        Value r = cells::create(outDimsArr[0], inNd >= 2 ? outDimsArr[1] : 1u, alloc);
         if (v.numel() == 0u) return r;
         keel::usize inStrides[Dims::kMaxRank];
         computeStridesColMajor(Dims(inDims, inNd), inStrides);
@@ -116,7 +116,7 @@ Value permute(const Value &v, keel::ArrayRef<keel::i32> order1Based, keel::Alloc
             keel::usize srcOff = 0u;
             for (keel::i32 k = 0; k < inNd; ++k)
                 srcOff += outCoords[k] * inStrides[p[k] - 1];
-            r.cellAt(dstOff) = v.cellAt(srcOff);
+            cells::atMut(r, dstOff) = cells::at(v, srcOff);
             ++dstOff;
         } while (incrementCoords(outCoords, outDimsObj));
         return r;
@@ -174,7 +174,7 @@ Value flip(const Value &v, keel::i32 dim1Based, keel::Allocator *alloc)
                         0, 0, "flip", "", "numkit:flip:cellRank");
         }
         const keel::usize R = d.rows(), C = d.cols();
-        Value r = (t == ValueType::STRING) ? Value::stringArray(R, C, alloc) : Value::cell(R, C, alloc);
+        Value r = (t == ValueType::STRING) ? strings::array(R, C, alloc) : cells::create(R, C, alloc);
         if (v.numel() == 0u) return r;
         const keel::usize flipDim = (axis == 0) ? R : ((axis == 1) ? C : 1u);
         if (axis > 1 || flipDim <= 1u) {
@@ -307,16 +307,16 @@ Value standardizeMissing(const Value &v, const Value &indicator, keel::Allocator
         }
         if (indicator.isString()) {
             for (keel::usize i = 0u; i < indicator.numel(); ++i) {
-                if (!indicator.stringIsMissing(i))
-                    inds.push_back(keel::String(indicator.stringElemRef(i), salloc));
+                if (!strings::isMissing(indicator, i))
+                    inds.push_back(keel::String(strings::elemRef(indicator, i), salloc));
             }
             return true;
         }
         if (indicator.isCell()) {
             for (keel::usize i = 0u; i < indicator.numel(); ++i) {
-                const Value &el = indicator.cellAt(i);
+                const Value &el = cells::at(indicator, i);
                 if (!el.isText()) return false;
-                if (!(el.isString() && el.stringIsMissing(0u)))
+                if (!(el.isString() && strings::isMissing(el, 0u)))
                     inds.push_back(el.toString(salloc));
             }
             return true;
@@ -340,18 +340,18 @@ Value standardizeMissing(const Value &v, const Value &indicator, keel::Allocator
         };
         if (T == ValueType::STRING) {
             for (keel::usize i = 0u; i < n; ++i) {
-                if (v.stringIsMissing(i) || matchesTextInd(v.stringElemRef(i)))
-                    out.stringSetMissing(i);
+                if (strings::isMissing(v, i) || matchesTextInd(strings::elemRef(v, i)))
+                    strings::setMissing(out, i);
                 else
-                    out.stringElemSet(i, v.stringElemRef(i));
+                    strings::elemSet(out, i, strings::elemRef(v, i));
             }
         } else {
             for (keel::usize i = 0u; i < n; ++i) {
-                const Value &el = v.cellAt(i);
-                if (el.isText() && !(el.isString() && el.stringIsMissing(0u)) && matchesTextInd(el.asStringRef()))
-                    out.cellAt(i) = Value::matrix(0u, 0u, ValueType::CHAR, alloc);
+                const Value &el = cells::at(v, i);
+                if (el.isText() && !(el.isString() && strings::isMissing(el, 0u)) && matchesTextInd(el.asStringRef()))
+                    cells::atMut(out, i) = Value::matrix(0u, 0u, ValueType::CHAR, alloc);
                 else
-                    out.cellAt(i) = el;
+                    cells::atMut(out, i) = el;
             }
         }
         return out;

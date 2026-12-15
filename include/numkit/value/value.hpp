@@ -216,10 +216,6 @@ public:
     }
 
     static Value fromString(keel::StringRef s, keel::Allocator *alloc = nullptr);
-    static Value cell(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
-    static Value cell3D(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *alloc = nullptr);
-    static Value cellND(const keel::usize *dims, keel::i32 nd, keel::Allocator *alloc = nullptr);
-    static Value csl(keel::usize n, keel::Allocator *alloc = nullptr);
     static Value structure(keel::Allocator *alloc = nullptr);
     static Value structArray(keel::usize rows, keel::usize cols,
                              keel::Allocator *alloc = nullptr);
@@ -230,21 +226,6 @@ public:
     static Value complexScalar(keel::f64 re, keel::f64 im, keel::Allocator *alloc = nullptr);
     static Value complexSingleScalar(keel::c32 v, keel::Allocator *alloc = nullptr);
     static Value complexSingleScalar(keel::f32 re, keel::f32 im, keel::Allocator *alloc = nullptr);
-
-    // ── Factories — string ───────────────────────────────────
-    static Value stringScalar(keel::StringRef s, keel::Allocator *alloc = nullptr);
-    static Value stringMissing(keel::Allocator *alloc = nullptr);
-    static Value stringArray(keel::usize rows, keel::usize cols, keel::Allocator *alloc = nullptr);
-    static Value stringArray3D(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *alloc = nullptr);
-    static Value stringArrayND(const keel::usize *dims, keel::i32 nd, keel::Allocator *alloc = nullptr);
-
-    // ── String accessors ────────────────────────────────────
-    keel::StringRef stringElemRef(keel::usize i) const;
-    keel::String stringElem(keel::usize i, keel::Allocator *alloc = nullptr) const;
-    void stringElemSet(keel::usize i, keel::StringRef s);
-    [[nodiscard]] bool stringIsMissing(keel::usize i) const noexcept;
-    void stringSetMissing(keel::usize i);
-    void copyStringSlot(keel::usize dstIdx, const Value &src, keel::usize srcIdx);
 
     // ── Type queries ─────────────────────────────────────────
     ValueType type() const;
@@ -426,18 +407,6 @@ public:
         return keel::MatRef<keel::c64>(viewComplex(scratch), dims().rows(), dims().cols());
     }
 
-    // ── Cell ─────────────────────────────────────────────────
-    Value &cellAt(keel::usize i);
-    const Value &cellAt(keel::usize i) const;
-    // ── CSL (comma-separated list) ───────────────────────────
-    keel::usize cslCount() const;
-    Value &cslAt(keel::usize i) { return cellAt(i); }
-    const Value &cslAt(keel::usize i) const { return cellAt(i); }
-    keel::usize growCellTo(const keel::usize *coords, keel::i32 nd,
-                           keel::Allocator *alloc = nullptr);
-    keel::Array<Value> &cellDataVec();
-    const keel::Array<Value> &cellDataVec() const;
-
     // ── Struct ───────────────────────────────────────────────
     Value &field(keel::StringRef name);
     const Value &field(keel::StringRef name) const;
@@ -504,7 +473,6 @@ private:
 };
 
 Value narrowComplex(Value v, keel::Allocator *alloc = nullptr);
-Value collapseCsl(Value v);
 
 template <keel::usize N> struct ValueTuple;
 template <> struct ValueTuple<1u> { using Type = Value; };

@@ -14,6 +14,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 
@@ -171,7 +172,7 @@ Value padTrimSingleAxis(const Value &v, keel::usize n, keel::i32 opDim,
     };
 
     if (vt == ValueType::STRING) {
-        Value out = Value::stringArray(outR, outC, mr);
+        Value out = strings::array(outR, outC, mr);
         const bool customFill = !fillValue.isUnset();
         const keel::String customFillStr = customFill ? fillValue.toString() : keel::String();
         for (keel::usize o = 0u; o < outer; ++o) {
@@ -180,12 +181,12 @@ Value padTrimSingleAxis(const Value &v, keel::usize n, keel::i32 opDim,
                 for (keel::usize in = 0u; in < inner; ++in) {
                     const keel::usize dstIdx = (o * n + ax) * inner + in;
                     if (srcAx < 0 || R == 0u || C == 0u) {
-                        if (customFill) out.stringElemSet(dstIdx, customFillStr);
-                        else            out.stringSetMissing(dstIdx);
+                        if (customFill) strings::elemSet(out, dstIdx, customFillStr);
+                        else            strings::setMissing(out, dstIdx);
                     } else {
                         const keel::usize srcIdx = (o * cur + keel::as<keel::usize>(srcAx)) * inner + in;
-                        if (v.stringIsMissing(srcIdx)) out.stringSetMissing(dstIdx);
-                        else                           out.stringElemSet(dstIdx, v.stringElemRef(srcIdx));
+                        if (strings::isMissing(v, srcIdx)) strings::setMissing(out, dstIdx);
+                        else                           strings::elemSet(out, dstIdx, strings::elemRef(v, srcIdx));
                     }
                 }
             }

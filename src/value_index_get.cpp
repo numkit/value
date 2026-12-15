@@ -58,9 +58,9 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
         return result;
     }
     case ValueType::CELL: {
-        auto result = Value::cell(rr, cc, mr);
+        auto result = cells::create(rr, cc, mr);
         for (keel::usize i = 0; i < count; ++i)
-            result.cellAt(i) = self.cellAt(indices[i]);
+            cells::atMut(result, i) = cells::at(self, indices[i]);
         return result;
     }
     case ValueType::OBJECT:
@@ -69,9 +69,9 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
     case ValueType::STRING: {
         // String-array slice: copy strings at the requested indices
         // into a fresh string array of the result shape. See BUGS.md #7.
-        auto result = Value::stringArray(rr, cc, mr);
+        auto result = strings::array(rr, cc, mr);
         for (keel::usize i = 0; i < count; ++i)
-            result.copyStringSlot(i, self, indices[i]);
+            strings::copySlot(result, i, self, indices[i]);
         return result;
     }
     case ValueType::STRUCT: {
@@ -290,18 +290,18 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
 
     if (t == ValueType::CELL) {
         auto &d = self.dims();
-        auto result = Value::cell(nrows, ncols, mr);
+        auto result = cells::create(nrows, ncols, mr);
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
-                result.cellAt(c * nrows + r) = self.cellAt(d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
+                cells::atMut(result, c * nrows + r) = cells::at(self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
         return result;
     }
     if (t == ValueType::STRING) {
         auto &d = self.dims();
-        auto result = Value::stringArray(nrows, ncols, mr);
+        auto result = strings::array(nrows, ncols, mr);
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
-                result.copyStringSlot(c * nrows + r, self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
+                strings::copySlot(result, c * nrows + r, self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
         return result;
     }
     if (t == ValueType::STRUCT) {
@@ -479,14 +479,14 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
 
     if (t == ValueType::CELL) {
         auto &d = self.dims();
-        auto result = squeezePage ? Value::cell(nrows, ncols, mr)
-                                  : Value::cell3D(nrows, ncols, npages, mr);
+        auto result = squeezePage ? cells::create(nrows, ncols, mr)
+                                  : cells::create3D(nrows, ncols, npages, mr);
         Dims rd(nrows, ncols, npages);
         for (keel::usize p = 0; p < npages; ++p)
             for (keel::usize c = 0; c < ncols; ++c)
                 for (keel::usize r = 0; r < nrows; ++r)
-                    result.cellAt(rd.sub2ind(r, c, p)) =
-                        self.cellAt(d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)));
+                    cells::atMut(result, rd.sub2ind(r, c, p)) =
+                        cells::at(self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)));
         return result;
     }
     if (t == ValueType::OBJECT) {
@@ -654,7 +654,7 @@ Value indexGetND(const Value &self, const keel::usize *const *perDimIdx,
     if (totalOut == 0) {
         if (isObj)
             return objects::gather(self, nullptr, Dims(perDimCount, outNd), mr);
-        return isCell ? Value::cellND(perDimCount, outNd, mr)
+        return isCell ? cells::createND(perDimCount, outNd, mr)
                       : Value::matrixNDUninit(perDimCount, outNd, t, mr);
     }
 
@@ -710,7 +710,7 @@ Value indexGetND(const Value &self, const keel::usize *const *perDimIdx,
 
     Value result;
     if (!isObj) {
-        result = isCell ? Value::cellND(perDimCount, outNd, mr)
+        result = isCell ? cells::createND(perDimCount, outNd, mr)
                         : Value::matrixNDUninit(perDimCount, outNd, t, mr);
     }
 
@@ -734,7 +734,7 @@ Value indexGetND(const Value &self, const keel::usize *const *perDimIdx,
             keel::usize srcOff = 0;
             for (keel::i32 i = 0; i < loopN; ++i)
                 srcOff += subIdx(perDimIdx[i], coords[i]) * srcStrides[i];
-            result.cellAt(outIdx) = self.cellAt(srcOff);
+            cells::atMut(result, outIdx) = cells::at(self, srcOff);
             ++outIdx;
         } while (incrementCoords(coords, outIter));
     } else {

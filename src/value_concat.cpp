@@ -270,7 +270,7 @@ Value horzcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
                 matchDim(rows, 1, rowsSet);
             }
         }
-        auto result = Value::cell(rows, totalCols, mr);
+        auto result = cells::create(rows, totalCols, mr);
         keel::usize colOff = 0;
         for (keel::usize i = 0; i < count; ++i) {
             if (elems[i].isCell()) {
@@ -279,10 +279,10 @@ Value horzcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
                 keel::usize eC = elems[i].dims().cols();
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
-                        result.cellAt((colOff + c) * rows + r) = elems[i].cellAt(c * eR + r);
+                        cells::atMut(result, (colOff + c) * rows + r) = cells::at(elems[i], c * eR + r);
                 colOff += eC;
             } else if (!elems[i].isEmpty()) {
-                result.cellAt(colOff * rows) = elems[i];
+                cells::atMut(result, colOff * rows) = elems[i];
                 colOff += 1;
             }
         }
@@ -312,7 +312,7 @@ Value horzcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
                 matchDim(rows, 1, rowsSet);
             }
         }
-        auto result = Value::stringArray(rows, totalCols, mr);
+        auto result = strings::array(rows, totalCols, mr);
         keel::usize colOff = 0;
         for (keel::usize i = 0; i < count; ++i) {
             if (elems[i].isEmpty())
@@ -322,17 +322,17 @@ Value horzcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
             if (elems[i].isString()) {
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
-                        result.copyStringSlot((colOff + c) * rows + r, elems[i], c * eR + r);
+                        strings::copySlot(result, (colOff + c) * rows + r, elems[i], c * eR + r);
                 colOff += eC;
             } else if (elems[i].isChar() || elems[i].isScalar()) {
                 Value sv = numkit::toString(elems[i], mr);
-                result.copyStringSlot(colOff * rows, sv, 0);
+                strings::copySlot(result, colOff * rows, sv, 0);
                 colOff += 1;
             } else {
                 Value sv = numkit::toString(elems[i], mr);
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
-                        result.copyStringSlot((colOff + c) * rows + r, sv, c * eR + r);
+                        strings::copySlot(result, (colOff + c) * rows + r, sv, c * eR + r);
                 colOff += eC;
             }
         }
@@ -522,7 +522,7 @@ Value vertcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
                 matchDim(cellCols, 1, cSet);
             }
         }
-        auto result = Value::cell(cellRows, cellCols, mr);
+        auto result = cells::create(cellRows, cellCols, mr);
         keel::usize rowOff = 0;
         for (keel::usize i = 0; i < count; ++i) {
             if (elems[i].isCell()) {
@@ -531,10 +531,10 @@ Value vertcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
                 keel::usize eC = elems[i].dims().cols();
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
-                        result.cellAt(c * cellRows + (rowOff + r)) = elems[i].cellAt(c * eR + r);
+                        cells::atMut(result, c * cellRows + (rowOff + r)) = cells::at(elems[i], c * eR + r);
                 rowOff += eR;
             } else if (!elems[i].isEmpty()) {
-                result.cellAt(rowOff) = elems[i];
+                cells::atMut(result, rowOff) = elems[i];
                 rowOff += 1;
             }
         }
@@ -588,7 +588,7 @@ Value vertcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
             break;
         }
     if (hasString) {
-        auto result = Value::stringArray(totalRows, cols, mr);
+        auto result = strings::array(totalRows, cols, mr);
         keel::usize rowOff = 0;
         for (keel::usize i = 0; i < count; ++i) {
             if (elems[i].isEmpty())
@@ -598,13 +598,13 @@ Value vertcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
             if (elems[i].type() == ValueType::STRING) {
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
-                        result.copyStringSlot((c) * totalRows + (rowOff + r),
+                        strings::copySlot(result, (c) * totalRows + (rowOff + r),
                                               elems[i], c * eR + r);
             } else if (elems[i].isChar() || elems[i].isScalar()) {
                 Value sv = numkit::toString(elems[i], mr);
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
-                        result.copyStringSlot((c) * totalRows + (rowOff + r), sv, 0);
+                        strings::copySlot(result, (c) * totalRows + (rowOff + r), sv, 0);
             } else {
                 throw numkit::Error(
                     "String concatenation: row element must be string, char, or scalar");

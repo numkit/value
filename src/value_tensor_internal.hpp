@@ -16,6 +16,8 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/coercions.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit::tensor_detail {
 
@@ -46,16 +48,16 @@ inline bool isCellOrString(ValueType t) noexcept
 inline Value makeCellOrString(ValueType t, keel::usize rows, keel::usize cols,
                               keel::Allocator *mr)
 {
-    return (t == ValueType::STRING) ? Value::stringArray(rows, cols, mr)
-                                    : Value::cell(rows, cols, mr);
+    return (t == ValueType::STRING) ? strings::array(rows, cols, mr)
+                                    : cells::create(rows, cols, mr);
 }
 
 inline void copyCellElem(Value &dst, keel::usize dstIdx, const Value &src, keel::usize srcIdx)
 {
     if (src.type() == ValueType::STRING)
-        dst.stringElemSet(dstIdx, src.stringElem(srcIdx));
+        strings::elemSet(dst, dstIdx, strings::elem(src, srcIdx));
     else
-        dst.cellAt(dstIdx) = src.cellAt(srcIdx);
+        cells::atMut(dst, dstIdx) = cells::at(src, srcIdx);
 }
 
 template <typename T>

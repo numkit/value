@@ -22,6 +22,8 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 
@@ -288,7 +290,7 @@ sortTextArray(const Value &x, keel::i32 dim, bool descend, keel::Allocator *mr)
     const bool isCell = x.isCell();
     if (isCell) {
         for (keel::usize i = 0u; i < x.numel(); ++i) {
-            const Value &el = x.cellAt(i);
+            const Value &el = cells::at(x, i);
             const bool validRowChar = el.isChar() && !el.dims().is3D()
                                       && (el.dims().rows() == 1u || el.isEmpty());
             if (!validRowChar)
@@ -308,12 +310,12 @@ sortTextArray(const Value &x, keel::i32 dim, bool descend, keel::Allocator *mr)
         for (keel::i32 k = 0; k < nd; ++k) ndBuf[k] = x.dims().dim(k);
     }
     Value r = isCell
-        ? ((nd >= 4) ? Value::cellND(ndBuf, nd, mr)
-           : (nd == 3) ? Value::cell3D(R, C, x.dims().pages(), mr)
-                       : Value::cell(R, C, mr))
-        : ((nd >= 4) ? Value::stringArrayND(ndBuf, nd, mr)
-           : (nd == 3) ? Value::stringArray3D(R, C, x.dims().pages(), mr)
-                       : Value::stringArray(R, C, mr));
+        ? ((nd >= 4) ? cells::createND(ndBuf, nd, mr)
+           : (nd == 3) ? cells::create3D(R, C, x.dims().pages(), mr)
+                       : cells::create(R, C, mr))
+        : ((nd >= 4) ? strings::arrayND(ndBuf, nd, mr)
+           : (nd == 3) ? strings::array3D(R, C, x.dims().pages(), mr)
+                       : strings::array(R, C, mr));
     Value idx = Value::forDims(x.dims(), ValueType::DOUBLE, mr);
     if (x.numel() == 0u)
         return keel::make_tuple(keel::move(r), keel::move(idx));
@@ -338,17 +340,17 @@ sortTextArray(const Value &x, keel::i32 dim, bool descend, keel::Allocator *mr)
             const keel::usize base = oBase + b;
             for (keel::usize k = 0u; k < ext.N; ++k) {
                 const keel::usize lin = base + k * ext.B;
-                const keel::StringRef ref = isCell ? x.cellAt(lin).asStringRef()
-                                                   : x.stringElemRef(lin);
+                const keel::StringRef ref = isCell ? cells::at(x, lin).asStringRef()
+                                                   : strings::elemRef(x, lin);
                 bPtr[k] = Entry{ref, k};
             }
             keel::stable_sort(bPtr, ext.N, lessFn, scratch.allocator());
             for (keel::usize k = 0u; k < ext.N; ++k) {
                 const keel::usize lin = base + k * ext.B;
                 if (isCell)
-                    r.cellAt(lin) = x.cellAt(base + bPtr[k].idx * ext.B);
+                    cells::atMut(r, lin) = cells::at(x, base + bPtr[k].idx * ext.B);
                 else
-                    r.stringElemSet(lin, bPtr[k].text);
+                    strings::elemSet(r, lin, bPtr[k].text);
                 dstIdx[lin] = keel::index_0_to_1_f64(bPtr[k].idx);
             }
         }

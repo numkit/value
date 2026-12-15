@@ -20,6 +20,8 @@
 #include <numkit/value/shape_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/object.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 
@@ -506,15 +508,15 @@ Value repmatND(const Value &x, keel::ArrayRef<keel::usize> tiles, keel::Allocato
         Value r;
         if (t == ValueType::STRING) {
             if (effNdim <= 2)
-                r = Value::stringArray(outD[0], effNdim >= 2 ? outD[1] : 1u, mr);
+                r = strings::array(outD[0], effNdim >= 2 ? outD[1] : 1u, mr);
             else if (effNdim == 3)
-                r = Value::stringArray3D(outD[0], outD[1], outD[2], mr);
+                r = strings::array3D(outD[0], outD[1], outD[2], mr);
             else
                 throw Error("repmat: ND > 3 not supported for string",
                             0, 0, "repmat", "", "numkit:repmat:tooManyDimsStr");
         } else if (t == ValueType::CELL) {
             if (effNdim <= 2)
-                r = Value::cell(outD[0], effNdim >= 2 ? outD[1] : 1u, mr);
+                r = cells::create(outD[0], effNdim >= 2 ? outD[1] : 1u, mr);
             else
                 throw Error("repmat: ND > 2 not supported for cell",
                             0, 0, "repmat", "", "numkit:repmat:tooManyDimsCell");
@@ -553,9 +555,9 @@ Value repmatND(const Value &x, keel::ArrayRef<keel::usize> tiles, keel::Allocato
                     srcIdx += (coord % inDP[d]) * srcStrides[d];
             }
             if (t == ValueType::STRING) {
-                r.stringElemSet(outIdx, x.stringElem(srcIdx));
+                strings::elemSet(r, outIdx, strings::elem(x, srcIdx));
             } else if (t == ValueType::CELL) {
-                r.cellAt(outIdx) = x.cellAt(srcIdx);
+                cells::atMut(r, outIdx) = cells::at(x, srcIdx);
             } else {
                 const auto &srcFields = x.isStructArray() ? x.structArrayElem(srcIdx) : x.structFields();
                 for (const auto &fname : structFieldsOrder) {
@@ -738,10 +740,10 @@ Value transpose2D(const Value &x, const char *fnName, keel::Allocator *mr)
         return Value::complexSingleScalar(x.toComplexSingle(), mr);
 
     if (t == ValueType::CELL) {
-        auto r = Value::cell(cols, rows, mr);
+        auto r = cells::create(cols, rows, mr);
         for (keel::usize i = 0u; i < rows; ++i)
             for (keel::usize j = 0u; j < cols; ++j)
-                r.cellAt(i * cols + j) = x.cellAt(j * rows + i);
+                cells::atMut(r, i * cols + j) = cells::at(x, j * rows + i);
         return r;
     }
     if (t == ValueType::OBJECT)
@@ -749,10 +751,10 @@ Value transpose2D(const Value &x, const char *fnName, keel::Allocator *mr)
     if (t == ValueType::STRING) {
         if (x.isScalar())
             return x;
-        auto r = Value::stringArray(cols, rows, mr);
+        auto r = strings::array(cols, rows, mr);
         for (keel::usize i = 0u; i < rows; ++i)
             for (keel::usize j = 0u; j < cols; ++j)
-                r.stringElemSet(i * cols + j, x.stringElem(j * rows + i));
+                strings::elemSet(r, i * cols + j, strings::elem(x, j * rows + i));
         return r;
     }
     if (t == ValueType::STRUCT) {

@@ -17,6 +17,8 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/object.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 
@@ -147,7 +149,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
         bool classOk = false;
         if (classes.isCell()) {
             for (keel::usize i = 0u; i < classes.numel(); ++i) {
-                const Value &elem = classes.cellAt(i);
+                const Value &elem = cells::at(classes, i);
                 if (!elem.isText()) {
                     throw Error("validateattributes: classes must be a cell array of character vectors or string array",
                                 0, 0, "validateattributes", "", "numkit:validateattributes:badClasses");
@@ -159,7 +161,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
             }
         } else if (classes.isString()) {
             for (keel::usize i = 0u; i < classes.numel(); ++i) {
-                if (matchesClassSpec(val, classes.stringElemRef(i))) {
+                if (matchesClassSpec(val, strings::elemRef(classes, i))) {
                     classOk = true;
                     break;
                 }
@@ -198,14 +200,14 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
     for (keel::usize i = 0u; i < nAttrs; ++i) {
         keel::String attrName;
         if (attrsIsCell) {
-            const Value &elem = attrs.cellAt(i);
+            const Value &elem = cells::at(attrs, i);
             if (!elem.isText()) {
                 throw Error("validateattributes: attribute name must be a string or character vector",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
             }
             attrName = elem.toString();
         } else {
-            attrName = attrs.stringElem(i);
+            attrName = strings::elem(attrs, i);
         }
         const keel::StringRef a = attrName.as_ref();
 
@@ -246,7 +248,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
                 throw Error("validateattributes: 'size' attribute requires a size vector",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
             }
-            const Value &szVal = attrs.cellAt(++i);
+            const Value &szVal = cells::at(attrs, ++i);
             if (!szVal.isNumeric()) {
                 throw Error("validateattributes: 'size' argument must be numeric",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
@@ -268,7 +270,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
                 throw Error("validateattributes: 'numel' attribute requires a scalar value",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
             }
-            const Value &nVal = attrs.cellAt(++i);
+            const Value &nVal = cells::at(attrs, ++i);
             if (!nVal.isNumeric() || !nVal.isScalar()) {
                 throw Error("validateattributes: 'numel' argument must be a numeric scalar",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
@@ -280,7 +282,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
                 throw Error("validateattributes: 'ncols' attribute requires a scalar value",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
             }
-            const Value &nVal = attrs.cellAt(++i);
+            const Value &nVal = cells::at(attrs, ++i);
             if (!nVal.isNumeric() || !nVal.isScalar()) {
                 throw Error("validateattributes: 'ncols' argument must be a numeric scalar",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
@@ -292,7 +294,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
                 throw Error("validateattributes: 'nrows' attribute requires a scalar value",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
             }
-            const Value &nVal = attrs.cellAt(++i);
+            const Value &nVal = cells::at(attrs, ++i);
             if (!nVal.isNumeric() || !nVal.isScalar()) {
                 throw Error("validateattributes: 'nrows' argument must be a numeric scalar",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
@@ -304,7 +306,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
                 throw Error("validateattributes: 'ndims' attribute requires a scalar value",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
             }
-            const Value &nVal = attrs.cellAt(++i);
+            const Value &nVal = cells::at(attrs, ++i);
             if (!nVal.isNumeric() || !nVal.isScalar()) {
                 throw Error("validateattributes: 'ndims' argument must be a numeric scalar",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
@@ -521,7 +523,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
                 throw Error("validateattributes: relational attribute requires a numeric scalar bound",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
             }
-            const Value &bVal = attrs.cellAt(++i);
+            const Value &bVal = cells::at(attrs, ++i);
             if (!bVal.isNumeric() || !bVal.isScalar() || bVal.isComplex()) {
                 throw Error("validateattributes: relational bound must be a real numeric scalar",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");

@@ -18,6 +18,8 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/table_payload.hpp>
 #include <numkit/value/subscripts.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 namespace {
@@ -102,8 +104,8 @@ KVPayload *requireMut(Value &m)
 
 void extractSeq(const Value &v, keel::Array<Value> &out, keel::Allocator *mr)
 {
-    if (v.isCell())        for (keel::usize i = 0u; i < v.numel(); ++i) out.push_back(v.cellAt(i));
-    else if (v.isString()) for (keel::usize i = 0u; i < v.numel(); ++i) out.push_back(Value::stringScalar(v.stringElemRef(i), mr));
+    if (v.isCell())        for (keel::usize i = 0u; i < v.numel(); ++i) out.push_back(cells::at(v, i));
+    else if (v.isString()) for (keel::usize i = 0u; i < v.numel(); ++i) out.push_back(strings::scalar(strings::elemRef(v, i), mr));
     else if (v.isChar())   out.push_back(v);
     else                   for (keel::usize i = 0u; i < v.numel(); ++i) out.push_back(elemAt(v, i, mr));
 }
@@ -117,7 +119,7 @@ keel::Array<keel::usize> outputOrder(const Value &m, const KVPayload *p, keel::A
     return idx;
 }
 
-Value keyAt(const KVPayload *p, keel::usize idx, keel::Allocator *mr) { return (p->keyKind == KVPayload::Num) ? Value::scalar(p->nkeys[idx], mr) : Value::stringScalar(p->skeys[idx].as_ref(), mr); }
+Value keyAt(const KVPayload *p, keel::usize idx, keel::Allocator *mr) { return (p->keyKind == KVPayload::Num) ? Value::scalar(p->nkeys[idx], mr) : strings::scalar(p->skeys[idx].as_ref(), mr); }
 
 Value makeContainer(keel::StringRef cls, bool isHandle, keel::Allocator *mr)
 {
@@ -223,9 +225,9 @@ Value lookup(const Value &m, const Value &keysArg, const Value &fallback, keel::
         res.push_back(keel::move(v));
     }
     const keel::usize r = keysArg.dims().rows(), c = keysArg.dims().cols();
-    Value out = allDouble ? Value::matrix(r, c, ValueType::DOUBLE, a) : Value::cell(r, c, a);
+    Value out = allDouble ? Value::matrix(r, c, ValueType::DOUBLE, a) : cells::create(r, c, a);
     for (keel::usize i = 0u; i < res.size(); ++i) {
-        if (allDouble) out.doubleDataMut()[i] = res[i].toScalar(); else out.cellAt(i) = keel::move(res[i]);
+        if (allDouble) out.doubleDataMut()[i] = res[i].toScalar(); else cells::atMut(out, i) = keel::move(res[i]);
     }
     return out;
 }
@@ -236,9 +238,9 @@ Value keys(const Value &m, keel::Allocator *mr)
     const KVPayload *p = requireConst(m);
     const auto ord = outputOrder(m, p, a);
     if (objects::classNameRef(m) == "containers.Map") {
-        Value c = Value::cell(1u, p->count(), a);
+        Value c = cells::create(1u, p->count(), a);
         for (keel::usize i = 0u; i < ord.size(); ++i)
-            c.cellAt(i) = (p->keyKind == KVPayload::Num) ? Value::scalar(p->nkeys[ord[i]], a) : Value::fromString(p->skeys[ord[i]].as_ref(), a);
+            cells::atMut(c, i) = (p->keyKind == KVPayload::Num) ? Value::scalar(p->nkeys[ord[i]], a) : Value::fromString(p->skeys[ord[i]].as_ref(), a);
         return c;
     }
     if (p->keyKind == KVPayload::Num) {
@@ -246,8 +248,8 @@ Value keys(const Value &m, keel::Allocator *mr)
         for (keel::usize i = 0u; i < ord.size(); ++i) v.doubleDataMut()[i] = p->nkeys[ord[i]];
         return v;
     }
-    Value v = Value::stringArray(p->count(), 1u, a);
-    for (keel::usize i = 0u; i < ord.size(); ++i) v.stringElemSet(i, p->skeys[ord[i]].as_ref());
+    Value v = strings::array(p->count(), 1u, a);
+    for (keel::usize i = 0u; i < ord.size(); ++i) strings::elemSet(v, i, p->skeys[ord[i]].as_ref());
     return v;
 }
 
@@ -257,15 +259,15 @@ Value values(const Value &m, keel::Allocator *mr)
     const KVPayload *p = requireConst(m);
     const auto ord = outputOrder(m, p, a);
     if (objects::classNameRef(m) == "containers.Map") {
-        Value c = Value::cell(1u, p->count(), a);
-        for (keel::usize i = 0u; i < ord.size(); ++i) c.cellAt(i) = p->vals[ord[i]];
+        Value c = cells::create(1u, p->count(), a);
+        for (keel::usize i = 0u; i < ord.size(); ++i) cells::atMut(c, i) = p->vals[ord[i]];
         return c;
     }
     bool allNum = !p->vals.empty();
     for (const auto &v : p->vals) if (!(v.isScalar() && v.type() == ValueType::DOUBLE)) allNum = false;
-    Value out = allNum ? Value::matrix(p->count(), 1u, ValueType::DOUBLE, a) : Value::cell(p->count(), 1u, a);
+    Value out = allNum ? Value::matrix(p->count(), 1u, ValueType::DOUBLE, a) : cells::create(p->count(), 1u, a);
     for (keel::usize i = 0u; i < ord.size(); ++i) {
-        if (allNum) out.doubleDataMut()[i] = p->vals[ord[i]].toScalar(); else out.cellAt(i) = p->vals[ord[i]];
+        if (allNum) out.doubleDataMut()[i] = p->vals[ord[i]].toScalar(); else cells::atMut(out, i) = p->vals[ord[i]];
     }
     return out;
 }
@@ -278,8 +280,8 @@ Value entries(const Value &m, const Value &format, keel::Allocator *mr)
     const keel::StringRef fmt = (!format.isUnset() && !format.isEmpty() && format.isText()) ? format.asStringRef() : keel::StringRef("table");
     if (fmt == "cell") {
         const keel::usize n = ord.size();
-        Value c = Value::cell(n, 2u, a);
-        for (keel::usize i = 0u; i < n; ++i) { c.cellAt(i) = keyAt(p, ord[i], a); c.cellAt(n + i) = p->vals[ord[i]]; }
+        Value c = cells::create(n, 2u, a);
+        for (keel::usize i = 0u; i < n; ++i) { cells::atMut(c, i) = keyAt(p, ord[i], a); cells::atMut(c, n + i) = p->vals[ord[i]]; }
         return c;
     }
     if (fmt == "struct") {

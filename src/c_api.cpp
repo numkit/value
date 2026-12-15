@@ -7,6 +7,8 @@
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/fn_handle.hpp>
 #include <numkit/value/object.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 #include <keel/atomic.h>
 #include <keel/format.h>
@@ -91,7 +93,7 @@ size_t writeStrBuf(keel::StringRef s, char *buf, size_t bufCap) noexcept
 keel::String extractStringValue(const numkit::Value &v)
 {
     if (v.isString()) {
-        return v.numel() > 0 ? v.stringElem(0) : keel::String{};
+        return v.numel() > 0 ? numkit::strings::elem(v, 0) : keel::String{};
     }
     return v.toString();
 }
@@ -183,7 +185,7 @@ numkit_val *numkit_val_complex_scalar(double re, double im)
 numkit_val *numkit_val_string(const char *utf8)
 {
     try {
-        return boxValue(Value::stringScalar(utf8 ? utf8 : ""));
+        return boxValue(numkit::strings::scalar(utf8 ? utf8 : ""));
     } catch (...) {
         return nullptr;
     }
@@ -482,7 +484,7 @@ numkit_val *numkit_cell_create(const size_t *dims, int ndims, numkit_error *err)
         if (!dims || ndims <= 0 || ndims > Dims::kMaxRank) {
             throw numkit::Error("dims must be non-null and 1 <= ndims <= 32");
         }
-        return boxValue(Value::cellND(dims, ndims));
+        return boxValue(numkit::cells::createND(dims, ndims));
     } catch (const std::exception &ex) {
         setError(err, 1, ex.what());
         return nullptr;
@@ -503,7 +505,7 @@ numkit_val *numkit_cell_get(const numkit_val *cell, size_t linear_idx, numkit_er
         if (linear_idx >= cell->val.numel()) {
             throw numkit::Error("Cell index out of bounds");
         }
-        return boxValue(cell->val.cellAt(linear_idx));
+        return boxValue(numkit::cells::at(cell->val, linear_idx));
     } catch (const std::exception &ex) {
         setError(err, 1, ex.what());
         return nullptr;
@@ -527,7 +529,7 @@ int numkit_cell_set(numkit_val *cell,
         if (linear_idx >= cell->val.numel()) {
             throw numkit::Error("Cell index out of bounds");
         }
-        cell->val.cellAt(linear_idx) = elem ? elem->val : Value::Empty;
+        numkit::cells::atMut(cell->val, linear_idx) = elem ? elem->val : Value::Empty;
         return 0;
     } catch (const std::exception &ex) {
         setError(err, 1, ex.what());

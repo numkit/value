@@ -22,6 +22,8 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 
@@ -153,19 +155,19 @@ sortRowsTextImpl(const Value &x, const keel::i32 *colsIn, keel::usize nColsIn,
                 const keel::usize c = keel::as<keel::usize>(desc ? -rawCol : rawCol) - 1u;
                 if (c >= C) continue;
                 if (isStr) {
-                    const bool an = x.stringIsMissing(c * R + a);
-                    const bool bn = x.stringIsMissing(c * R + b);
+                    const bool an = strings::isMissing(x, c * R + a);
+                    const bool bn = strings::isMissing(x, c * R + b);
                     const bool nanFirst = (nanPlace == NanPlace::Auto) ? desc : (nanPlace == NanPlace::First);
                     if (an || bn) {
                         if (an && bn) continue;
                         return nanFirst ? an : bn;
                     }
-                    const keel::i32 cmp = tensor_detail::compareLexText(x.stringElemRef(c * R + a),
-                                                                        x.stringElemRef(c * R + b));
+                    const keel::i32 cmp = tensor_detail::compareLexText(strings::elemRef(x, c * R + a),
+                                                                        strings::elemRef(x, c * R + b));
                     if (cmp != 0) return desc ? (cmp > 0) : (cmp < 0);
                 } else {
-                    const keel::i32 cmp = tensor_detail::compareLexText(x.cellAt(c * R + a).asStringRef(),
-                                                                        x.cellAt(c * R + b).asStringRef());
+                    const keel::i32 cmp = tensor_detail::compareLexText(cells::at(x, c * R + a).asStringRef(),
+                                                                        cells::at(x, c * R + b).asStringRef());
                     if (cmp != 0) return desc ? (cmp > 0) : (cmp < 0);
                 }
             }
@@ -173,7 +175,7 @@ sortRowsTextImpl(const Value &x, const keel::i32 *colsIn, keel::usize nColsIn,
         },
         scratch.allocator());
 
-    Value out = isStr ? Value::stringArray(R, C, mr) : Value::cell(R, C, mr);
+    Value out = isStr ? strings::array(R, C, mr) : cells::create(R, C, mr);
     for (keel::usize c = 0u; c < C; ++c) {
         for (keel::usize i = 0u; i < R; ++i) {
             tensor_detail::copyCellElem(out, c * R + i, x, c * R + perm[i]);
@@ -685,11 +687,11 @@ void sortrows(const Value &x, keel::ArrayRef<Value> opts, keel::MutArrayRef<Valu
     };
     auto collectDirs = [&](const Value &v, keel::Array<keel::u8> &out) {
         if (v.type() == ValueType::CELL) {
-            for (const auto &e : v.cellDataVec())
+            for (const auto &e : cells::items(v))
                 out.push_back(dirDescend(e.toString()) ? keel::u8{1} : keel::u8{0});
         } else if (v.type() == ValueType::STRING && v.numel() > 1u) {
             for (keel::usize idx = 0u; idx < v.numel(); ++idx)
-                out.push_back(dirDescend(v.stringElemRef(idx)) ? keel::u8{1} : keel::u8{0});
+                out.push_back(dirDescend(strings::elemRef(v, idx)) ? keel::u8{1} : keel::u8{0});
         } else {
             out.push_back(dirDescend(v.toString()) ? keel::u8{1} : keel::u8{0});
         }
@@ -838,7 +840,7 @@ void topkrows(const Value &x, const Value &k, keel::ArrayRef<Value> opts,
     }
     if (i < opts.size()) {
         if (opts[i].isCell()) {
-            const auto &vec = opts[i].cellDataVec();
+            const auto &vec = cells::items(opts[i]);
             desc.reserve(vec.size());
             for (const auto &el : vec)
                 desc.push_back(parseDirStr(el.toString()) != 0u);
@@ -847,7 +849,7 @@ void topkrows(const Value &x, const Value &k, keel::ArrayRef<Value> opts,
             const keel::usize nStr = opts[i].numel();
             desc.reserve(nStr);
             for (keel::usize idx = 0u; idx < nStr; ++idx)
-                desc.push_back(parseDirStr(opts[i].stringElemRef(idx)) != 0u);
+                desc.push_back(parseDirStr(strings::elemRef(opts[i], idx)) != 0u);
             ++i;
         } else if (opts[i].isText()) {
             const keel::String s = toLower(opts[i].toString());

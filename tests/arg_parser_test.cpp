@@ -15,6 +15,8 @@
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/transform.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace {
 
@@ -51,15 +53,15 @@ TEST(ArgParserTest, TextScalarPredicate)
     auto *mr = keel::default_allocator();
     EXPECT_TRUE(isTextScalar(Value::fromString("abc", mr)));
     EXPECT_TRUE(isTextScalar(Value::fromString("", mr)));
-    EXPECT_TRUE(isTextScalar(Value::stringScalar("abc", mr)));
+    EXPECT_TRUE(isTextScalar(numkit::strings::scalar("abc", mr)));
 
     Value mat2d = Value::matrix(2u, 3u, numkit::ValueType::CHAR, mr);
     EXPECT_FALSE(isTextScalar(mat2d));
 
-    Value emptyStr = Value::stringArray(0u, 0u, mr);
+    Value emptyStr = numkit::strings::array(0u, 0u, mr);
     EXPECT_FALSE(isTextScalar(emptyStr));
 
-    Value arrStr = Value::stringArray(1u, 2u, mr);
+    Value arrStr = numkit::strings::array(1u, 2u, mr);
     EXPECT_FALSE(isTextScalar(arrStr));
 
     EXPECT_FALSE(isTextScalar(Value::scalar(1.0, mr)));
@@ -75,7 +77,7 @@ TEST(ArgParserTest, OptIntAndSizeValidation)
 
     Value args[] = {
         Value::fromString("NumCoeffs", mr), Value::scalar(20.0, mr),
-        Value::stringScalar("FFTLength", mr), Value::scalar(256.0, mr),
+        numkit::strings::scalar("FFTLength", mr), Value::scalar(256.0, mr),
     };
     ArgParser p(args, "testFn", 2u);
     p.parse(
@@ -147,7 +149,7 @@ TEST(ArgParserTest, OptBoolStringValueAndFlag)
     Value args[] = {
         Value::fromString("Verbose", mr),
         Value::fromString("Normalize", mr), Value::logicalScalar(true, mr),
-        Value::fromString("Title", mr), Value::stringScalar("hello", mr),
+        Value::fromString("Title", mr), numkit::strings::scalar("hello", mr),
         Value::fromString("Window", mr), w,
     };
     ArgParser p(args, "testFn", 2u);
@@ -592,7 +594,7 @@ TEST(ValueHelpersTest, DeclarativeRequireEngineAndScalarExtractors)
     EXPECT_EQ(expectedComplex(cpxScalar, 3, "W", "czt", "wNotScalar"), keel::c64(2.0, 1.0));
     EXPECT_THROW(expectedComplex(vecRow, 3, "W", "czt", "wNotScalar"), Error);
     EXPECT_EQ(expectedTextScalar(Value::fromString("abc", mr), 2, "name", "odeget"), "abc");
-    EXPECT_EQ(expectedTextScalar(Value::stringScalar("xyz", mr), 2, "name", "odeget"), "xyz");
+    EXPECT_EQ(expectedTextScalar(numkit::strings::scalar("xyz", mr), 2, "name", "odeget"), "xyz");
     EXPECT_THROW(expectedTextScalar(Value::scalar(1.0, mr), 2, "name", "odeget"), Error);
     requireStruct(Value::structure(mr), "odeget", "options", 1);
     EXPECT_THROW(requireStruct(Value::scalar(1.0, mr), "odeget", "options", 1), Error);
@@ -812,21 +814,21 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     EXPECT_DOUBLE_EQ(pback.doubleData()[2], 1.0);
 
     // unwrapSingletonCells
-    Value c1 = Value::cell(1u, 1u, mr);
-    c1.cellAt(0u) = Value::scalar(42.0, mr);
-    Value c2 = Value::cell(1u, 1u, mr);
-    c2.cellAt(0u) = c1;
-    EXPECT_DOUBLE_EQ(numkit::unwrapSingletonCells(c2).toScalar(), 42.0);
+    Value c1 = numkit::cells::create(1u, 1u, mr);
+    numkit::cells::atMut(c1, 0u) = Value::scalar(42.0, mr);
+    Value c2 = numkit::cells::create(1u, 1u, mr);
+    numkit::cells::atMut(c2, 0u) = c1;
+    EXPECT_DOUBLE_EQ(numkit::cells::unwrapSingletons(c2).toScalar(), 42.0);
 
     // cellFromGrid
-    Value grid = numkit::cellFromGrid(2u, 3u, mr, [&](keel::usize r, keel::usize c) {
+    Value grid = numkit::cells::fromGrid(2u, 3u, mr, [&](keel::usize r, keel::usize c) {
         return Value::scalar(keel::as<keel::f64>(r * 10u + c), mr);
     });
     EXPECT_EQ(grid.dims().rows(), 2u);
     EXPECT_EQ(grid.dims().cols(), 3u);
-    EXPECT_DOUBLE_EQ(grid.cellAt(0u).toScalar(), 0.0);
-    EXPECT_DOUBLE_EQ(grid.cellAt(1u).toScalar(), 10.0);
-    EXPECT_DOUBLE_EQ(grid.cellAt(5u).toScalar(), 12.0);
+    EXPECT_DOUBLE_EQ(numkit::cells::at(grid, 0u).toScalar(), 0.0);
+    EXPECT_DOUBLE_EQ(numkit::cells::at(grid, 1u).toScalar(), 10.0);
+    EXPECT_DOUBLE_EQ(numkit::cells::at(grid, 5u).toScalar(), 12.0);
 
     // indexRows & indexCols
     Value mat = Value::matrix(3u, 3u, ValueType::DOUBLE, mr);
@@ -855,9 +857,9 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
 
     // forEachCell
     keel::f64 sumCells = 0.0;
-    numkit::forEachCell(grid, [&](keel::usize /*idx*/, const Value &elem) { sumCells += elem.toScalar(); });
+    numkit::cells::forEach(grid, [&](keel::usize /*idx*/, const Value &elem) { sumCells += elem.toScalar(); });
     EXPECT_DOUBLE_EQ(sumCells, 36.0);
-    EXPECT_THROW(numkit::forEachCell(mat, [&](keel::usize, const Value &) {}), Error);
+    EXPECT_THROW(numkit::cells::forEach(mat, [&](keel::usize, const Value &) {}), Error);
 
     // fillOutputs
     Value fnOuts[2];

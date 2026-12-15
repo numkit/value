@@ -1,5 +1,6 @@
 #pragma once
 
+#include <numkit/value/cell_ops.hpp>
 #include <numkit/value/coercions.hpp>
 #include <numkit/value/dims.hpp>
 #include <numkit/value/error.hpp>
@@ -7,6 +8,7 @@
 #include <numkit/value/detail/heap_object.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/shape_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value.hpp>

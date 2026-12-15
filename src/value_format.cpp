@@ -91,7 +91,7 @@ keel::String debugString(const Value &v, keel::Allocator *alloc)
             for (keel::usize i = 0; i < v.numel() && i < 10; ++i) {
                 if (i)
                     os.append(", ");
-                keel::format_into(os, "\"{}\"", v.stringElemRef(i));
+                keel::format_into(os, "\"{}\"", strings::elemRef(v, i));
             }
             os.push_back(']');
         }
@@ -103,7 +103,7 @@ keel::String debugString(const Value &v, keel::Allocator *alloc)
         for (keel::usize i = 0; i < v.numel() && i < 10; ++i) {
             if (i)
                 os.append(", ");
-            os.append(debugString(v.cellAt(i)));
+            os.append(debugString(cells::at(v, i)));
         }
         if (v.numel() > 10)
             os.append(", ...");
@@ -335,7 +335,7 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
             auto &d = v.dims();
             keel::format_into(os, "  {}x{} string array\n", d.rows(), d.cols());
             for (keel::usize i = 0; i < v.numel() && i < 20; ++i)
-                keel::format_into(os, "    \"{}\"\n", v.stringElemRef(i));
+                keel::format_into(os, "    \"{}\"\n", strings::elemRef(v, i));
         }
         break;
     case ValueType::LOGICAL: {
@@ -492,7 +492,7 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
         if (d.is3D()) keel::format_into(os, "x{}", d.pages());
         os.append(" cell}\n");
         for (keel::usize i = 0; i < v.numel() && i < 20; ++i)
-            keel::format_into(os, "    {{{}}}: {}\n", i + 1, debugString(v.cellAt(i)));
+            keel::format_into(os, "    {{{}}}: {}\n", i + 1, debugString(cells::at(v, i)));
         if (v.numel() > 20)
             keel::format_into(os, "    ... ({} more)\n", v.numel() - 20);
         break;

@@ -156,19 +156,19 @@ Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen,
         return result;
     }
     case ValueType::CELL: {
-        auto result = Value::cell(rr, cc, mr);
+        auto result = cells::create(rr, cc, mr);
         keel::usize k = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (mask[i])
-                result.cellAt(k++) = self.cellAt(i);
+                cells::atMut(result, k++) = cells::at(self, i);
         return result;
     }
     case ValueType::STRING: {
-        auto result = Value::stringArray(rr, cc, mr);
+        auto result = strings::array(rr, cc, mr);
         keel::usize k = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (mask[i])
-                result.copyStringSlot(k++, self, i);
+                strings::copySlot(result, k++, self, i);
         return result;
     }
     case ValueType::STRUCT: {
@@ -354,9 +354,9 @@ void indexDelete(Value &self, const keel::usize *indices, keel::usize count, kee
     bool isRow = !(self.dims().cols() == 1 && self.dims().rows() > 1);
 
     if (t == ValueType::CELL) {
-        auto &src = self.cellDataVec();
-        auto result = isRow ? Value::cell(1, remaining, mr) : Value::cell(remaining, 1, mr);
-        auto &dst = result.cellDataVec();
+        const auto &src = cells::items(self);
+        auto result = isRow ? cells::create(1, remaining, mr) : cells::create(remaining, 1, mr);
+        MutCellView dst(result);
         keel::usize j = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (!del[i])
@@ -415,9 +415,9 @@ void indexDelete2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                 ++newR;
 
         if (t == ValueType::CELL) {
-            auto &src = self.cellDataVec();
-            auto result = Value::cell(newR, C, mr);
-            auto &dst = result.cellDataVec();
+            const auto &src = cells::items(self);
+            auto result = cells::create(newR, C, mr);
+            MutCellView dst(result);
             keel::usize ri = 0;
             for (keel::usize r = 0; r < R; ++r)
                 if (!delR[r]) {
@@ -463,9 +463,9 @@ void indexDelete2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                 ++newC;
 
         if (t == ValueType::CELL) {
-            auto &src = self.cellDataVec();
-            auto result = Value::cell(R, newC, mr);
-            auto &dst = result.cellDataVec();
+            const auto &src = cells::items(self);
+            auto result = cells::create(R, newC, mr);
+            MutCellView dst(result);
             keel::usize ci = 0;
             for (keel::usize c = 0; c < C; ++c)
                 if (!delC[c]) {
@@ -535,15 +535,15 @@ void indexDelete3D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                 ++newP;
 
         if (t == ValueType::CELL) {
-            auto result = Value::cell3D(R, C, newP, mr);
+            auto result = cells::create3D(R, C, newP, mr);
             Dims rd(R, C, newP);
             keel::usize pi = 0;
             for (keel::usize p = 0; p < P; ++p)
                 if (!delP[p]) {
                     for (keel::usize c = 0; c < C; ++c)
                         for (keel::usize r = 0; r < R; ++r)
-                            result.cellAt(rd.sub2ind(r, c, pi)) =
-                                self.cellAt(self.dims().sub2ind(r, c, p));
+                            cells::atMut(result, rd.sub2ind(r, c, pi)) =
+                                cells::at(self, self.dims().sub2ind(r, c, p));
                     pi++;
                 }
             self = keel::move(result);
@@ -570,15 +570,15 @@ void indexDelete3D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                 ++newR;
 
         if (t == ValueType::CELL) {
-            auto result = Value::cell3D(newR, C, P, mr);
+            auto result = cells::create3D(newR, C, P, mr);
             Dims rd(newR, C, P);
             for (keel::usize p = 0; p < P; ++p) {
                 keel::usize ri = 0;
                 for (keel::usize r = 0; r < R; ++r)
                     if (!delR[r]) {
                         for (keel::usize c = 0; c < C; ++c)
-                            result.cellAt(rd.sub2ind(ri, c, p)) =
-                                self.cellAt(self.dims().sub2ind(r, c, p));
+                            cells::atMut(result, rd.sub2ind(ri, c, p)) =
+                                cells::at(self, self.dims().sub2ind(r, c, p));
                         ri++;
                     }
             }
@@ -612,15 +612,15 @@ void indexDelete3D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                 ++newC;
 
         if (t == ValueType::CELL) {
-            auto result = Value::cell3D(R, newC, P, mr);
+            auto result = cells::create3D(R, newC, P, mr);
             Dims rd(R, newC, P);
             for (keel::usize p = 0; p < P; ++p) {
                 keel::usize ci = 0;
                 for (keel::usize c = 0; c < C; ++c)
                     if (!delC[c]) {
                         for (keel::usize r = 0; r < R; ++r)
-                            result.cellAt(rd.sub2ind(r, ci, p)) =
-                                self.cellAt(self.dims().sub2ind(r, c, p));
+                            cells::atMut(result, rd.sub2ind(r, ci, p)) =
+                                cells::at(self, self.dims().sub2ind(r, c, p));
                         ci++;
                     }
             }
@@ -715,7 +715,7 @@ void indexDeleteND(Value &self, const keel::usize *const *perDimIdx,
         throw numkit::Error(
             keel::format_small<96>("indexDeleteND not supported for type '{}'", mtypeName(t)).c_str());
 
-    Value result = isCell ? Value::cellND(newShape, srcNd, mr)
+    Value result = isCell ? cells::createND(newShape, srcNd, mr)
                            : Value::matrixND(newShape, srcNd, t, mr);
     if (newLen == 0) {
         self = keel::move(result);
@@ -749,7 +749,7 @@ void indexDeleteND(Value &self, const keel::usize *const *perDimIdx,
             dstOff += dc * dstStrides[i];
         }
         if (isCell)
-            result.cellAt(dstOff) = self.cellAt(srcOff);
+            cells::atMut(result, dstOff) = cells::at(self, srcOff);
         else
             keel::mem_copy(dstRaw + dstOff * es, srcRaw + srcOff * es, es);
     } while (incrementCoords(coords, d));

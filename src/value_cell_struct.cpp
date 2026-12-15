@@ -18,6 +18,8 @@
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/subscripts.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit {
 namespace {
@@ -44,11 +46,11 @@ keel::usize resolveCellSubscriptLinear(const Value &cur, const Value &cellSub, c
 {
     const keel::usize nSub = cellSub.numel();
     if (nSub == 0u) return 0u;
-    if (nSub == 1u) return checkedScalarIndex(cellSub.cellAt(0u).toScalar());
+    if (nSub == 1u) return checkedScalarIndex(cells::at(cellSub, 0u).toScalar());
     const Dims &d = cur.dims();
     keel::usize lin = 0u, stride = 1u;
     for (keel::usize k = 0u; k < nSub; ++k) {
-        const keel::usize coord = checkedScalarIndex(cellSub.cellAt(k).toScalar());
+        const keel::usize coord = checkedScalarIndex(cells::at(cellSub, k).toScalar());
         const keel::usize dimLen = d.dim(keel::as<keel::i32>(k));
         if (coord >= dimLen)
             throw Error("Index exceeds array bounds.", 0, 0, fn, "", keel::format_small<96>("numkit:{}:indexOutOfBounds", fn).c_str());
@@ -72,8 +74,8 @@ Value setfieldAt(const Value &cur, keel::ArrayRef<Value> path, const Value &val,
     const keel::usize idx = resolveCellSubscriptLinear(cur, path[0], "setfield");
     if (cur.isCell()) {
         Value out = cur;
-        if (idx >= out.numel()) out.growCellTo(&idx, 1, mr);
-        out.cellAt(idx) = (path.size() == 1u) ? val : setfieldAt(out.cellAt(idx), path.slice(1u), val, mr);
+        if (idx >= out.numel()) cells::growTo(out, &idx, 1, mr);
+        cells::atMut(out, idx) = (path.size() == 1u) ? val : setfieldAt(cells::at(out, idx), path.slice(1u), val, mr);
         return out;
     }
     if (!cur.isStruct() && (cur.isNumeric() || cur.isLogical() || cur.isChar() || cur.isString())) {
@@ -122,10 +124,10 @@ Value num2cellDim(const Value &x, keel::ArrayRef<keel::i32> dims, keel::Allocato
     while (cellNd > 2 && cellShape[cellNd - 1] == 1u) --cellNd;
     while (elemNd > 2 && elemShape[elemNd - 1] == 1u) --elemNd;
 
-    Value out = Value::cellND(cellShape, cellNd, mr);
+    Value out = cells::createND(cellShape, cellNd, mr);
     const bool cplxSingle = (x.type() == ValueType::COMPLEX_SINGLE), cplx = x.isComplex();
     const ValueType elemType = cplxSingle ? ValueType::COMPLEX_SINGLE : (cplx ? ValueType::COMPLEX : ValueType::DOUBLE);
-    for (keel::usize ci = 0u; ci < cellTotal; ++ci) out.cellAt(ci) = Value::matrixND(elemShape, elemNd, elemType, mr);
+    for (keel::usize ci = 0u; ci < cellTotal; ++ci) cells::atMut(out, ci) = Value::matrixND(elemShape, elemNd, elemType, mr);
 
     const auto xv = cplx ? keel::ArrayRef<keel::f64>{} : x.viewDouble(scratch);
     for (keel::usize lin = 0u; lin < inTotal; ++lin) {
@@ -134,7 +136,7 @@ Value num2cellDim(const Value &x, keel::ArrayRef<keel::i32> dims, keel::Allocato
             const keel::usize ik = rem % inShape[k]; rem /= inShape[k];
             if (collapse[keel::as<keel::usize>(k)]) ei += ik * elemStrides[k]; else ci += ik * cellStrides[k];
         }
-        Value &cv = out.cellAt(ci);
+        Value &cv = cells::atMut(out, ci);
         if (cplxSingle) cv.complexSingleDataMut()[ei] = x.complexSingleData()[lin];
         else if (cplx)  cv.complexDataMut()[ei] = x.complexData()[lin];
         else            cv.doubleDataMut()[ei] = xv[lin];
@@ -148,14 +150,14 @@ keel::Array<keel::String> extractFieldNames(const Value &fields, const char *fn,
     if (fields.isCell()) {
         out.reserve(fields.numel());
         for (keel::usize i = 0u; i < fields.numel(); ++i) {
-            if (!fields.cellAt(i).isText()) throw Error(keel::format("{}: field names must be text", fn), 0, 0, fn, "", keel::format_small<96>("numkit:{}:fieldsType", fn).c_str());
-            out.push_back(keel::String(fields.cellAt(i).asStringRef(), alloc));
+            if (!cells::at(fields, i).isText()) throw Error(keel::format("{}: field names must be text", fn), 0, 0, fn, "", keel::format_small<96>("numkit:{}:fieldsType", fn).c_str());
+            out.push_back(keel::String(cells::at(fields, i).asStringRef(), alloc));
         }
         return out;
     }
     if (fields.isString()) {
         out.reserve(fields.numel());
-        for (keel::usize i = 0u; i < fields.numel(); ++i) out.push_back(keel::String(fields.stringElemRef(i), alloc));
+        for (keel::usize i = 0u; i < fields.numel(); ++i) out.push_back(keel::String(strings::elemRef(fields, i), alloc));
         return out;
     }
     if (fields.isChar()) {
@@ -198,7 +200,7 @@ Value mat2cellND(const Value &x, const keel::Array<keel::Array<keel::usize>> &pa
         iotaBuf[ud] = keel::Array<keel::usize>(x.dims().dim(d), scratch.allocator());
         keel::iota(iotaBuf[ud].begin(), iotaBuf[ud].end(), keel::usize{0u});
     }
-    Value out = Value::cellND(cellShape, nd, mr);
+    Value out = cells::createND(cellShape, nd, mr);
     const keel::usize *idxPtrs[Dims::kMaxRank];
     keel::usize counts[Dims::kMaxRank];
     for (keel::usize lin = 0u; lin < totalCells; ++lin) {
@@ -209,23 +211,23 @@ Value mat2cellND(const Value &x, const keel::Array<keel::Array<keel::usize>> &pa
             idxPtrs[ud] = iotaBuf[ud].data() + offsets[ud][coord];
             counts[ud] = parts[ud][coord];
         }
-        out.cellAt(lin) = (nd == 2) ? indexGet2D(x, idxPtrs[0], counts[0], idxPtrs[1], counts[1], mr) : indexGetND(x, idxPtrs, counts, nd, mr);
+        cells::atMut(out, lin) = (nd == 2) ? indexGet2D(x, idxPtrs[0], counts[0], idxPtrs[1], counts[1], mr) : indexGetND(x, idxPtrs, counts, nd, mr);
     }
     return out;
 }
 
 } // namespace
 
-Value cell(keel::usize n, keel::Allocator *mr) { return Value::cell(n, n, mr); }
-Value cell(keel::usize rows, keel::usize cols, keel::Allocator *mr) { return Value::cell(rows, cols, mr); }
-Value cell(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *mr) { return (pages > 0u) ? Value::cell3D(rows, cols, pages, mr) : Value::cell(rows, cols, mr); }
+Value cell(keel::usize n, keel::Allocator *mr) { return cells::create(n, n, mr); }
+Value cell(keel::usize rows, keel::usize cols, keel::Allocator *mr) { return cells::create(rows, cols, mr); }
+Value cell(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *mr) { return (pages > 0u) ? cells::create3D(rows, cols, pages, mr) : cells::create(rows, cols, mr); }
 Value cell(keel::ArrayRef<Value> dimsArgs, keel::Allocator *mr)
 {
-    if (dimsArgs.empty() || (dimsArgs.size() == 1u && dimsArgs[0].isEmpty())) return Value::cell(0u, 0u, mr);
+    if (dimsArgs.empty() || (dimsArgs.size() == 1u && dimsArgs[0].isEmpty())) return cells::create(0u, 0u, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::usize> dims = parseDimsArgsND(dimsArgs, "cell", scratch.allocator());
     stripTrailingOnes(dims);
-    return Value::cellND(dims.data(), keel::as<keel::i32>(dims.size()), mr);
+    return cells::createND(dims.data(), keel::as<keel::i32>(dims.size()), mr);
 }
 
 Value num2cell(const Value &x, const Value &dims, keel::Allocator *mr)
@@ -243,12 +245,12 @@ Value num2cell(const Value &x, const Value &dims, keel::Allocator *mr)
     }
     keel::usize shape[Dims::kMaxRank];
     fillDimsBuf(x.dims(), shape);
-    Value c = Value::cellND(shape, x.dims().ndim(), mr);
+    Value c = cells::createND(shape, x.dims().ndim(), mr);
     const keel::usize n = x.numel();
-    if (x.type() == ValueType::COMPLEX_SINGLE) for (keel::usize i = 0u; i < n; ++i) c.cellAt(i) = Value::complexSingleScalar(x.complexSingleData()[i], mr);
-    else if (x.isComplex())                   for (keel::usize i = 0u; i < n; ++i) c.cellAt(i) = Value::complexScalar(x.complexData()[i], mr);
-    else if (x.type() == ValueType::DOUBLE)   for (keel::usize i = 0u; i < n; ++i) c.cellAt(i) = Value::scalar(x.doubleData()[i], mr);
-    else                                      for (keel::usize i = 0u; i < n; ++i) c.cellAt(i) = elemAt(x, i, mr);
+    if (x.type() == ValueType::COMPLEX_SINGLE) for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = Value::complexSingleScalar(x.complexSingleData()[i], mr);
+    else if (x.isComplex())                   for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = Value::complexScalar(x.complexData()[i], mr);
+    else if (x.type() == ValueType::DOUBLE)   for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = Value::scalar(x.doubleData()[i], mr);
+    else                                      for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = elemAt(x, i, mr);
     return c;
 }
 
@@ -257,18 +259,18 @@ Value cell2mat(const Value &c, keel::Allocator *mr)
     if (!c.isCell()) throw Error("cell2mat: input must be a cell array", 0, 0, "cell2mat", "", "numkit:cell2mat:notCell");
     if (c.numel() == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     for (keel::usize i = 0u; i < c.numel(); ++i) {
-        if (c.cellAt(i).isCell())
+        if (cells::at(c, i).isCell())
             throw Error("cell2mat: nested cell arrays are not supported", 0, 0, "cell2mat", "", "numkit:cell2mat:UnsupportedCellContent");
     }
     bool allDoubleScalar = true;
     for (keel::usize i = 0u; i < c.numel(); ++i)
-        if (!c.cellAt(i).isScalar() || c.cellAt(i).type() != ValueType::DOUBLE) { allDoubleScalar = false; break; }
+        if (!cells::at(c, i).isScalar() || cells::at(c, i).type() != ValueType::DOUBLE) { allDoubleScalar = false; break; }
     const Dims &cd = c.dims();
     if (allDoubleScalar) {
         keel::usize shape[Dims::kMaxRank];
         fillDimsBuf(cd, shape);
         Value m = Value::matrixND(shape, cd.ndim(), ValueType::DOUBLE, mr);
-        for (keel::usize i = 0u; i < c.numel(); ++i) m.doubleDataMut()[i] = c.cellAt(i).toScalar();
+        for (keel::usize i = 0u; i < c.numel(); ++i) m.doubleDataMut()[i] = cells::at(c, i).toScalar();
         return m;
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -277,7 +279,7 @@ Value cell2mat(const Value &c, keel::Allocator *mr)
         keel::usize curShape[Dims::kMaxRank];
         fillDimsBuf(cd, curShape);
         keel::Array<Value> cur(c.numel(), scratch.allocator());
-        for (keel::usize i = 0u; i < c.numel(); ++i) cur[i] = c.cellAt(i);
+        for (keel::usize i = 0u; i < c.numel(); ++i) cur[i] = cells::at(c, i);
         for (keel::i32 d = nd; d >= 1; --d) {
             const keel::usize dimLen = curShape[d - 1], nextTotal = cur.size() / dimLen;
             keel::Array<Value> next(nextTotal, scratch.allocator()), slice(dimLen, scratch.allocator());
@@ -297,7 +299,7 @@ Value cell2mat(const Value &c, keel::Allocator *mr)
     for (keel::usize i = 0u; i < R; ++i) {
         keel::usize rowHeight = keel::kInvalidIndex;
         for (keel::usize j = 0u; j < C; ++j) {
-            const Value &tile = c.cellAt(j * R + i);
+            const Value &tile = cells::at(c, j * R + i);
             if (isZeroEmpty(tile)) continue;
             const keel::usize tr = tile.dims().rows(), tc = tile.dims().cols();
             if (rowHeight == keel::kInvalidIndex) rowHeight = tr;
@@ -310,12 +312,12 @@ Value cell2mat(const Value &c, keel::Allocator *mr)
     }
     if (R == 1u || C == 1u) {
         keel::Array<Value> flat(c.numel(), scratch.allocator());
-        for (keel::usize i = 0u; i < c.numel(); ++i) flat[i] = c.cellAt(i);
+        for (keel::usize i = 0u; i < c.numel(); ++i) flat[i] = cells::at(c, i);
         return (R == 1u) ? horzcat(flat.as_ref(), mr) : vertcat(flat.as_ref(), mr);
     }
     keel::Array<Value> rowBlocks(R, scratch.allocator()), rowCells(C, scratch.allocator());
     for (keel::usize i = 0u; i < R; ++i) {
-        for (keel::usize j = 0u; j < C; ++j) rowCells[j] = c.cellAt(j * R + i);
+        for (keel::usize j = 0u; j < C; ++j) rowCells[j] = cells::at(c, j * R + i);
         rowBlocks[i] = horzcat(rowCells.as_ref(), mr);
     }
     return vertcat(rowBlocks.as_ref(), mr);
@@ -324,7 +326,7 @@ Value cell2mat(const Value &c, keel::Allocator *mr)
 Value iscellstr(const Value &c, keel::Allocator *mr)
 {
     if (!c.isCell()) return Value::logicalScalar(false, mr);
-    for (keel::usize i = 0u; i < c.numel(); ++i) if (!c.cellAt(i).isChar()) return Value::logicalScalar(false, mr);
+    for (keel::usize i = 0u; i < c.numel(); ++i) if (!cells::at(c, i).isChar()) return Value::logicalScalar(false, mr);
     return Value::logicalScalar(true, mr);
 }
 
@@ -336,16 +338,16 @@ Value cellstr(const Value &x, keel::Allocator *mr)
     if (x.isCell()) {
         keel::usize shape[Dims::kMaxRank];
         fillDimsBuf(x.dims(), shape);
-        Value out = Value::cellND(shape, x.dims().ndim(), mr);
+        Value out = cells::createND(shape, x.dims().ndim(), mr);
         for (keel::usize i = 0u; i < x.numel(); ++i) {
-            const Value &el = x.cellAt(i);
+            const Value &el = cells::at(x, i);
             if (!el.isText()) throw Error("cellstr: cell elements must be text", 0, 0, "cellstr", "", "numkit:cellstr:type");
-            if (el.isString() && el.numel() == 1u && el.stringIsMissing(0u)) {
-                out.cellAt(i) = Value::matrix(0u, 0u, ValueType::CHAR, mr);
+            if (el.isString() && el.numel() == 1u && strings::isMissing(el, 0u)) {
+                cells::atMut(out, i) = Value::matrix(0u, 0u, ValueType::CHAR, mr);
             } else if (el.isChar()) {
-                out.cellAt(i) = el.isEmpty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : el;
+                cells::atMut(out, i) = el.isEmpty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : el;
             } else {
-                out.cellAt(i) = charOrEmpty0(el.asStringRef());
+                cells::atMut(out, i) = charOrEmpty0(el.asStringRef());
             }
         }
         return out;
@@ -353,30 +355,30 @@ Value cellstr(const Value &x, keel::Allocator *mr)
     if (x.isChar()) {
         const keel::usize nr = x.dims().rows(), nc = x.dims().cols();
         if (nr <= 1u) {
-            Value c = Value::cell(1u, 1u, mr);
-            c.cellAt(0u) = x.isEmpty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : x;
+            Value c = cells::create(1u, 1u, mr);
+            cells::atMut(c, 0u) = x.isEmpty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : x;
             return c;
         }
         const char *src = x.charData();
-        Value out = Value::cell(nr, 1u, mr);
+        Value out = cells::create(nr, 1u, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::String row(scratch.allocator()); row.reserve(nc);
         for (keel::usize r = 0u; r < nr; ++r) {
             row.clear();
             for (keel::usize c = 0u; c < nc; ++c) row.push_back(src[r + c * nr]);
             while (!row.empty() && row.back() == ' ') row.pop_back();
-            out.cellAt(r) = charOrEmpty0(row.as_ref());
+            cells::atMut(out, r) = charOrEmpty0(row.as_ref());
         }
         return out;
     }
     if (x.isString()) {
         keel::usize shape[Dims::kMaxRank];
         fillDimsBuf(x.dims(), shape);
-        Value c = Value::cellND(shape, x.dims().ndim(), mr);
+        Value c = cells::createND(shape, x.dims().ndim(), mr);
         for (keel::usize i = 0u; i < x.numel(); ++i) {
-            c.cellAt(i) = x.stringIsMissing(i)
+            cells::atMut(c, i) = strings::isMissing(x, i)
                 ? Value::matrix(0u, 0u, ValueType::CHAR, mr)
-                : charOrEmpty0(x.stringElemRef(i));
+                : charOrEmpty0(strings::elemRef(x, i));
         }
         return c;
     }
@@ -442,7 +444,7 @@ Value structure(keel::ArrayRef<Value> nameValuePairs, keel::Allocator *mr)
         Value s = Value::structure(mr);
         for (keel::usize i = 0u; i + 1u < nameValuePairs.size(); i += 2u) {
             const Value &v = nameValuePairs[i + 1u];
-            s.field(nameValuePairs[i].asStringRef()) = (hasCell && v.isCell()) ? v.cellAt(0u) : v;
+            s.field(nameValuePairs[i].asStringRef()) = (hasCell && v.isCell()) ? cells::at(v, 0u) : v;
         }
         return s;
     }
@@ -454,9 +456,9 @@ Value structure(keel::ArrayRef<Value> nameValuePairs, keel::Allocator *mr)
             if (arrRows == 0u || arrCols == 0u)
                 s.setFieldAll(fname, Value::Empty);
             else
-                for (keel::usize k = 0u; k < arrRows * arrCols; ++k) s.setField(k, fname, v.cellAt(k));
+                for (keel::usize k = 0u; k < arrRows * arrCols; ++k) s.setField(k, fname, cells::at(v, k));
         } else {
-            s.setFieldAll(fname, v.isCell() ? v.cellAt(0u) : v);
+            s.setFieldAll(fname, v.isCell() ? cells::at(v, 0u) : v);
         }
     }
     return s;
@@ -467,8 +469,8 @@ Value fieldnames(const Value &s, keel::Allocator *mr)
     if (!s.isStruct()) throw Error("fieldnames requires a struct", 0, 0, "fieldnames", "", "numkit:fieldnames:notStruct");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto names = s.fieldNamesInOrder(scratch.allocator());
-    Value c = Value::cell(names.size(), 1u, mr);
-    for (keel::usize i = 0u; i < names.size(); ++i) c.cellAt(i) = Value::fromString(names[i].as_ref(), mr);
+    Value c = cells::create(names.size(), 1u, mr);
+    for (keel::usize i = 0u; i < names.size(); ++i) cells::atMut(c, i) = Value::fromString(names[i].as_ref(), mr);
     return c;
 }
 
@@ -545,30 +547,30 @@ Value struct2cell(const Value &s, keel::Allocator *mr)
     const Dims &sd = s.dims();
     Value c;
     if (sd.ndim() == 2 && sd.rows() == 1u && sd.cols() == 1u) {
-        c = Value::cell(F, 1u, mr);
+        c = cells::create(F, 1u, mr);
         if (F > 0u) {
             const auto &fields = s.isStructArray() ? s.structArrayElem(0u) : s.structFields();
             for (keel::usize f = 0u; f < F; ++f) {
                 const Value *val = fields.get(names[f]);
-                c.cellAt(f) = val ? *val : Value::Empty;
+                cells::atMut(c, f) = val ? *val : Value::Empty;
             }
         }
         return c;
     }
     if (sd.ndim() == 2 && sd.cols() == 1u) {
-        c = Value::cell(F, sd.rows(), mr);
+        c = cells::create(F, sd.rows(), mr);
     } else {
         keel::usize shape[Dims::kMaxRank];
         shape[0] = F;
         const keel::i32 nd = keel::min(sd.ndim(), Dims::kMaxRank - 1);
         for (keel::i32 d = 0; d < nd; ++d) shape[1 + d] = sd.dim(d);
-        c = Value::cellND(shape, 1 + nd, mr);
+        c = cells::createND(shape, 1 + nd, mr);
     }
     for (keel::usize k = 0u; k < s.numel(); ++k) {
         const auto &elemMap = s.structArrayElem(k);
         for (keel::usize f = 0u; f < F; ++f) {
             const Value *val = elemMap.get(names[f]);
-            c.cellAt(f + k * F) = val ? *val : Value::Empty;
+            cells::atMut(c, f + k * F) = val ? *val : Value::Empty;
         }
     }
     return c;
@@ -587,7 +589,7 @@ Value cell2struct(const Value &c, const Value &fields, const Value &dim, keel::A
     if (dim.isUnset() || dim.isEmpty()) {
         if (c.numel() != nFields) throw Error("cell2struct: cell size must equal number of fields", 0, 0, "cell2struct", "", "numkit:cell2struct:shape");
         Value out = Value::structure(mr);
-        for (keel::usize i = 0u; i < nFields; ++i) out.field(names[i].as_ref()) = c.cellAt(i);
+        for (keel::usize i = 0u; i < nFields; ++i) out.field(names[i].as_ref()) = cells::at(c, i);
         return out;
     }
     const keel::f64 df = dim.toScalar();
@@ -609,7 +611,7 @@ Value cell2struct(const Value &c, const Value &fields, const Value &dim, keel::A
     for (keel::usize lin = 0u; lin < out.numel(); ++lin) {
         const keel::usize low = lin % strideBefore, high = lin / strideBefore;
         for (keel::usize f = 0u; f < nFields; ++f)
-            out.setField(lin, names[f].as_ref(), c.cellAt(low + f * strideBefore + high * (nFields * strideBefore)));
+            out.setField(lin, names[f].as_ref(), cells::at(c, low + f * strideBefore + high * (nFields * strideBefore)));
     }
     return out;
 }
@@ -622,7 +624,7 @@ Value getfieldChain(const Value &s, keel::ArrayRef<Value> subsAndFields, keel::A
         if (!subsAndFields[i].isCell()) { cur = getfield(cur, subsAndFields[i], mr); continue; }
         const keel::usize idx = resolveCellSubscriptLinear(cur, subsAndFields[i], "getfield");
         if (idx >= cur.numel()) throw Error("Index exceeds array bounds.", 0, 0, "getfield", "", "numkit:getfield:indexOutOfBounds");
-        if (cur.isCell()) cur = cur.cellAt(idx);
+        if (cur.isCell()) cur = cells::at(cur, idx);
         else if (cur.isStructArray()) cur = singleStructFromArrayElem(cur, idx, mr);
         else if (cur.isStruct()) { /* scalar struct at idx == 0 stays cur */ }
         else if (cur.isNumeric() || cur.isLogical() || cur.isChar() || cur.isString()) cur = elemAt(cur, idx, mr);

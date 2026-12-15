@@ -13,6 +13,7 @@
 #include <numkit/value/coercions.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/shape_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 
@@ -165,10 +166,10 @@ inline void runValueUnaryMap(const Tin *src, Tout *dst, keel::usize n, Op op,
     if (nd >= 4) {
         keel::usize buf[Dims::kMaxRank];
         for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
-        return Value::stringArrayND(buf, nd, mr);
+        return strings::arrayND(buf, nd, mr);
     }
-    if (nd == 3) return Value::stringArray3D(d.rows(), d.cols(), d.pages(), mr);
-    return Value::stringArray(d.rows(), d.cols(), mr);
+    if (nd == 3) return strings::array3D(d.rows(), d.cols(), d.pages(), mr);
+    return strings::array(d.rows(), d.cols(), mr);
 }
 
 template <typename Fn>

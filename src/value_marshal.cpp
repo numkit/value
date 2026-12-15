@@ -355,37 +355,6 @@ Value permMatrixToRowVec1(const Value &v, keel::Allocator *alloc)
     return p;
 }
 
-Value unwrapSingletonCells(const Value &v)
-{
-    Value u = v;
-    while (u.isCell() && u.numel() == 1u) {
-        Value inner = u.cellAt(0u);
-        u = keel::move(inner);
-    }
-    return u;
-}
-
-Value cellFromGrid(keel::usize rows, keel::usize cols, keel::Allocator *alloc,
-                   keel::FunctionRef<Value(keel::usize r, keel::usize c)> fn)
-{
-    Value out = Value::cell(rows, cols, alloc);
-    for (keel::usize c = 0u; c < cols; ++c) {
-        for (keel::usize r = 0u; r < rows; ++r) {
-            out.cellAt(c * rows + r) = fn(r, c);
-        }
-    }
-    return out;
-}
-
-void forEachCell(const Value &v, keel::FunctionRef<void(keel::usize idx, const Value &elem)> fn)
-{
-    if (!v.isCell())
-        throw numkit::Error("forEachCell: expected a cell array");
-    const keel::usize n = v.numel();
-    for (keel::usize i = 0u; i < n; ++i)
-        fn(i, v.cellAt(i));
-}
-
 void fillOutputs(keel::MutArrayRef<Value> outs, keel::usize count,
                  keel::FunctionRef<Value(keel::usize idx)> fn)
 {

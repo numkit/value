@@ -6,8 +6,10 @@
 // tabular values without any upward dependency on L2.
 #pragma once
 
+#include <numkit/value/cell_ops.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/object.hpp>
+#include <numkit/value/string_ops.hpp>
 #include <numkit/value/value.hpp>
 
 #include <keel/array.h>
@@ -132,13 +134,15 @@ struct TablePayload : NativePayload
             return out;
         }
         if (v.isString()) {
-            for (keel::usize i = 0; i < v.numel(); ++i)
-                out.push_back(keel::String::from(v.stringElem(i).as_ref(), alloc));
+            ConstStringView sv(v);
+            for (keel::usize i = 0; i < sv.size(); ++i)
+                out.push_back(keel::String::from(sv.elemRef(i), alloc));
             return out;
         }
         if (v.isCell()) {
-            for (keel::usize i = 0; i < v.numel(); ++i) {
-                const Value &el = v.cellAt(i);
+            ConstCellView cv(v);
+            for (keel::usize i = 0; i < cv.size(); ++i) {
+                const Value &el = cv[i];
                 if (!el.isChar() && !el.isString())
                     throw Error(keel::format("{}: '{}' must contain text strings", fn, argName),
                                 0, 0, fn, "", keel::format("numkit:{}:invalidNames", fn));
@@ -175,42 +179,51 @@ struct TablePayload : NativePayload
     Value buildProperties(keel::Allocator *mr) const
     {
         Value st = Value::structure(mr);
-        Value vn = Value::cell(1, varNames.size(), mr);
-        for (keel::usize i = 0; i < varNames.size(); ++i)
-            vn.cellAt(i) = Value::fromString(varNames[i], mr);
+        Value vn = cells::create(1, varNames.size(), mr);
+        {
+            MutCellView vnv(vn);
+            for (keel::usize i = 0; i < varNames.size(); ++i)
+                vnv[i] = Value::fromString(varNames[i], mr);
+        }
         st.field("VariableNames") = keel::move(vn);
 
         if (rowNames.empty()) {
-            st.field("RowNames") = Value::cell(0, 0, mr);
+            st.field("RowNames") = cells::create(0, 0, mr);
         } else {
-            Value rn = Value::cell(rowNames.size(), 1, mr);
+            Value rn = cells::create(rowNames.size(), 1, mr);
+            MutCellView rnv(rn);
             for (keel::usize i = 0; i < rowNames.size(); ++i)
-                rn.cellAt(i) = Value::fromString(rowNames[i], mr);
+                rnv[i] = Value::fromString(rowNames[i], mr);
             st.field("RowNames") = keel::move(rn);
         }
 
-        Value dn = Value::cell(1, 2, mr);
-        dn.cellAt(0) = Value::fromString(dimNames.size() > 0 ? dimNames[0].as_ref() : keel::StringRef("Row"), mr);
-        dn.cellAt(1) = Value::fromString(dimNames.size() > 1 ? dimNames[1].as_ref() : keel::StringRef("Variables"), mr);
+        Value dn = cells::create(1, 2, mr);
+        {
+            MutCellView dnv(dn);
+            dnv[0] = Value::fromString(dimNames.size() > 0 ? dimNames[0].as_ref() : keel::StringRef("Row"), mr);
+            dnv[1] = Value::fromString(dimNames.size() > 1 ? dimNames[1].as_ref() : keel::StringRef("Variables"), mr);
+        }
         st.field("DimensionNames") = keel::move(dn);
 
         st.field("Description") = Value::fromString(description, mr);
 
         if (varUnits.empty()) {
-            st.field("VariableUnits") = Value::cell(1, 0, mr);
+            st.field("VariableUnits") = cells::create(1, 0, mr);
         } else {
-            Value vu = Value::cell(1, varUnits.size(), mr);
+            Value vu = cells::create(1, varUnits.size(), mr);
+            MutCellView vuv(vu);
             for (keel::usize i = 0; i < varUnits.size(); ++i)
-                vu.cellAt(i) = Value::fromString(varUnits[i], mr);
+                vuv[i] = Value::fromString(varUnits[i], mr);
             st.field("VariableUnits") = keel::move(vu);
         }
 
         if (varDescriptions.empty()) {
-            st.field("VariableDescriptions") = Value::cell(1, 0, mr);
+            st.field("VariableDescriptions") = cells::create(1, 0, mr);
         } else {
-            Value vd = Value::cell(1, varDescriptions.size(), mr);
+            Value vd = cells::create(1, varDescriptions.size(), mr);
+            MutCellView vdv(vd);
             for (keel::usize i = 0; i < varDescriptions.size(); ++i)
-                vd.cellAt(i) = Value::fromString(varDescriptions[i], mr);
+                vdv[i] = Value::fromString(varDescriptions[i], mr);
             st.field("VariableDescriptions") = keel::move(vd);
         }
         return st;

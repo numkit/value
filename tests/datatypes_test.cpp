@@ -12,6 +12,8 @@
 #include <numkit/value/transform.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace {
 
@@ -27,12 +29,12 @@ TEST(DatatypesTest, TextCastsAndStrvcat)
     numkit::Value s = numkit::toString(codes, mr);
     EXPECT_TRUE(s.isString());
     EXPECT_EQ(s.dims().cols(), 3u);
-    EXPECT_EQ(s.stringElem(0u), "65");
-    EXPECT_EQ(s.stringElem(2u), "67");
+    EXPECT_EQ(numkit::strings::elem(s, 0u), "65");
+    EXPECT_EQ(numkit::strings::elem(s, 2u), "67");
 
     numkit::Value emptyStr = numkit::string({}, mr);
     EXPECT_TRUE(emptyStr.isString());
-    EXPECT_EQ(emptyStr.stringElem(0u), "");
+    EXPECT_EQ(numkit::strings::elem(emptyStr, 0u), "");
 
     numkit::Value catArgs[2] = {
         numkit::Value::fromString("", mr),
@@ -68,19 +70,19 @@ TEST(DatatypesTest, ValidateAttributes)
     keel::f64 *md = mat.doubleDataMut();
     md[0] = 1.0; md[1] = 2.0; md[2] = 3.0; md[3] = 4.0;
 
-    numkit::Value cls = numkit::cellFromGrid(
+    numkit::Value cls = numkit::cells::fromGrid(
         1u, 1u, mr,
         [mr](keel::usize, keel::usize) { return numkit::Value::fromString("double", mr); });
 
     const char *okWords[3] = {"2d", "positive", "integer"};
-    numkit::Value okAttrs = numkit::cellFromGrid(
+    numkit::Value okAttrs = numkit::cells::fromGrid(
         1u, 3u, mr,
         [mr, &okWords](keel::usize, keel::usize c) {
             return numkit::Value::fromString(okWords[c], mr);
         });
     EXPECT_NO_THROW(numkit::validateattributes(mat, cls, okAttrs, numkit::Value{}, numkit::Value{}, numkit::Value{}, mr));
 
-    numkit::Value badAttrs = numkit::cellFromGrid(
+    numkit::Value badAttrs = numkit::cells::fromGrid(
         1u, 1u, mr,
         [mr](keel::usize, keel::usize) { return numkit::Value::fromString("vector", mr); });
     EXPECT_ANY_THROW(numkit::validateattributes(mat, cls, badAttrs, numkit::Value{}, numkit::Value{}, numkit::Value{}, mr));
@@ -99,13 +101,13 @@ TEST(DatatypesTest, MakeValidName)
     EXPECT_EQ(s2.toString(), "x99_bottles");
     EXPECT_TRUE(m2.toBool());
 
-    numkit::Value sa = numkit::Value::stringArray(1u, 2u, mr);
-    sa.stringElemSet(0u, "a b");
-    sa.stringElemSet(1u, "ok");
+    numkit::Value sa = numkit::strings::array(1u, 2u, mr);
+    numkit::strings::elemSet(sa, 0u, "a b");
+    numkit::strings::elemSet(sa, 1u, "ok");
     numkit::Value saOut = numkit::makeValidName(sa, {}, mr);
     EXPECT_TRUE(saOut.isString());
-    EXPECT_EQ(saOut.stringElem(0u), "a_b");
-    EXPECT_EQ(saOut.stringElem(1u), "ok");
+    EXPECT_EQ(numkit::strings::elem(saOut, 0u), "a_b");
+    EXPECT_EQ(numkit::strings::elem(saOut, 1u), "ok");
 }
 
 TEST(DatatypesTest, CellConstructorsAndConversions)
@@ -141,13 +143,13 @@ TEST(DatatypesTest, CellConstructorsAndConversions)
     EXPECT_TRUE(nc1.isCell());
     EXPECT_EQ(nc1.dims().rows(), 2u);
     EXPECT_EQ(nc1.dims().cols(), 3u);
-    EXPECT_DOUBLE_EQ(nc1.cellAt(5u).toScalar(), 6.0);
+    EXPECT_DOUBLE_EQ(numkit::cells::at(nc1, 5u).toScalar(), 6.0);
 
     numkit::Value ncDim = numkit::num2cell(mat, numkit::Value::scalar(1.0, mr), mr);
     EXPECT_EQ(ncDim.dims().rows(), 1u);
     EXPECT_EQ(ncDim.dims().cols(), 3u);
-    EXPECT_EQ(ncDim.cellAt(1u).dims().rows(), 2u);
-    EXPECT_DOUBLE_EQ(ncDim.cellAt(1u).doubleData()[1], 4.0);
+    EXPECT_EQ(numkit::cells::at(ncDim, 1u).dims().rows(), 2u);
+    EXPECT_DOUBLE_EQ(numkit::cells::at(ncDim, 1u).doubleData()[1], 4.0);
 
     numkit::Value back = numkit::cell2mat(ncDim, mr);
     EXPECT_EQ(back.dims().rows(), 2u);
@@ -161,7 +163,7 @@ TEST(DatatypesTest, CellConstructorsAndConversions)
     numkit::Value m2c = numkit::mat2cell(mat, rSizes, cSizes, mr);
     EXPECT_EQ(m2c.dims().rows(), 2u);
     EXPECT_EQ(m2c.dims().cols(), 2u);
-    EXPECT_EQ(m2c.cellAt(2u).dims().cols(), 2u);
+    EXPECT_EQ(numkit::cells::at(m2c, 2u).dims().cols(), 2u);
     EXPECT_DOUBLE_EQ(numkit::cell2mat(m2c, mr).doubleData()[4], 5.0);
 
     numkit::Value charMat = numkit::Value::matrix(2u, 4u, numkit::ValueType::CHAR, mr);
@@ -171,8 +173,8 @@ TEST(DatatypesTest, CellConstructorsAndConversions)
             charMat.charDataMut()[r + c * 2u] = rowsTxt[r][c];
     numkit::Value cs = numkit::cellstr(charMat, mr);
     EXPECT_TRUE(numkit::iscellstr(cs, mr).toBool());
-    EXPECT_EQ(cs.cellAt(0u).toString(), "hi");
-    EXPECT_EQ(cs.cellAt(1u).toString(), "bye");
+    EXPECT_EQ(numkit::cells::at(cs, 0u).toString(), "hi");
+    EXPECT_EQ(numkit::cells::at(cs, 1u).toString(), "bye");
     EXPECT_FALSE(numkit::iscellstr(mat, mr).toBool());
 }
 
@@ -184,9 +186,9 @@ TEST(DatatypesTest, StructConstructionOrderAndChains)
     EXPECT_TRUE(emptySt.isStruct());
     EXPECT_EQ(numkit::fieldnames(emptySt, mr).numel(), 0u);
 
-    numkit::Value vals = numkit::Value::cell(1u, 2u, mr);
-    vals.cellAt(0u) = numkit::Value::scalar(10.0, mr);
-    vals.cellAt(1u) = numkit::Value::scalar(20.0, mr);
+    numkit::Value vals = numkit::cells::create(1u, 2u, mr);
+    numkit::cells::atMut(vals, 0u) = numkit::Value::scalar(10.0, mr);
+    numkit::cells::atMut(vals, 1u) = numkit::Value::scalar(20.0, mr);
     numkit::Value nv[4] = {
         numkit::Value::fromString("zeta", mr), vals,
         numkit::Value::fromString("alpha", mr), numkit::Value::scalar(99.0, mr),
@@ -197,8 +199,8 @@ TEST(DatatypesTest, StructConstructionOrderAndChains)
     EXPECT_TRUE(numkit::isfield(sArr, "alpha", mr).toBool());
     EXPECT_FALSE(numkit::isfield(sArr, "missing", mr).toBool());
 
-    numkit::Value subIdx = numkit::Value::cell(1u, 1u, mr);
-    subIdx.cellAt(0u) = numkit::Value::scalar(2.0, mr);
+    numkit::Value subIdx = numkit::cells::create(1u, 1u, mr);
+    numkit::cells::atMut(subIdx, 0u) = numkit::Value::scalar(2.0, mr);
     numkit::Value getArgs[2] = {subIdx, numkit::Value::fromString("zeta", mr)};
     EXPECT_DOUBLE_EQ(numkit::getfieldChain(sArr, keel::ArrayRef<numkit::Value>(getArgs, 2u), mr).toScalar(), 20.0);
 
@@ -209,8 +211,8 @@ TEST(DatatypesTest, StructConstructionOrderAndChains)
     numkit::Value ordOuts[2];
     numkit::orderfields(sArr, numkit::Value{}, keel::MutArrayRef<numkit::Value>(ordOuts, 2u), mr);
     numkit::Value fns = numkit::fieldnames(ordOuts[0], mr);
-    EXPECT_EQ(fns.cellAt(0u).toString(), "alpha");
-    EXPECT_EQ(fns.cellAt(1u).toString(), "zeta");
+    EXPECT_EQ(numkit::cells::at(fns, 0u).toString(), "alpha");
+    EXPECT_EQ(numkit::cells::at(fns, 1u).toString(), "zeta");
     EXPECT_DOUBLE_EQ(ordOuts[1].doubleData()[0], 2.0);
     EXPECT_DOUBLE_EQ(ordOuts[1].doubleData()[1], 1.0);
 
@@ -219,9 +221,9 @@ TEST(DatatypesTest, StructConstructionOrderAndChains)
     EXPECT_EQ(sc.dims().rows(), 2u);
     EXPECT_EQ(sc.dims().cols(), 1u);
     EXPECT_EQ(sc.dims().dim(2), 2u);
-    EXPECT_DOUBLE_EQ(sc.cellAt(0u).toScalar(), 99.0);
-    EXPECT_DOUBLE_EQ(sc.cellAt(1u).toScalar(), 10.0);
-    EXPECT_DOUBLE_EQ(sc.cellAt(3u).toScalar(), 20.0);
+    EXPECT_DOUBLE_EQ(numkit::cells::at(sc, 0u).toScalar(), 99.0);
+    EXPECT_DOUBLE_EQ(numkit::cells::at(sc, 1u).toScalar(), 10.0);
+    EXPECT_DOUBLE_EQ(numkit::cells::at(sc, 3u).toScalar(), 20.0);
 
     numkit::Value roundTrip = numkit::cell2struct(sc, fns, numkit::Value::scalar(1.0, mr), mr);
     EXPECT_TRUE(roundTrip.isStructArray());
@@ -253,7 +255,7 @@ TEST(DatatypesTest, StorageViewsAndRealNumericVisitor)
     keel::mem_copy(mbv.data(), bv.data(), 6u);
     EXPECT_EQ(c.int16Data()[2u], keel::i16{33});
 
-    numkit::Value cellVal = numkit::Value::cell(1u, 1u, mr);
+    numkit::Value cellVal = numkit::cells::create(1u, 1u, mr);
     EXPECT_FALSE(numkit::visitRealNumericMut(cellVal, [](auto) {}));
 }
 
@@ -421,9 +423,9 @@ TEST(DatatypesTest, ContainersDictionaryAndMap)
     EXPECT_FALSE(numkit::containers::isconfigured(emptyDict, mr).toBool());
     EXPECT_EQ(numkit::containers::count(emptyDict), 0u);
 
-    numkit::Value kArr = numkit::Value::stringArray(1u, 2u, mr);
-    kArr.stringElemSet(0u, "beta");
-    kArr.stringElemSet(1u, "alpha");
+    numkit::Value kArr = numkit::strings::array(1u, 2u, mr);
+    numkit::strings::elemSet(kArr, 0u, "beta");
+    numkit::strings::elemSet(kArr, 1u, "alpha");
     const keel::f64 vRaw[2] = {20.0, 10.0};
     numkit::Value vArr = numkit::fromRow(keel::ArrayRef<keel::f64>(vRaw, 2u), mr);
 
@@ -467,37 +469,37 @@ TEST(DatatypesTest, ContainersDictionaryAndMap)
     EXPECT_EQ(numkit::containers::count(m), 3u);
     numkit::Value mKeys = numkit::containers::keys(m, mr);
     EXPECT_TRUE(mKeys.isCell());
-    EXPECT_EQ(mKeys.cellAt(0u).toString(), "alpha");
-    EXPECT_EQ(mKeys.cellAt(1u).toString(), "beta");
-    EXPECT_EQ(mKeys.cellAt(2u).toString(), "gamma");
+    EXPECT_EQ(numkit::cells::at(mKeys, 0u).toString(), "alpha");
+    EXPECT_EQ(numkit::cells::at(mKeys, 1u).toString(), "beta");
+    EXPECT_EQ(numkit::cells::at(mKeys, 2u).toString(), "gamma");
 }
 
 TEST(DatatypesTest, SelfChildCopyAndMoveAssignment)
 {
     keel::Allocator *mr = keel::default_allocator();
 
-    // Unique ownership (refcount == 1): copy-assigning an element of `*this` onto `*this`.
-    numkit::Value cUnique = numkit::Value::cell(1u, 1u, mr);
-    cUnique.cellAt(0u) = numkit::Value::scalar(42.0, mr);
-    cUnique = cUnique.cellAt(0u);
+    // Unique ownership (refcount == 1): copy-assigning an element of `v` onto `v`.
+    numkit::Value cUnique = numkit::cells::create(1u, 1u, mr);
+    numkit::cells::atMut(cUnique, 0u) = numkit::Value::scalar(42.0, mr);
+    cUnique = numkit::cells::at(cUnique, 0u);
     ASSERT_TRUE(cUnique.isScalar() && cUnique.type() == numkit::ValueType::DOUBLE);
     EXPECT_DOUBLE_EQ(cUnique.toScalar(), 42.0);
 
-    // Shared ownership (refcount == 2 -> COW detach): non-const cellAt() detaches to refcount 1
-    // right before operator= releases `*this`, which used to destroy the source element.
-    numkit::Value cShared = numkit::Value::cell(1u, 1u, mr);
-    cShared.cellAt(0u) = numkit::Value::fromString("ok", mr);
+    // Shared ownership (refcount == 2 -> COW detach): MutCellView / atMut detaches to refcount 1
+    // right before operator= releases `cShared`, which used to destroy the source element.
+    numkit::Value cShared = numkit::cells::create(1u, 1u, mr);
+    numkit::cells::atMut(cShared, 0u) = numkit::Value::fromString("ok", mr);
     numkit::Value alias = cShared;
-    cShared = cShared.cellAt(0u);
+    cShared = numkit::cells::atMut(cShared, 0u);
     ASSERT_TRUE(cShared.isChar());
     EXPECT_EQ(cShared.toString(), "ok");
     ASSERT_TRUE(alias.isCell());
-    EXPECT_EQ(alias.cellAt(0u).toString(), "ok");
+    EXPECT_EQ(numkit::cells::at(alias, 0u).toString(), "ok");
 
-    // Move-assigning a child element out of `*this` onto `*this`.
-    numkit::Value cMove = numkit::Value::cell(1u, 1u, mr);
-    cMove.cellAt(0u) = numkit::Value::scalar(99.0, mr);
-    cMove = keel::move(cMove.cellAt(0u));
+    // Move-assigning a child element out of `v` onto `v`.
+    numkit::Value cMove = numkit::cells::create(1u, 1u, mr);
+    numkit::cells::atMut(cMove, 0u) = numkit::Value::scalar(99.0, mr);
+    cMove = keel::move(numkit::cells::atMut(cMove, 0u));
     ASSERT_TRUE(cMove.isScalar() && cMove.type() == numkit::ValueType::DOUBLE);
     EXPECT_DOUBLE_EQ(cMove.toScalar(), 99.0);
 }
