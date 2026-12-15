@@ -62,8 +62,8 @@ TEST(TextFormatTest, ParseReadSizeAndSscanf)
 
     EXPECT_EQ(outs[0].dims().rows(), 2u);
     EXPECT_EQ(outs[0].dims().cols(), 2u);
-    EXPECT_DOUBLE_EQ(outs[0].doubleData()[0], 10.0);
-    EXPECT_DOUBLE_EQ(outs[0].doubleData()[3], 40.0);
+    EXPECT_DOUBLE_EQ(outs[0].data<keel::f64>()[0], 10.0);
+    EXPECT_DOUBLE_EQ(outs[0].data<keel::f64>()[3], 40.0);
     EXPECT_DOUBLE_EQ(outs[1].toScalar(), 4.0);
 }
 
@@ -86,8 +86,8 @@ TEST(TextFormatTest, ScanfMixedTokensAndStringOutput)
     numkit::sscanf(inArgs, outs, mr);
     EXPECT_EQ(outs[0].type(), numkit::ValueType::DOUBLE);
     EXPECT_EQ(outs[0].numel(), 6u);
-    EXPECT_DOUBLE_EQ(outs[0].doubleData()[0], 97.0);
-    EXPECT_DOUBLE_EQ(outs[0].doubleData()[5], 3.5);
+    EXPECT_DOUBLE_EQ(outs[0].data<keel::f64>()[0], 97.0);
+    EXPECT_DOUBLE_EQ(outs[0].data<keel::f64>()[5], 3.5);
     EXPECT_DOUBLE_EQ(outs[1].toScalar(), 6.0);
 }
 

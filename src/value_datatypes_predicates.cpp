@@ -22,6 +22,7 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 namespace {
@@ -97,11 +98,11 @@ Value isnan(const Value &x, keel::Allocator *mr)
     auto r = createLike(x, ValueType::LOGICAL, p);
     const keel::usize n = x.numel();
     if (n == 0u) return r;
-    if (x.type() == ValueType::COMPLEX)             keel::vmath::is_nan_mask<keel::c64>(x.complexData(), r.logicalDataMut(), n);
-    else if (x.type() == ValueType::COMPLEX_SINGLE) keel::vmath::is_nan_mask<keel::c32>(x.complexSingleData(), r.logicalDataMut(), n);
-    else if (x.type() == ValueType::DOUBLE)         keel::vmath::is_nan_mask<keel::f64>(x.doubleData(), r.logicalDataMut(), n);
-    else if (x.type() == ValueType::SINGLE)         keel::vmath::is_nan_mask<keel::f32>(x.singleData(), r.logicalDataMut(), n);
-    else keel::mem_zero(r.logicalDataMut(), n);
+    if (x.type() == ValueType::COMPLEX)             keel::vmath::is_nan_mask<keel::c64>(x.data<keel::c64>(), r.logicalSpanMut().data(), n);
+    else if (x.type() == ValueType::COMPLEX_SINGLE) keel::vmath::is_nan_mask<keel::c32>(x.data<keel::c32>(), r.logicalSpanMut().data(), n);
+    else if (x.type() == ValueType::DOUBLE)         keel::vmath::is_nan_mask<keel::f64>(x.data<keel::f64>(), r.logicalSpanMut().data(), n);
+    else if (x.type() == ValueType::SINGLE)         keel::vmath::is_nan_mask<keel::f32>(x.data<keel::f32>(), r.logicalSpanMut().data(), n);
+    else keel::mem_zero(r.logicalSpanMut().data(), n);
     return r;
 }
 
@@ -116,11 +117,11 @@ Value isinf(const Value &x, keel::Allocator *mr)
     auto r = createLike(x, ValueType::LOGICAL, p);
     const keel::usize n = x.numel();
     if (n == 0u) return r;
-    if (x.type() == ValueType::COMPLEX)             keel::vmath::is_inf_mask<keel::c64>(x.complexData(), r.logicalDataMut(), n);
-    else if (x.type() == ValueType::COMPLEX_SINGLE) keel::vmath::is_inf_mask<keel::c32>(x.complexSingleData(), r.logicalDataMut(), n);
-    else if (x.type() == ValueType::DOUBLE)         keel::vmath::is_inf_mask<keel::f64>(x.doubleData(), r.logicalDataMut(), n);
-    else if (x.type() == ValueType::SINGLE)         keel::vmath::is_inf_mask<keel::f32>(x.singleData(), r.logicalDataMut(), n);
-    else keel::mem_zero(r.logicalDataMut(), n);
+    if (x.type() == ValueType::COMPLEX)             keel::vmath::is_inf_mask<keel::c64>(x.data<keel::c64>(), r.logicalSpanMut().data(), n);
+    else if (x.type() == ValueType::COMPLEX_SINGLE) keel::vmath::is_inf_mask<keel::c32>(x.data<keel::c32>(), r.logicalSpanMut().data(), n);
+    else if (x.type() == ValueType::DOUBLE)         keel::vmath::is_inf_mask<keel::f64>(x.data<keel::f64>(), r.logicalSpanMut().data(), n);
+    else if (x.type() == ValueType::SINGLE)         keel::vmath::is_inf_mask<keel::f32>(x.data<keel::f32>(), r.logicalSpanMut().data(), n);
+    else keel::mem_zero(r.logicalSpanMut().data(), n);
     return r;
 }
 
@@ -135,11 +136,11 @@ Value isfinite(const Value &x, keel::Allocator *mr)
     auto r = createLike(x, ValueType::LOGICAL, p);
     const keel::usize n = x.numel();
     if (n == 0u) return r;
-    if (x.type() == ValueType::COMPLEX)             keel::vmath::is_finite_mask<keel::c64>(x.complexData(), r.logicalDataMut(), n);
-    else if (x.type() == ValueType::COMPLEX_SINGLE) keel::vmath::is_finite_mask<keel::c32>(x.complexSingleData(), r.logicalDataMut(), n);
-    else if (x.type() == ValueType::DOUBLE)         keel::vmath::is_finite_mask<keel::f64>(x.doubleData(), r.logicalDataMut(), n);
-    else if (x.type() == ValueType::SINGLE)         keel::vmath::is_finite_mask<keel::f32>(x.singleData(), r.logicalDataMut(), n);
-    else keel::mem_set(r.logicalDataMut(), 1, n);
+    if (x.type() == ValueType::COMPLEX)             keel::vmath::is_finite_mask<keel::c64>(x.data<keel::c64>(), r.logicalSpanMut().data(), n);
+    else if (x.type() == ValueType::COMPLEX_SINGLE) keel::vmath::is_finite_mask<keel::c32>(x.data<keel::c32>(), r.logicalSpanMut().data(), n);
+    else if (x.type() == ValueType::DOUBLE)         keel::vmath::is_finite_mask<keel::f64>(x.data<keel::f64>(), r.logicalSpanMut().data(), n);
+    else if (x.type() == ValueType::SINGLE)         keel::vmath::is_finite_mask<keel::f32>(x.data<keel::f32>(), r.logicalSpanMut().data(), n);
+    else keel::mem_set(r.logicalSpanMut().data(), 1, n);
     return r;
 }
 
@@ -157,7 +158,7 @@ Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
     if (x.isString()) {
         auto r = createLike(x, ValueType::LOGICAL, p);
         if (n == 0u) return r;
-        keel::u8 *out = r.logicalDataMut();
+        keel::u8 *out = r.logicalSpanMut().data();
         if (!have_ind) {
             for (keel::usize i = 0u; i < n; ++i)
                 out[i] = strings::isMissing(x, i) ? 1u : 0u;
@@ -185,7 +186,7 @@ Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
     if (x.isCell()) {
         auto r = createLike(x, ValueType::LOGICAL, p);
         if (n == 0u) return r;
-        keel::u8 *out = r.logicalDataMut();
+        keel::u8 *out = r.logicalSpanMut().data();
         for (keel::usize i = 0u; i < n; ++i) {
             if (!cells::at(x, i).isChar())
                 throw Error("ismissing: cell array input must be a cell array of character vectors",
@@ -214,27 +215,27 @@ Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
     auto r = createLike(x, ValueType::LOGICAL, p);
     if (n == 0u) return r;
 
-    keel::u8 *out = r.logicalDataMut();
+    keel::u8 *out = r.logicalSpanMut().data();
     keel::ArenaTemp scratch = keel::get_scratch(p);
     keel::Array<keel::f64> ind_vals(scratch.allocator());
     if (have_ind) {
         ind_vals.reserve(indicator.numel());
-        const keel::ArrayRef<keel::f64> iv = indicator.viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> iv = coerce::viewDouble(indicator, scratch);
         for (keel::f64 v : iv) ind_vals.push_back(v);
     }
     const bool float_class = typeHasMissing(x.type());
     if (!have_ind) {
         if (float_class) {
-            if (x.type() == ValueType::DOUBLE)              keel::vmath::is_nan_mask<keel::f64>(x.doubleData(), out, n);
-            else if (x.type() == ValueType::SINGLE)         keel::vmath::is_nan_mask<keel::f32>(x.singleData(), out, n);
-            else if (x.type() == ValueType::COMPLEX)        keel::vmath::is_nan_mask<keel::c64>(x.complexData(), out, n);
-            else                                            keel::vmath::is_nan_mask<keel::c32>(x.complexSingleData(), out, n);
+            if (x.type() == ValueType::DOUBLE)              keel::vmath::is_nan_mask<keel::f64>(x.data<keel::f64>(), out, n);
+            else if (x.type() == ValueType::SINGLE)         keel::vmath::is_nan_mask<keel::f32>(x.data<keel::f32>(), out, n);
+            else if (x.type() == ValueType::COMPLEX)        keel::vmath::is_nan_mask<keel::c64>(x.data<keel::c64>(), out, n);
+            else                                            keel::vmath::is_nan_mask<keel::c32>(x.data<keel::c32>(), out, n);
         } else {
             keel::fill(out, out + n, keel::u8{0u});
         }
         return r;
     }
-    const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
     for (keel::usize i = 0u; i < n; ++i) {
         const keel::f64 xi = xv[i];
         const bool xi_nan = keel::is_nan(xi);
@@ -285,12 +286,12 @@ Value anymissing(const Value &x, keel::Allocator *mr)
     if (!typeHasMissing(x.type()))
         return Value::logicalScalar(false, p);
     if (x.type() == ValueType::DOUBLE)
-        return Value::logicalScalar(keel::vmath::any_nan<keel::f64>(x.doubleData(), n), p);
+        return Value::logicalScalar(keel::vmath::any_nan<keel::f64>(x.data<keel::f64>(), n), p);
     if (x.type() == ValueType::SINGLE)
-        return Value::logicalScalar(keel::vmath::any_nan<keel::f32>(x.singleData(), n), p);
+        return Value::logicalScalar(keel::vmath::any_nan<keel::f32>(x.data<keel::f32>(), n), p);
     if (x.type() == ValueType::COMPLEX)
-        return Value::logicalScalar(keel::vmath::any_nan<keel::c64>(x.complexData(), n), p);
-    return Value::logicalScalar(keel::vmath::any_nan<keel::c32>(x.complexSingleData(), n), p);
+        return Value::logicalScalar(keel::vmath::any_nan<keel::c64>(x.data<keel::c64>(), n), p);
+    return Value::logicalScalar(keel::vmath::any_nan<keel::c32>(x.data<keel::c32>(), n), p);
 }
 
 Value isvector(const Value &x, keel::Allocator *mr)
@@ -326,7 +327,7 @@ void isuniform(const Value &x, keel::MutArrayRef<Value> outs, keel::Allocator *m
     auto makeStep = [&](bool ok, keel::f64 stepVal) -> Value {
         if (isSingle) {
             Value v = Value::matrix(1u, 1u, ValueType::SINGLE, mr);
-            v.singleDataMut()[0] = ok ? keel::as<keel::f32>(stepVal) : keel::kNaNF;
+            v.dataMut<keel::f32>()[0] = ok ? keel::as<keel::f32>(stepVal) : keel::kNaNF;
             return v;
         }
         return Value::scalar(ok ? stepVal : keel::kNaN, mr);
@@ -363,11 +364,11 @@ void isuniform(const Value &x, keel::MutArrayRef<Value> outs, keel::Allocator *m
 
     if (isSingle) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto pv = x.viewSingle(scratch);
+        const auto pv = coerce::viewSingle(x, scratch);
         checkUniform(pv.data(), keel::Limits<keel::f32>::kEpsilon);
     } else {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto pv = x.viewDouble(scratch);
+        const auto pv = coerce::viewDouble(x, scratch);
         checkUniform(pv.data(), keel::Limits<keel::f64>::kEpsilon);
     }
 }
@@ -378,17 +379,17 @@ Value allfinite(const Value &x, keel::Allocator *mr)
     if (x.isEmpty()) return Value::logicalScalar(true, mr);
     if (x.isScalar()) {
         if (x.isComplex()) {
-            const auto c = x.toComplex();
+            const auto c = coerce::toComplex(x);
             return Value::logicalScalar(keel::is_finite(c.real()) && keel::is_finite(c.imag()), mr);
         }
         if (x.type() == ValueType::DOUBLE) return Value::logicalScalar(keel::is_finite(x.toScalar()), mr);
-        if (x.type() == ValueType::SINGLE) return Value::logicalScalar(keel::is_finite(x.singleData()[0]), mr);
+        if (x.type() == ValueType::SINGLE) return Value::logicalScalar(keel::is_finite(x.data<keel::f32>()[0]), mr);
         return Value::logicalScalar(true, mr);
     }
-    if (x.type() == ValueType::COMPLEX)        return Value::logicalScalar(keel::vmath::all_finite<keel::c64>(x.complexData(), x.numel()), mr);
-    if (x.type() == ValueType::COMPLEX_SINGLE) return Value::logicalScalar(keel::vmath::all_finite<keel::c32>(x.complexSingleData(), x.numel()), mr);
-    if (x.type() == ValueType::DOUBLE)         return Value::logicalScalar(keel::vmath::all_finite<keel::f64>(x.doubleData(), x.numel()), mr);
-    if (x.type() == ValueType::SINGLE)         return Value::logicalScalar(keel::vmath::all_finite<keel::f32>(x.singleData(), x.numel()), mr);
+    if (x.type() == ValueType::COMPLEX)        return Value::logicalScalar(keel::vmath::all_finite<keel::c64>(x.data<keel::c64>(), x.numel()), mr);
+    if (x.type() == ValueType::COMPLEX_SINGLE) return Value::logicalScalar(keel::vmath::all_finite<keel::c32>(x.data<keel::c32>(), x.numel()), mr);
+    if (x.type() == ValueType::DOUBLE)         return Value::logicalScalar(keel::vmath::all_finite<keel::f64>(x.data<keel::f64>(), x.numel()), mr);
+    if (x.type() == ValueType::SINGLE)         return Value::logicalScalar(keel::vmath::all_finite<keel::f32>(x.data<keel::f32>(), x.numel()), mr);
     return Value::logicalScalar(true, mr);
 }
 
@@ -398,17 +399,17 @@ Value anynan(const Value &x, keel::Allocator *mr)
     if (x.isEmpty()) return Value::logicalScalar(false, mr);
     if (x.isScalar()) {
         if (x.isComplex()) {
-            const auto c = x.toComplex();
+            const auto c = coerce::toComplex(x);
             return Value::logicalScalar(keel::is_nan(c.real()) || keel::is_nan(c.imag()), mr);
         }
         if (x.type() == ValueType::DOUBLE) return Value::logicalScalar(keel::is_nan(x.toScalar()), mr);
-        if (x.type() == ValueType::SINGLE) return Value::logicalScalar(keel::is_nan(x.singleData()[0]), mr);
+        if (x.type() == ValueType::SINGLE) return Value::logicalScalar(keel::is_nan(x.data<keel::f32>()[0]), mr);
         return Value::logicalScalar(false, mr);
     }
-    if (x.type() == ValueType::COMPLEX)        return Value::logicalScalar(keel::vmath::any_nan<keel::c64>(x.complexData(), x.numel()), mr);
-    if (x.type() == ValueType::COMPLEX_SINGLE) return Value::logicalScalar(keel::vmath::any_nan<keel::c32>(x.complexSingleData(), x.numel()), mr);
-    if (x.type() == ValueType::DOUBLE)         return Value::logicalScalar(keel::vmath::any_nan<keel::f64>(x.doubleData(), x.numel()), mr);
-    if (x.type() == ValueType::SINGLE)         return Value::logicalScalar(keel::vmath::any_nan<keel::f32>(x.singleData(), x.numel()), mr);
+    if (x.type() == ValueType::COMPLEX)        return Value::logicalScalar(keel::vmath::any_nan<keel::c64>(x.data<keel::c64>(), x.numel()), mr);
+    if (x.type() == ValueType::COMPLEX_SINGLE) return Value::logicalScalar(keel::vmath::any_nan<keel::c32>(x.data<keel::c32>(), x.numel()), mr);
+    if (x.type() == ValueType::DOUBLE)         return Value::logicalScalar(keel::vmath::any_nan<keel::f64>(x.data<keel::f64>(), x.numel()), mr);
+    if (x.type() == ValueType::SINGLE)         return Value::logicalScalar(keel::vmath::any_nan<keel::f32>(x.data<keel::f32>(), x.numel()), mr);
     return Value::logicalScalar(false, mr);
 }
 

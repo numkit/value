@@ -24,6 +24,7 @@
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 
@@ -111,11 +112,11 @@ sortRowsComplexImpl(const Value &x, ValueType vt, const C *data,
 
     auto out = Value::matrixUninit(R, ncols, vt, mr);
     C *outPtr = (vt == ValueType::COMPLEX_SINGLE)
-        ? reinterpret_cast<C *>(out.complexSingleDataMut())
-        : reinterpret_cast<C *>(out.complexDataMut());
+        ? reinterpret_cast<C *>(out.dataMut<keel::c32>())
+        : reinterpret_cast<C *>(out.dataMut<keel::c64>());
     tensor_detail::gatherRowsColMajor(data, R, ncols, perm.data(), R, outPtr);
     auto idx = Value::matrixUninit(R, 1u, ValueType::DOUBLE, mr);
-    keel::f64 *id = idx.doubleDataMut();
+    keel::f64 *id = idx.dataMut<keel::f64>();
     for (keel::usize i = 0u; i < R; ++i)
         id[i] = keel::index_0_to_1_f64(perm[i]);
     return keel::make_tuple(keel::move(out), keel::move(idx));
@@ -182,7 +183,7 @@ sortRowsTextImpl(const Value &x, const keel::i32 *colsIn, keel::usize nColsIn,
         }
     }
     auto idx = Value::matrixUninit(R, 1u, ValueType::DOUBLE, mr);
-    keel::f64 *id = idx.doubleDataMut();
+    keel::f64 *id = idx.dataMut<keel::f64>();
     for (keel::usize i = 0u; i < R; ++i) id[i] = keel::index_0_to_1_f64(perm[i]);
     return keel::make_tuple(keel::move(out), keel::move(idx));
 }
@@ -194,10 +195,10 @@ sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols,
     validateSortRowsArgs(x, cols, nCols);
 
     if (x.type() == ValueType::COMPLEX_SINGLE)
-        return sortRowsComplexImpl(x, ValueType::COMPLEX_SINGLE, x.complexSingleData(),
+        return sortRowsComplexImpl(x, ValueType::COMPLEX_SINGLE, x.data<keel::c32>(),
                                    cols, nCols, nanPlace, cmpMethod, mr);
     if (x.type() == ValueType::COMPLEX)
-        return sortRowsComplexImpl(x, ValueType::COMPLEX, x.complexData(),
+        return sortRowsComplexImpl(x, ValueType::COMPLEX, x.data<keel::c64>(),
                                    cols, nCols, nanPlace, cmpMethod, mr);
 
     if (x.type() == ValueType::STRING || x.type() == ValueType::CELL)
@@ -283,18 +284,18 @@ sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols,
                 const bool nanFirst = (nanPlace == NanPlace::Auto) ? desc : (nanPlace == NanPlace::First);
                 const keel::usize colOff = cIdx * R;
                 switch (vt) {
-                case ValueType::DOUBLE:  encodeFloatCol(x.doubleData() + colOff, desc, nanFirst); break;
-                case ValueType::SINGLE:  encodeFloatCol(x.singleData() + colOff, desc, nanFirst); break;
-                case ValueType::INT8:    encodeSignedCol(x.int8Data() + colOff, desc); break;
-                case ValueType::INT16:   encodeSignedCol(x.int16Data() + colOff, desc); break;
-                case ValueType::INT32:   encodeSignedCol(x.int32Data() + colOff, desc); break;
-                case ValueType::INT64:   encodeSignedCol(x.int64Data() + colOff, desc); break;
-                case ValueType::UINT8:   encodeUnsignedCol(x.uint8Data() + colOff, desc); break;
-                case ValueType::UINT16:  encodeUnsignedCol(x.uint16Data() + colOff, desc); break;
-                case ValueType::UINT32:  encodeUnsignedCol(x.uint32Data() + colOff, desc); break;
-                case ValueType::UINT64:  encodeUnsignedCol(x.uint64Data() + colOff, desc); break;
-                case ValueType::LOGICAL: encodeUnsignedCol(x.logicalData() + colOff, desc); break;
-                case ValueType::CHAR:    encodeUnsignedCol(x.charData() + colOff, desc); break;
+                case ValueType::DOUBLE:  encodeFloatCol(x.data<keel::f64>() + colOff, desc, nanFirst); break;
+                case ValueType::SINGLE:  encodeFloatCol(x.data<keel::f32>() + colOff, desc, nanFirst); break;
+                case ValueType::INT8:    encodeSignedCol(x.data<keel::i8>() + colOff, desc); break;
+                case ValueType::INT16:   encodeSignedCol(x.data<keel::i16>() + colOff, desc); break;
+                case ValueType::INT32:   encodeSignedCol(x.data<keel::i32>() + colOff, desc); break;
+                case ValueType::INT64:   encodeSignedCol(x.data<keel::i64>() + colOff, desc); break;
+                case ValueType::UINT8:   encodeUnsignedCol(x.data<keel::u8>() + colOff, desc); break;
+                case ValueType::UINT16:  encodeUnsignedCol(x.data<keel::u16>() + colOff, desc); break;
+                case ValueType::UINT32:  encodeUnsignedCol(x.data<keel::u32>() + colOff, desc); break;
+                case ValueType::UINT64:  encodeUnsignedCol(x.data<keel::u64>() + colOff, desc); break;
+                case ValueType::LOGICAL: encodeUnsignedCol(x.logicalSpan().data() + colOff, desc); break;
+                case ValueType::CHAR:    encodeUnsignedCol(x.data<char>() + colOff, desc); break;
                 default: break;
                 }
                 keel::radix_sort_by_key<keel::u64, keel::usize>(
@@ -345,17 +346,17 @@ sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols,
             case ValueType::UINT64:  gatherNum(keel::u64{}); break;
             case ValueType::LOGICAL:
                 sorted = Value::matrixUninit(R, C, ValueType::LOGICAL, mr);
-                gatherTypedFast(x.logicalData(), sorted.logicalDataMut());
+                gatherTypedFast(x.logicalSpan().data(), sorted.logicalSpanMut().data());
                 break;
             case ValueType::CHAR:
                 sorted = Value::matrixUninit(R, C, ValueType::CHAR, mr);
-                gatherTypedFast(x.charData(), sorted.charDataMut());
+                gatherTypedFast(x.data<char>(), sorted.dataMut<char>());
                 break;
             default: break;
             }
         }
         auto idx = Value::matrixUninit(R, 1u, ValueType::DOUBLE, mr);
-        keel::f64 *id = idx.doubleDataMut();
+        keel::f64 *id = idx.dataMut<keel::f64>();
         keel::parallel_for(R, 32768u, [&](keel::usize beg, keel::usize end) noexcept {
             for (keel::usize i = beg; i < end; ++i)
                 id[i] = keel::index_0_to_1_f64(perm[i]);
@@ -387,7 +388,7 @@ sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols,
         nKeys = C;
     }
 
-    const keel::f64 *md = m.doubleData();
+    const keel::f64 *md = m.data<keel::f64>();
     keel::stable_sort(perm.data(), R,
         [md, R, C, keysPtr, nKeys, nanPlace, useAbs](keel::usize a, keel::usize b) noexcept {
             for (keel::usize k = 0u; k < nKeys; ++k) {
@@ -439,20 +440,20 @@ sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols,
         case ValueType::UINT64:  gatherTyped(keel::u64{}); break;
         case ValueType::LOGICAL:
             sorted = Value::matrixUninit(R, C, ValueType::LOGICAL, mr);
-            tensor_detail::gatherRowsColMajor(x.logicalData(), R, C, perm.data(), R, sorted.logicalDataMut());
+            tensor_detail::gatherRowsColMajor(x.logicalSpan().data(), R, C, perm.data(), R, sorted.logicalSpanMut().data());
             break;
         case ValueType::CHAR:
             sorted = Value::matrixUninit(R, C, ValueType::CHAR, mr);
-            tensor_detail::gatherRowsColMajor(x.charData(), R, C, perm.data(), R, sorted.charDataMut());
+            tensor_detail::gatherRowsColMajor(x.data<char>(), R, C, perm.data(), R, sorted.dataMut<char>());
             break;
         default:
             sorted = Value::matrixUninit(R, C, ValueType::DOUBLE, mr);
-            tensor_detail::gatherRowsColMajor(md, R, C, perm.data(), R, sorted.doubleDataMut());
+            tensor_detail::gatherRowsColMajor(md, R, C, perm.data(), R, sorted.dataMut<keel::f64>());
             break;
         }
     }
     auto idx = Value::matrixUninit(R, 1u, ValueType::DOUBLE, mr);
-    keel::f64 *id = idx.doubleDataMut();
+    keel::f64 *id = idx.dataMut<keel::f64>();
     for (keel::usize i = 0u; i < R; ++i)
         id[i] = keel::index_0_to_1_f64(perm[i]);
     return keel::make_tuple(keel::move(sorted), keel::move(idx));
@@ -603,20 +604,20 @@ keel::Tuple<Value, Value> topkrowsImpl(
         for (keel::usize i = 0u; i < kk; ++i) perm[i] = i;
     } else if (x.type() == ValueType::COMPLEX_SINGLE) {
         topkrowsPermComplex(
-            x.complexSingleData(), m, n, kk,
+            x.data<keel::c32>(), m, n, kk,
             keel::ArrayRef<keel::usize>(cols.data(), cols.size()),
             keel::ArrayRef<keel::u8>(desc.data(), desc.size()),
             isReal, perm.data(), scratch.allocator());
     } else if (x.isComplex() || isAbs) {
         const bool compareRealFirst = isReal || (isAuto && !x.isComplex());
-        const keel::ArrayRef<keel::c64> acv = x.viewComplex(scratch);
+        const keel::ArrayRef<keel::c64> acv = coerce::viewComplex(x, scratch);
         topkrowsPermComplex(
             acv.data(), m, n, kk,
             keel::ArrayRef<keel::usize>(cols.data(), cols.size()),
             keel::ArrayRef<keel::u8>(desc.data(), desc.size()),
             compareRealFirst, perm.data(), scratch.allocator());
     } else {
-        const keel::ArrayRef<keel::f64> av = x.viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> av = coerce::viewDouble(x, scratch);
         topkrowsPermF64(
             av.data(), m, n, kk,
             keel::ArrayRef<keel::usize>(cols.data(), cols.size()),
@@ -627,23 +628,23 @@ keel::Tuple<Value, Value> topkrowsImpl(
     if (n > 0u) {
         const keel::usize *idxPtr = perm.data();
         switch (x.type()) {
-        case ValueType::DOUBLE:         tensor_detail::gatherRowsColMajor(x.doubleData(),        m, n, idxPtr, kk, out.doubleDataMut());        break;
-        case ValueType::SINGLE:         tensor_detail::gatherRowsColMajor(x.singleData(),        m, n, idxPtr, kk, out.singleDataMut());        break;
-        case ValueType::UINT8:          tensor_detail::gatherRowsColMajor(x.uint8Data(),         m, n, idxPtr, kk, out.uint8DataMut());         break;
-        case ValueType::UINT16:         tensor_detail::gatherRowsColMajor(x.uint16Data(),        m, n, idxPtr, kk, out.uint16DataMut());        break;
-        case ValueType::UINT32:         tensor_detail::gatherRowsColMajor(x.uint32Data(),        m, n, idxPtr, kk, out.uint32DataMut());        break;
-        case ValueType::UINT64:         tensor_detail::gatherRowsColMajor(x.uint64Data(),        m, n, idxPtr, kk, out.uint64DataMut());        break;
-        case ValueType::INT8:           tensor_detail::gatherRowsColMajor(x.int8Data(),          m, n, idxPtr, kk, out.int8DataMut());          break;
-        case ValueType::INT16:          tensor_detail::gatherRowsColMajor(x.int16Data(),         m, n, idxPtr, kk, out.int16DataMut());         break;
-        case ValueType::INT32:          tensor_detail::gatherRowsColMajor(x.int32Data(),         m, n, idxPtr, kk, out.int32DataMut());         break;
-        case ValueType::INT64:          tensor_detail::gatherRowsColMajor(x.int64Data(),         m, n, idxPtr, kk, out.int64DataMut());         break;
-        case ValueType::LOGICAL:        tensor_detail::gatherRowsColMajor(x.logicalData(),       m, n, idxPtr, kk, out.logicalDataMut());       break;
-        case ValueType::COMPLEX:        tensor_detail::gatherRowsColMajor(x.complexData(),       m, n, idxPtr, kk, out.complexDataMut());       break;
-        case ValueType::COMPLEX_SINGLE: tensor_detail::gatherRowsColMajor(x.complexSingleData(), m, n, idxPtr, kk, out.complexSingleDataMut()); break;
-        case ValueType::CHAR:           tensor_detail::gatherRowsColMajor(x.charData(),          m, n, idxPtr, kk, out.charDataMut());          break;
+        case ValueType::DOUBLE:         tensor_detail::gatherRowsColMajor(x.data<keel::f64>(),        m, n, idxPtr, kk, out.dataMut<keel::f64>());        break;
+        case ValueType::SINGLE:         tensor_detail::gatherRowsColMajor(x.data<keel::f32>(),        m, n, idxPtr, kk, out.dataMut<keel::f32>());        break;
+        case ValueType::UINT8:          tensor_detail::gatherRowsColMajor(x.data<keel::u8>(),         m, n, idxPtr, kk, out.dataMut<keel::u8>());         break;
+        case ValueType::UINT16:         tensor_detail::gatherRowsColMajor(x.data<keel::u16>(),        m, n, idxPtr, kk, out.dataMut<keel::u16>());        break;
+        case ValueType::UINT32:         tensor_detail::gatherRowsColMajor(x.data<keel::u32>(),        m, n, idxPtr, kk, out.dataMut<keel::u32>());        break;
+        case ValueType::UINT64:         tensor_detail::gatherRowsColMajor(x.data<keel::u64>(),        m, n, idxPtr, kk, out.dataMut<keel::u64>());        break;
+        case ValueType::INT8:           tensor_detail::gatherRowsColMajor(x.data<keel::i8>(),          m, n, idxPtr, kk, out.dataMut<keel::i8>());          break;
+        case ValueType::INT16:          tensor_detail::gatherRowsColMajor(x.data<keel::i16>(),         m, n, idxPtr, kk, out.dataMut<keel::i16>());         break;
+        case ValueType::INT32:          tensor_detail::gatherRowsColMajor(x.data<keel::i32>(),         m, n, idxPtr, kk, out.dataMut<keel::i32>());         break;
+        case ValueType::INT64:          tensor_detail::gatherRowsColMajor(x.data<keel::i64>(),         m, n, idxPtr, kk, out.dataMut<keel::i64>());         break;
+        case ValueType::LOGICAL:        tensor_detail::gatherRowsColMajor(x.logicalSpan().data(),       m, n, idxPtr, kk, out.logicalSpanMut().data());       break;
+        case ValueType::COMPLEX:        tensor_detail::gatherRowsColMajor(x.data<keel::c64>(),       m, n, idxPtr, kk, out.dataMut<keel::c64>());       break;
+        case ValueType::COMPLEX_SINGLE: tensor_detail::gatherRowsColMajor(x.data<keel::c32>(), m, n, idxPtr, kk, out.dataMut<keel::c32>()); break;
+        case ValueType::CHAR:           tensor_detail::gatherRowsColMajor(x.data<char>(),          m, n, idxPtr, kk, out.dataMut<char>());          break;
         default: {
-            const keel::ArrayRef<keel::f64> av = x.viewDouble(scratch);
-            tensor_detail::gatherRowsColMajor(av.data(), m, n, idxPtr, kk, out.doubleDataMut());
+            const keel::ArrayRef<keel::f64> av = coerce::viewDouble(x, scratch);
+            tensor_detail::gatherRowsColMajor(av.data(), m, n, idxPtr, kk, out.dataMut<keel::f64>());
             break;
         }
         }
@@ -652,7 +653,7 @@ keel::Tuple<Value, Value> topkrowsImpl(
     Value idxVal;
     if (wantIndices) {
         idxVal = Value::matrixUninit(kk, 1u, ValueType::DOUBLE, mr);
-        keel::f64 *id = idxVal.doubleDataMut();
+        keel::f64 *id = idxVal.dataMut<keel::f64>();
         for (keel::usize i = 0u; i < kk; ++i)
             id[i] = keel::as<keel::f64>(perm[i] + 1u);
     }
@@ -704,7 +705,7 @@ void sortrows(const Value &x, keel::ArrayRef<Value> opts, keel::MutArrayRef<Valu
     const keel::usize C = x.dims().cols();
     if (i < opts.size() && !opts[i].isText() && !opts[i].isCell()) {
         if (!opts[i].isEmpty()) {
-            const keel::ArrayRef<keel::f64> cv = opts[i].viewDouble(scratch);
+            const keel::ArrayRef<keel::f64> cv = coerce::viewDouble(opts[i], scratch);
             cols.reserve(cv.size());
             for (keel::usize k = 0u; k < cv.size(); ++k) {
                 const keel::f64 v = cv[k];
@@ -827,7 +828,7 @@ void topkrows(const Value &x, const Value &k, keel::ArrayRef<Value> opts,
     keel::String compMethod = keel::String::from("auto", scratch.allocator());
     keel::usize i = 0u;
     if (i < opts.size() && !opts[i].isText() && !opts[i].isCell()) {
-        const keel::ArrayRef<keel::f64> cv = opts[i].viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> cv = coerce::viewDouble(opts[i], scratch);
         cols.reserve(cv.size());
         for (keel::usize kk = 0u; kk < cv.size(); ++kk) {
             const keel::f64 v = cv[kk];

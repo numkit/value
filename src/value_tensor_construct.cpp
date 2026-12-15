@@ -20,6 +20,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/subscripts.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 
@@ -78,19 +79,19 @@ inline void fillOnes(Value &v, ValueType t)
     const keel::usize n = v.numel();
     if (n == 0u) return;
     switch (t) {
-    case ValueType::DOUBLE:         { auto *p = v.doubleDataMut();        keel::fill(p, p + n, 1.0); break; }
-    case ValueType::SINGLE:         { auto *p = v.singleDataMut();        keel::fill(p, p + n, 1.0f); break; }
-    case ValueType::COMPLEX:        { auto *p = v.complexDataMut();       keel::fill(p, p + n, keel::c64{1.0, 0.0}); break; }
-    case ValueType::COMPLEX_SINGLE: { auto *p = v.complexSingleDataMut(); keel::fill(p, p + n, keel::c32{1.0f, 0.0f}); break; }
-    case ValueType::LOGICAL:        { auto *p = v.logicalDataMut();       keel::fill(p, p + n, keel::u8{1}); break; }
-    case ValueType::INT8:           { auto *p = v.int8DataMut();          keel::fill(p, p + n, keel::i8{1}); break; }
-    case ValueType::INT16:          { auto *p = v.int16DataMut();         keel::fill(p, p + n, keel::i16{1}); break; }
-    case ValueType::INT32:          { auto *p = v.int32DataMut();         keel::fill(p, p + n, keel::i32{1}); break; }
-    case ValueType::INT64:          { auto *p = v.int64DataMut();         keel::fill(p, p + n, keel::i64{1}); break; }
-    case ValueType::UINT8:          { auto *p = v.uint8DataMut();         keel::fill(p, p + n, keel::u8{1}); break; }
-    case ValueType::UINT16:         { auto *p = v.uint16DataMut();        keel::fill(p, p + n, keel::u16{1}); break; }
-    case ValueType::UINT32:         { auto *p = v.uint32DataMut();        keel::fill(p, p + n, keel::u32{1}); break; }
-    case ValueType::UINT64:         { auto *p = v.uint64DataMut();        keel::fill(p, p + n, keel::u64{1}); break; }
+    case ValueType::DOUBLE:         { auto *p = v.dataMut<keel::f64>();        keel::fill(p, p + n, 1.0); break; }
+    case ValueType::SINGLE:         { auto *p = v.dataMut<keel::f32>();        keel::fill(p, p + n, 1.0f); break; }
+    case ValueType::COMPLEX:        { auto *p = v.dataMut<keel::c64>();       keel::fill(p, p + n, keel::c64{1.0, 0.0}); break; }
+    case ValueType::COMPLEX_SINGLE: { auto *p = v.dataMut<keel::c32>(); keel::fill(p, p + n, keel::c32{1.0f, 0.0f}); break; }
+    case ValueType::LOGICAL:        { auto *p = v.logicalSpanMut().data();       keel::fill(p, p + n, keel::u8{1}); break; }
+    case ValueType::INT8:           { auto *p = v.dataMut<keel::i8>();          keel::fill(p, p + n, keel::i8{1}); break; }
+    case ValueType::INT16:          { auto *p = v.dataMut<keel::i16>();         keel::fill(p, p + n, keel::i16{1}); break; }
+    case ValueType::INT32:          { auto *p = v.dataMut<keel::i32>();         keel::fill(p, p + n, keel::i32{1}); break; }
+    case ValueType::INT64:          { auto *p = v.dataMut<keel::i64>();         keel::fill(p, p + n, keel::i64{1}); break; }
+    case ValueType::UINT8:          { auto *p = v.dataMut<keel::u8>();         keel::fill(p, p + n, keel::u8{1}); break; }
+    case ValueType::UINT16:         { auto *p = v.dataMut<keel::u16>();        keel::fill(p, p + n, keel::u16{1}); break; }
+    case ValueType::UINT32:         { auto *p = v.dataMut<keel::u32>();        keel::fill(p, p + n, keel::u32{1}); break; }
+    case ValueType::UINT64:         { auto *p = v.dataMut<keel::u64>();        keel::fill(p, p + n, keel::u64{1}); break; }
     default:
         throw Error("ones: unsupported type for fill",
                     0, 0, "ones", "", "numkit:ones:badType");
@@ -102,16 +103,16 @@ inline void nanInfFill(Value &v, keel::f64 fillD, keel::f32 fillS, ValueType t)
     const keel::usize n = v.numel();
     if (n == 0u) return;
     if (t == ValueType::DOUBLE) {
-        auto *p = v.doubleDataMut();
+        auto *p = v.dataMut<keel::f64>();
         keel::fill(p, p + n, fillD);
     } else if (t == ValueType::SINGLE) {
-        auto *p = v.singleDataMut();
+        auto *p = v.dataMut<keel::f32>();
         keel::fill(p, p + n, fillS);
     } else if (t == ValueType::COMPLEX) {
-        auto *p = v.complexDataMut();
+        auto *p = v.dataMut<keel::c64>();
         keel::fill(p, p + n, keel::c64{fillD, 0.0});
     } else if (t == ValueType::COMPLEX_SINGLE) {
-        auto *p = v.complexSingleDataMut();
+        auto *p = v.dataMut<keel::c32>();
         keel::fill(p, p + n, keel::c32{fillS, 0.0f});
     }
 }
@@ -165,7 +166,7 @@ Value zeros(keel::ArrayRef<Value> args, keel::Allocator *mr)
 Value ones(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocator *mr)
 {
     auto m = createMatrix({rows, cols, pages}, ValueType::DOUBLE, mr);
-    keel::f64 *p = m.doubleDataMut();
+    keel::f64 *p = m.dataMut<keel::f64>();
     keel::fill(p, p + m.numel(), 1.0);
     return m;
 }
@@ -173,7 +174,7 @@ Value ones(keel::usize rows, keel::usize cols, keel::usize pages, keel::Allocato
 Value onesND(const keel::usize *dims, keel::usize nDims, keel::Allocator *mr)
 {
     auto m = createMatrixND(dims, nDims, ValueType::DOUBLE, mr);
-    keel::f64 *p = m.doubleDataMut();
+    keel::f64 *p = m.dataMut<keel::f64>();
     keel::fill(p, p + m.numel(), 1.0);
     return m;
 }
@@ -221,18 +222,18 @@ Value eye(keel::ArrayRef<Value> args, keel::Allocator *mr)
     auto m = Value::matrix(d.rows, d.cols, t, mr);
     const keel::usize k = keel::min(d.rows, d.cols);
     switch (t) {
-    case ValueType::SINGLE:         { auto *p = m.singleDataMut();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1.0f; break; }
-    case ValueType::COMPLEX:        { auto *p = m.complexDataMut();       for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = keel::c64{1.0, 0.0}; break; }
-    case ValueType::COMPLEX_SINGLE: { auto *p = m.complexSingleDataMut(); for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = keel::c32{1.0f, 0.0f}; break; }
-    case ValueType::LOGICAL:        { auto *p = m.logicalDataMut();       for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
-    case ValueType::INT8:           { auto *p = m.int8DataMut();          for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
-    case ValueType::INT16:          { auto *p = m.int16DataMut();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
-    case ValueType::INT32:          { auto *p = m.int32DataMut();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
-    case ValueType::INT64:          { auto *p = m.int64DataMut();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
-    case ValueType::UINT8:          { auto *p = m.uint8DataMut();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
-    case ValueType::UINT16:         { auto *p = m.uint16DataMut();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
-    case ValueType::UINT32:         { auto *p = m.uint32DataMut();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
-    case ValueType::UINT64:         { auto *p = m.uint64DataMut();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
+    case ValueType::SINGLE:         { auto *p = m.dataMut<keel::f32>();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1.0f; break; }
+    case ValueType::COMPLEX:        { auto *p = m.dataMut<keel::c64>();       for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = keel::c64{1.0, 0.0}; break; }
+    case ValueType::COMPLEX_SINGLE: { auto *p = m.dataMut<keel::c32>(); for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = keel::c32{1.0f, 0.0f}; break; }
+    case ValueType::LOGICAL:        { auto *p = m.logicalSpanMut().data();       for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
+    case ValueType::INT8:           { auto *p = m.dataMut<keel::i8>();          for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
+    case ValueType::INT16:          { auto *p = m.dataMut<keel::i16>();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
+    case ValueType::INT32:          { auto *p = m.dataMut<keel::i32>();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
+    case ValueType::INT64:          { auto *p = m.dataMut<keel::i64>();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1; break; }
+    case ValueType::UINT8:          { auto *p = m.dataMut<keel::u8>();         for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
+    case ValueType::UINT16:         { auto *p = m.dataMut<keel::u16>();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
+    case ValueType::UINT32:         { auto *p = m.dataMut<keel::u32>();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
+    case ValueType::UINT64:         { auto *p = m.dataMut<keel::u64>();        for (keel::usize i = 0u; i < k; ++i) p[i + i * d.rows] = 1u; break; }
     default:
         throw Error("eye: unsupported type", 0, 0, "eye", "", "numkit:eye:badType");
     }
@@ -257,7 +258,7 @@ Value trueArray(keel::ArrayRef<Value> args, keel::Allocator *mr)
         return buildSparseProto(d[0], d[1], spec, 1.0, false, "true", mr);
     }
     auto v = createMatrixND(d.data(), d.size(), ValueType::LOGICAL, mr);
-    keel::u8 *p = v.logicalDataMut();
+    keel::u8 *p = v.logicalSpanMut().data();
     keel::fill(p, p + v.numel(), keel::u8{1});
     return v;
 }
@@ -346,7 +347,7 @@ Value size(const Value &x, keel::Allocator *mr)
     const auto &dims = x.dims();
     const keel::i32 n = keel::max(2, dims.ndim());
     auto sv = Value::matrix(1u, keel::as<keel::usize>(n), ValueType::DOUBLE, mr);
-    keel::f64 *out = sv.doubleDataMut();
+    keel::f64 *out = sv.dataMut<keel::f64>();
     for (keel::i32 i = 0; i < n; ++i)
         out[i] = keel::as<keel::f64>(dims.dim(i));
     return sv;
@@ -399,7 +400,7 @@ void size(const Value &x, keel::ArrayRef<Value> dims, keel::MutArrayRef<Value> o
             return;
         }
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const keel::ArrayRef<keel::f64> dv = d0.viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> dv = coerce::viewDouble(d0, scratch);
         const keel::usize m = dv.size();
         if (outs.size() > 1u) {
             argcheck::checkNargout(outs.size(), m, "size");
@@ -410,7 +411,7 @@ void size(const Value &x, keel::ArrayRef<Value> dims, keel::MutArrayRef<Value> o
             return;
         }
         Value out = Value::matrix(1u, m, ValueType::DOUBLE, mr);
-        keel::f64 *dst = out.doubleDataMut();
+        keel::f64 *dst = out.dataMut<keel::f64>();
         for (keel::usize i = 0u; i < m; ++i) {
             const keel::i32 d = argcheck::dimArg(Value::scalar(dv[i], scratch.allocator()), "size");
             dst[i] = keel::as<keel::f64>(x.dims().dimSize(d - 1));
@@ -427,7 +428,7 @@ void size(const Value &x, keel::ArrayRef<Value> dims, keel::MutArrayRef<Value> o
         return;
     }
     Value out = Value::matrix(1u, m, ValueType::DOUBLE, mr);
-    keel::f64 *dst = out.doubleDataMut();
+    keel::f64 *dst = out.dataMut<keel::f64>();
     for (keel::usize i = 0u; i < m; ++i)
         dst[i] = keel::as<keel::f64>(x.dims().dimSize(argcheck::dimArg(dims[i], "size") - 1));
     if (!outs.empty()) outs[0] = keel::move(out);

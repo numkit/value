@@ -20,6 +20,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 
@@ -35,7 +36,7 @@ SizeSpec parseReadSize(const Value &sz, const char *fn)
     }
     if (sz.numel() == 2u) {
         keel::ArenaTemp scratch = keel::get_scratch();
-        const keel::ArrayRef<keel::f64> sv = sz.viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> sv = coerce::viewDouble(sz, scratch);
         const keel::f64 r = sv[0];
         const keel::f64 c = sv[1];
         if (r < 0.0 || !keel::is_finite(r) || keel::is_inf(r))
@@ -385,7 +386,7 @@ Value makeColumn(const keel::f64 *vals, keel::usize n, keel::Allocator *mr)
     if (n == 0u)
         return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     auto M = Value::matrix(n, 1u, ValueType::DOUBLE, mr);
-    keel::copy_n(vals, n, M.doubleDataMut());
+    keel::copy_n(vals, n, M.dataMut<keel::f64>());
     return M;
 }
 
@@ -407,7 +408,7 @@ Value makeCharMatrix(const keel::f64 *vals, keel::usize n, SizeSpec sz, keel::Al
     if (sz.rows == 0u || colsOut == 0u)
         return Value::matrix(sz.rows, colsOut, ValueType::CHAR, mr);
     Value M = Value::matrix(sz.rows, colsOut, ValueType::CHAR, mr);
-    char *data = M.charDataMut();
+    char *data = M.dataMut<char>();
     for (keel::usize i = 0u; i < n; ++i)
         data[i] = keel::as<char>(keel::as<keel::i32>(vals[i]));
     return M;
@@ -435,7 +436,7 @@ Value shapeFreadOutput(const keel::f64 *values, keel::usize n, SizeSpec sz, keel
     Value M = (n == sz.rows * colsOut)
               ? Value::matrixUninit(sz.rows, colsOut, ValueType::DOUBLE, mr)
               : Value::matrix(sz.rows, colsOut, ValueType::DOUBLE, mr);
-    keel::copy_n(values, n, M.doubleDataMut());
+    keel::copy_n(values, n, M.dataMut<keel::f64>());
     return M;
 }
 

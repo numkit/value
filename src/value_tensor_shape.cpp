@@ -54,7 +54,7 @@ keel::Array<keel::usize> parseReshapeDims(const Value &x, keel::ArrayRef<Value> 
     keel::Array<keel::usize> dims(scratch.allocator());
     if (sizeArgs.size() == 1u && !sizeArgs[0].isScalar() && !sizeArgs[0].isEmpty()) {
         argcheck::reshapeSizeReal(sizeArgs[0], "reshape");
-        const keel::ArrayRef<keel::f64> sv = sizeArgs[0].viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> sv = coerce::viewDouble(sizeArgs[0], scratch);
         dims.reserve(sv.size());
         for (keel::usize i = 0u; i < sv.size(); ++i)
             dims.push_back(argcheck::reshapeSize(sv[i], "reshape"));
@@ -92,7 +92,7 @@ keel::Array<keel::usize> parseReshapeDims(const Value &x, keel::ArrayRef<Value> 
 keel::Array<keel::i32> permFromValue(const Value &v, keel::Allocator *mr)
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> dv = v.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> dv = coerce::viewDouble(v, scratch);
     keel::Array<keel::i32> p(mr);
     p.reserve(dv.size());
     for (keel::usize i = 0u; i < dv.size(); ++i)
@@ -433,7 +433,7 @@ Value sub2ind(const Value &siz, keel::ArrayRef<Value> subs, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto dims = keel::Array<keel::usize>(nDims, scratch.allocator());
-    const keel::ArrayRef<keel::f64> sizV = siz.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> sizV = coerce::viewDouble(siz, scratch);
     for (keel::usize i = 0u; i < nDims; ++i)
         dims[i] = keel::as<keel::usize>(sizV[i]);
 
@@ -451,13 +451,13 @@ Value sub2ind(const Value &siz, keel::ArrayRef<Value> subs, keel::Allocator *mr)
 
     keel::Array<keel::ArrayRef<keel::f64>> subViews(nSubs, scratch.allocator());
     for (keel::usize d = 0u; d < nSubs; ++d)
-        subViews[d] = subs[d].viewDouble(scratch);
+        subViews[d] = coerce::viewDouble(subs[d], scratch);
 
     auto r = (shapeRef.isScalar())
                 ? Value::scalar(0.0, mr)
                 : Value::matrix(shapeRef.dims().rows(), shapeRef.dims().cols(),
                                 ValueType::DOUBLE, mr);
-    keel::f64 *dst = r.doubleDataMut();
+    keel::f64 *dst = r.dataMut<keel::f64>();
     auto strideOfDim = [&](keel::usize d) {
         keel::usize s = 1u;
         for (keel::usize i = 0u; i < d && i < nDims; ++i) s *= dims[i];
@@ -499,7 +499,7 @@ keel::Array<Value> ind2sub(const Value &siz, const Value &ind, keel::usize nout,
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto dims = keel::Array<keel::usize>(nDims, scratch.allocator());
-    const keel::ArrayRef<keel::f64> sizV = siz.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> sizV = coerce::viewDouble(siz, scratch);
     for (keel::usize i = 0u; i < nDims; ++i)
         dims[i] = keel::as<keel::usize>(sizV[i]);
 
@@ -530,7 +530,7 @@ keel::Array<Value> ind2sub(const Value &siz, const Value &ind, keel::usize nout,
     rs.reserve(outDims);
     for (keel::usize i = 0u; i < outDims; ++i) rs.push_back(makeLike());
 
-    const keel::ArrayRef<keel::f64> indV = ind.isScalar() ? keel::ArrayRef<keel::f64>{} : ind.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> indV = ind.isScalar() ? keel::ArrayRef<keel::f64>{} : coerce::viewDouble(ind, scratch);
     for (keel::usize k = 0u; k < outN; ++k) {
         const keel::f64 iv = ind.isScalar() ? ind.toScalar() : indV[k];
         const keel::usize lin = keel::as<keel::usize>(iv) - 1u;
@@ -538,7 +538,7 @@ keel::Array<Value> ind2sub(const Value &siz, const Value &ind, keel::usize nout,
             const keel::usize v = (d + 1u < outDims)
                                  ? (lin / stride[d]) % effDim(d)
                                  : (lin / stride[d]);
-            rs[d].doubleDataMut()[k] = keel::as<keel::f64>(v + 1u);
+            rs[d].dataMut<keel::f64>()[k] = keel::as<keel::f64>(v + 1u);
         }
     }
     return rs;

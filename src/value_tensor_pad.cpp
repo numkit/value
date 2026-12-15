@@ -15,6 +15,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 
@@ -94,7 +95,7 @@ keel::Array<keel::usize> parseTargetLengths(const Value &len, const char *fn, ke
                     0, 0, fn, "", keel::format("numkit:{}:invalidLength", fn));
     }
     keel::ArenaTemp scratch = keel::get_scratch(alloc);
-    const keel::ArrayRef<keel::f64> dv = len.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> dv = coerce::viewDouble(len, scratch);
     keel::Array<keel::usize> lens(alloc);
     lens.reserve(dv.size());
     for (keel::f64 d : dv)
@@ -197,8 +198,8 @@ Value padTrimSingleAxis(const Value &v, keel::usize n, keel::i32 opDim,
     const keel::f64 fillNum = fillValue.isUnset() ? 0.0 : argcheck::expectedReal(fillValue, 3, "FillValue", fn);
     if (vt == ValueType::SINGLE) {
         Value out = Value::matrix(outR, outC, ValueType::SINGLE, mr);
-        const keel::f32 *src = (R > 0u && C > 0u) ? v.singleData() : nullptr;
-        keel::f32 *dst = out.singleDataMut();
+        const keel::f32 *src = (R > 0u && C > 0u) ? v.data<keel::f32>() : nullptr;
+        keel::f32 *dst = out.dataMut<keel::f32>();
         for (keel::usize o = 0u; o < outer; ++o) {
             for (keel::usize ax = 0u; ax < n; ++ax) {
                 const keel::i64 srcAx = mapAxisIdx(ax);
@@ -214,8 +215,8 @@ Value padTrimSingleAxis(const Value &v, keel::usize n, keel::i32 opDim,
     }
 
     Value out = Value::matrix(outR, outC, ValueType::DOUBLE, mr);
-    const keel::f64 *src = (R > 0u && C > 0u) ? v.doubleData() : nullptr;
-    keel::f64 *dst = out.doubleDataMut();
+    const keel::f64 *src = (R > 0u && C > 0u) ? v.data<keel::f64>() : nullptr;
+    keel::f64 *dst = out.dataMut<keel::f64>();
     for (keel::usize o = 0u; o < outer; ++o) {
         for (keel::usize ax = 0u; ax < n; ++ax) {
             const keel::i64 srcAx = mapAxisIdx(ax);
@@ -246,7 +247,7 @@ Value padTrimValue(const Value &x, const Value &len, keel::ArrayRef<Value> opts,
             const auto &d = x.dims();
             opDim = ((d.rows() == 1u && d.cols() >= 1u) || (d.rows() == 0u && d.cols() == 0u)) ? 2 : 1;
         }
-        return narrowComplex(
+        return coerce::narrowComplex(
             padTrimSingleAxis(x, lens[0], opDim, r.side.as_ref(), r.pattern.as_ref(),
                               r.fillValue, allowPad, allowTrim, fn, mr),
             mr);
@@ -262,7 +263,7 @@ Value padTrimValue(const Value &x, const Value &len, keel::ArrayRef<Value> opts,
         cur = padTrimSingleAxis(cur, lens[k], keel::as<keel::i32>(k + 1u), r.side.as_ref(),
                                 r.pattern.as_ref(), r.fillValue, allowPad, allowTrim, fn, mr);
     }
-    return narrowComplex(cur, mr);
+    return coerce::narrowComplex(cur, mr);
 }
 
 } // namespace

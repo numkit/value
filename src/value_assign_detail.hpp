@@ -15,13 +15,13 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
     ValueType t = dst.type();
     switch (t) {
     case ValueType::DOUBLE:
-        dst.doubleDataMut()[idx] = elemAsDouble(val, valIdx);
+        dst.dataMut<keel::f64>()[idx] = elemAsDouble(val, valIdx);
         break;
     case ValueType::COMPLEX:
-        dst.complexDataMut()[idx] = readElemAsComplex(val, valIdx);
+        dst.dataMut<keel::c64>()[idx] = readElemAsComplex(val, valIdx);
         break;
     case ValueType::COMPLEX_SINGLE:
-        dst.complexSingleDataMut()[idx] = readElemAsComplexSingle(val, valIdx);
+        dst.dataMut<keel::c32>()[idx] = readElemAsComplexSingle(val, valIdx);
         break;
     case ValueType::LOGICAL: {
         if (val.isComplex()) // the reference engine errors; don't drop imag silently
@@ -30,11 +30,11 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
         if (vm::isLogicalScalar(dst) && idx == 0)
             vm::setLogicalFast(dst, dv != 0.0);
         else
-            dst.logicalDataMut()[idx] = keel::as<keel::u8>(dv != 0.0);
+            dst.logicalSpanMut().data()[idx] = keel::as<keel::u8>(dv != 0.0);
         break;
     }
     case ValueType::CHAR:
-        dst.charDataMut()[idx] = detail::convertBufferElem<char>(elemAsDouble(val, valIdx));
+        dst.dataMut<char>()[idx] = detail::convertBufferElem<char>(elemAsDouble(val, valIdx));
         break;
     case ValueType::CELL:
         if (!val.isCell())
@@ -48,15 +48,15 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
         else if (val.isChar()) strings::elemSet(dst, idx, val.asStringRef());
         else                   strings::elemSet(dst, idx, val.toString());
         break;
-    case ValueType::INT8:   dst.int8DataMut()[idx]   = keel::round_sat<keel::i8  >(elemAsDouble(val, valIdx)); break;
-    case ValueType::INT16:  dst.int16DataMut()[idx]  = keel::round_sat<keel::i16 >(elemAsDouble(val, valIdx)); break;
-    case ValueType::INT32:  dst.int32DataMut()[idx]  = keel::round_sat<keel::i32 >(elemAsDouble(val, valIdx)); break;
-    case ValueType::INT64:  dst.int64DataMut()[idx]  = keel::round_sat<keel::i64 >(elemAsDouble(val, valIdx)); break;
-    case ValueType::UINT8:  dst.uint8DataMut()[idx]  = keel::round_sat<keel::u8 >(elemAsDouble(val, valIdx)); break;
-    case ValueType::UINT16: dst.uint16DataMut()[idx] = keel::round_sat<keel::u16>(elemAsDouble(val, valIdx)); break;
-    case ValueType::UINT32: dst.uint32DataMut()[idx] = keel::round_sat<keel::u32>(elemAsDouble(val, valIdx)); break;
-    case ValueType::UINT64: dst.uint64DataMut()[idx] = keel::round_sat<keel::u64>(elemAsDouble(val, valIdx)); break;
-    case ValueType::SINGLE: dst.singleDataMut()[idx] = keel::as<keel::f32>(elemAsDouble(val, valIdx)); break;
+    case ValueType::INT8:   dst.dataMut<keel::i8>()[idx]   = keel::round_sat<keel::i8  >(elemAsDouble(val, valIdx)); break;
+    case ValueType::INT16:  dst.dataMut<keel::i16>()[idx]  = keel::round_sat<keel::i16 >(elemAsDouble(val, valIdx)); break;
+    case ValueType::INT32:  dst.dataMut<keel::i32>()[idx]  = keel::round_sat<keel::i32 >(elemAsDouble(val, valIdx)); break;
+    case ValueType::INT64:  dst.dataMut<keel::i64>()[idx]  = keel::round_sat<keel::i64 >(elemAsDouble(val, valIdx)); break;
+    case ValueType::UINT8:  dst.dataMut<keel::u8>()[idx]  = keel::round_sat<keel::u8 >(elemAsDouble(val, valIdx)); break;
+    case ValueType::UINT16: dst.dataMut<keel::u16>()[idx] = keel::round_sat<keel::u16>(elemAsDouble(val, valIdx)); break;
+    case ValueType::UINT32: dst.dataMut<keel::u32>()[idx] = keel::round_sat<keel::u32>(elemAsDouble(val, valIdx)); break;
+    case ValueType::UINT64: dst.dataMut<keel::u64>()[idx] = keel::round_sat<keel::u64>(elemAsDouble(val, valIdx)); break;
+    case ValueType::SINGLE: dst.dataMut<keel::f32>()[idx] = keel::as<keel::f32>(elemAsDouble(val, valIdx)); break;
     default:
         throw numkit::Error(
             keel::format_small<96>("Indexed assignment not supported for type '{}'",
@@ -70,13 +70,13 @@ inline void writeScalar(Value &dst, keel::usize idx, const Value &val)
     ValueType t = dst.type();
     switch (t) {
     case ValueType::DOUBLE:
-        dst.doubleDataMut()[idx] = val.toScalar();
+        dst.dataMut<keel::f64>()[idx] = val.toScalar();
         break;
     case ValueType::COMPLEX:
-        dst.complexDataMut()[idx] = val.toComplex();
+        dst.dataMut<keel::c64>()[idx] = coerce::toComplex(val);
         break;
     case ValueType::COMPLEX_SINGLE:
-        dst.complexSingleDataMut()[idx] = val.toComplexSingle();
+        dst.dataMut<keel::c32>()[idx] = coerce::toComplexSingle(val);
         break;
     case ValueType::LOGICAL:
         if (val.isComplex()) // the reference engine errors; don't drop imag silently
@@ -84,10 +84,10 @@ inline void writeScalar(Value &dst, keel::usize idx, const Value &val)
         if (vm::isLogicalScalar(dst) && idx == 0)
             vm::setLogicalFast(dst, val.toScalar() != 0.0);
         else
-            dst.logicalDataMut()[idx] = keel::as<keel::u8>(val.toScalar() != 0.0);
+            dst.logicalSpanMut().data()[idx] = keel::as<keel::u8>(val.toScalar() != 0.0);
         break;
     case ValueType::CHAR:
-        dst.charDataMut()[idx] = detail::convertBufferElem<char>(val.toScalar());
+        dst.dataMut<char>()[idx] = detail::convertBufferElem<char>(val.toScalar());
         break;
     case ValueType::CELL:
         if (!val.isCell())
@@ -101,15 +101,15 @@ inline void writeScalar(Value &dst, keel::usize idx, const Value &val)
         else if (val.isChar()) strings::elemSet(dst, idx, val.asStringRef());
         else                   strings::elemSet(dst, idx, val.toString());
         break;
-    case ValueType::INT8:   dst.int8DataMut()[idx]   = keel::round_sat<keel::i8  >(val.toScalar()); break;
-    case ValueType::INT16:  dst.int16DataMut()[idx]  = keel::round_sat<keel::i16 >(val.toScalar()); break;
-    case ValueType::INT32:  dst.int32DataMut()[idx]  = keel::round_sat<keel::i32 >(val.toScalar()); break;
-    case ValueType::INT64:  dst.int64DataMut()[idx]  = keel::round_sat<keel::i64 >(val.toScalar()); break;
-    case ValueType::UINT8:  dst.uint8DataMut()[idx]  = keel::round_sat<keel::u8 >(val.toScalar()); break;
-    case ValueType::UINT16: dst.uint16DataMut()[idx] = keel::round_sat<keel::u16>(val.toScalar()); break;
-    case ValueType::UINT32: dst.uint32DataMut()[idx] = keel::round_sat<keel::u32>(val.toScalar()); break;
-    case ValueType::UINT64: dst.uint64DataMut()[idx] = keel::round_sat<keel::u64>(val.toScalar()); break;
-    case ValueType::SINGLE: dst.singleDataMut()[idx] = keel::as<keel::f32>(val.toScalar()); break;
+    case ValueType::INT8:   dst.dataMut<keel::i8>()[idx]   = keel::round_sat<keel::i8  >(val.toScalar()); break;
+    case ValueType::INT16:  dst.dataMut<keel::i16>()[idx]  = keel::round_sat<keel::i16 >(val.toScalar()); break;
+    case ValueType::INT32:  dst.dataMut<keel::i32>()[idx]  = keel::round_sat<keel::i32 >(val.toScalar()); break;
+    case ValueType::INT64:  dst.dataMut<keel::i64>()[idx]  = keel::round_sat<keel::i64 >(val.toScalar()); break;
+    case ValueType::UINT8:  dst.dataMut<keel::u8>()[idx]  = keel::round_sat<keel::u8 >(val.toScalar()); break;
+    case ValueType::UINT16: dst.dataMut<keel::u16>()[idx] = keel::round_sat<keel::u16>(val.toScalar()); break;
+    case ValueType::UINT32: dst.dataMut<keel::u32>()[idx] = keel::round_sat<keel::u32>(val.toScalar()); break;
+    case ValueType::UINT64: dst.dataMut<keel::u64>()[idx] = keel::round_sat<keel::u64>(val.toScalar()); break;
+    case ValueType::SINGLE: dst.dataMut<keel::f32>()[idx] = keel::as<keel::f32>(val.toScalar()); break;
     default:
         throw numkit::Error(
             keel::format_small<96>("Indexed assignment not supported for type '{}'",
@@ -134,38 +134,38 @@ struct PrimAssignTag {
 
     static T *mutPtr(Value &dst)
     {
-        if constexpr (VT == ValueType::DOUBLE)       return dst.doubleDataMut();
-        else if constexpr (VT == ValueType::SINGLE)  return dst.singleDataMut();
-        else if constexpr (VT == ValueType::LOGICAL) return dst.logicalDataMut();
-        else if constexpr (VT == ValueType::CHAR)    return dst.charDataMut();
-        else if constexpr (VT == ValueType::COMPLEX)        return dst.complexDataMut();
-        else if constexpr (VT == ValueType::COMPLEX_SINGLE) return dst.complexSingleDataMut();
-        else if constexpr (VT == ValueType::INT8)    return dst.int8DataMut();
-        else if constexpr (VT == ValueType::INT16)   return dst.int16DataMut();
-        else if constexpr (VT == ValueType::INT32)   return dst.int32DataMut();
-        else if constexpr (VT == ValueType::INT64)   return dst.int64DataMut();
-        else if constexpr (VT == ValueType::UINT8)   return dst.uint8DataMut();
-        else if constexpr (VT == ValueType::UINT16)  return dst.uint16DataMut();
-        else if constexpr (VT == ValueType::UINT32)  return dst.uint32DataMut();
-        else if constexpr (VT == ValueType::UINT64)  return dst.uint64DataMut();
+        if constexpr (VT == ValueType::DOUBLE)       return dst.dataMut<keel::f64>();
+        else if constexpr (VT == ValueType::SINGLE)  return dst.dataMut<keel::f32>();
+        else if constexpr (VT == ValueType::LOGICAL) return dst.logicalSpanMut().data();
+        else if constexpr (VT == ValueType::CHAR)    return dst.dataMut<char>();
+        else if constexpr (VT == ValueType::COMPLEX)        return dst.dataMut<keel::c64>();
+        else if constexpr (VT == ValueType::COMPLEX_SINGLE) return dst.dataMut<keel::c32>();
+        else if constexpr (VT == ValueType::INT8)    return dst.dataMut<keel::i8>();
+        else if constexpr (VT == ValueType::INT16)   return dst.dataMut<keel::i16>();
+        else if constexpr (VT == ValueType::INT32)   return dst.dataMut<keel::i32>();
+        else if constexpr (VT == ValueType::INT64)   return dst.dataMut<keel::i64>();
+        else if constexpr (VT == ValueType::UINT8)   return dst.dataMut<keel::u8>();
+        else if constexpr (VT == ValueType::UINT16)  return dst.dataMut<keel::u16>();
+        else if constexpr (VT == ValueType::UINT32)  return dst.dataMut<keel::u32>();
+        else if constexpr (VT == ValueType::UINT64)  return dst.dataMut<keel::u64>();
     }
 
     static const T *constPtr(const Value &src)
     {
-        if constexpr (VT == ValueType::DOUBLE)       return src.doubleData();
-        else if constexpr (VT == ValueType::SINGLE)  return src.singleData();
-        else if constexpr (VT == ValueType::LOGICAL) return src.logicalData();
-        else if constexpr (VT == ValueType::CHAR)    return src.charData();
-        else if constexpr (VT == ValueType::COMPLEX)        return src.complexData();
-        else if constexpr (VT == ValueType::COMPLEX_SINGLE) return src.complexSingleData();
-        else if constexpr (VT == ValueType::INT8)    return src.int8Data();
-        else if constexpr (VT == ValueType::INT16)   return src.int16Data();
-        else if constexpr (VT == ValueType::INT32)   return src.int32Data();
-        else if constexpr (VT == ValueType::INT64)   return src.int64Data();
-        else if constexpr (VT == ValueType::UINT8)   return src.uint8Data();
-        else if constexpr (VT == ValueType::UINT16)  return src.uint16Data();
-        else if constexpr (VT == ValueType::UINT32)  return src.uint32Data();
-        else if constexpr (VT == ValueType::UINT64)  return src.uint64Data();
+        if constexpr (VT == ValueType::DOUBLE)       return src.data<keel::f64>();
+        else if constexpr (VT == ValueType::SINGLE)  return src.data<keel::f32>();
+        else if constexpr (VT == ValueType::LOGICAL) return src.logicalSpan().data();
+        else if constexpr (VT == ValueType::CHAR)    return src.data<char>();
+        else if constexpr (VT == ValueType::COMPLEX)        return src.data<keel::c64>();
+        else if constexpr (VT == ValueType::COMPLEX_SINGLE) return src.data<keel::c32>();
+        else if constexpr (VT == ValueType::INT8)    return src.data<keel::i8>();
+        else if constexpr (VT == ValueType::INT16)   return src.data<keel::i16>();
+        else if constexpr (VT == ValueType::INT32)   return src.data<keel::i32>();
+        else if constexpr (VT == ValueType::INT64)   return src.data<keel::i64>();
+        else if constexpr (VT == ValueType::UINT8)   return src.data<keel::u8>();
+        else if constexpr (VT == ValueType::UINT16)  return src.data<keel::u16>();
+        else if constexpr (VT == ValueType::UINT32)  return src.data<keel::u32>();
+        else if constexpr (VT == ValueType::UINT64)  return src.data<keel::u64>();
     }
 
     static void checkSourceType(const Value &val)
@@ -190,9 +190,9 @@ struct PrimAssignTag {
         if constexpr (VT == ValueType::DOUBLE) {
             return val.toScalar();
         } else if constexpr (VT == ValueType::COMPLEX) {
-            return val.toComplex();
+            return coerce::toComplex(val);
         } else if constexpr (VT == ValueType::COMPLEX_SINGLE) {
-            return val.toComplexSingle();
+            return coerce::toComplexSingle(val);
         } else if constexpr (VT == ValueType::LOGICAL) {
             return keel::as<keel::u8>(val.toScalar() != 0.0);
         } else {
@@ -216,7 +216,7 @@ struct PrimAssignTag {
     static void withConvertedSource(const Value &rhs, Fn &&fn)
     {
         if (rhs.type() == ValueType::DOUBLE) {
-            const keel::f64 *srcD = rhs.doubleData();
+            const keel::f64 *srcD = rhs.data<keel::f64>();
             fn([srcD](keel::usize idx) noexcept { return fromDouble(srcD[idx]); });
         } else {
             fn([&rhs](keel::usize idx) { return elemFrom(rhs, idx); });

@@ -9,6 +9,7 @@
 #include <keel/memory.h>
 #include <keel/ref.h>
 
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/value.hpp>
 
 namespace numkit {
@@ -40,10 +41,10 @@ template <typename Fn>
     }
 
     Value out = Value::matrixUninit(outRows, outCols, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
+    keel::f64 *od = out.dataMut<keel::f64>();
     auto scratch = keel::get_scratch(mr);
     keel::Allocator *sa = scratch.allocator();
-    const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
 
     if (isRowVec) {
         fn(keel::usize{0}, xv, keel::MutArrayRef<keel::f64>(od, outSliceLen), sa);

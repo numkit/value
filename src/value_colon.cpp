@@ -45,7 +45,7 @@ Value colonRange(keel::f64 start, keel::f64 step, keel::f64 stop, keel::Allocato
     keel::usize count = colonCount(start, step, stop);
     auto result = Value::matrix(1, count, ValueType::DOUBLE, mr);
     if (count > 0) {
-        keel::f64 *d = result.doubleDataMut();
+        keel::f64 *d = result.dataMut<keel::f64>();
         for (keel::usize i = 0; i < count; ++i)
             d[i] = start + keel::as<keel::f64>(i) * step;
         if (count >= 2) {
@@ -71,7 +71,7 @@ Value colonRangeTyped(keel::f64 start, keel::f64 step, keel::f64 stop,
     if (keel::is_nan(start) || keel::is_nan(step) || keel::is_nan(stop)) {
         if (t == ValueType::SINGLE) {
             Value s = Value::matrixUninit(1, 1, ValueType::SINGLE, mr);
-            s.singleDataMut()[0] = keel::kNaNF;
+            s.dataMut<keel::f32>()[0] = keel::kNaNF;
             return s;
         }
         return Value::matrix(1, 0, t, mr);
@@ -91,7 +91,7 @@ Value colonRangeTyped(keel::f64 start, keel::f64 step, keel::f64 stop,
     };
     switch (t) {
       case ValueType::CHAR: {
-        char *cp = result.charDataMut();
+        char *cp = result.dataMut<char>();
         for (keel::usize i = 0; i < count; ++i) {
             keel::f64 v = keel::floor(start + keel::as<keel::f64>(i) * step);
             if (v < 0.0) v = 0.0;
@@ -100,16 +100,16 @@ Value colonRangeTyped(keel::f64 start, keel::f64 step, keel::f64 stop,
         }
         break;
       }
-      case ValueType::SINGLE:  write_loop(result.singleDataMut(),  keel::f32{}); break;
-      case ValueType::LOGICAL: write_loop(result.logicalDataMut(), keel::u8{});  break;
-      case ValueType::INT8:    write_loop(result.int8DataMut(),    keel::i8{});  break;
-      case ValueType::INT16:   write_loop(result.int16DataMut(),   keel::i16{}); break;
-      case ValueType::INT32:   write_loop(result.int32DataMut(),   keel::i32{}); break;
-      case ValueType::INT64:   write_loop(result.int64DataMut(),   keel::i64{}); break;
-      case ValueType::UINT8:   write_loop(result.uint8DataMut(),   keel::u8{});  break;
-      case ValueType::UINT16:  write_loop(result.uint16DataMut(),  keel::u16{}); break;
-      case ValueType::UINT32:  write_loop(result.uint32DataMut(),  keel::u32{}); break;
-      case ValueType::UINT64:  write_loop(result.uint64DataMut(),  keel::u64{}); break;
+      case ValueType::SINGLE:  write_loop(result.dataMut<keel::f32>(),  keel::f32{}); break;
+      case ValueType::LOGICAL: write_loop(result.logicalSpanMut().data(), keel::u8{});  break;
+      case ValueType::INT8:    write_loop(result.dataMut<keel::i8>(),    keel::i8{});  break;
+      case ValueType::INT16:   write_loop(result.dataMut<keel::i16>(),   keel::i16{}); break;
+      case ValueType::INT32:   write_loop(result.dataMut<keel::i32>(),   keel::i32{}); break;
+      case ValueType::INT64:   write_loop(result.dataMut<keel::i64>(),   keel::i64{}); break;
+      case ValueType::UINT8:   write_loop(result.dataMut<keel::u8>(),   keel::u8{});  break;
+      case ValueType::UINT16:  write_loop(result.dataMut<keel::u16>(),  keel::u16{}); break;
+      case ValueType::UINT32:  write_loop(result.dataMut<keel::u32>(),  keel::u32{}); break;
+      case ValueType::UINT64:  write_loop(result.dataMut<keel::u64>(),  keel::u64{}); break;
       default:
         throw numkit::Error("colonRangeTyped: unsupported output type");
     }

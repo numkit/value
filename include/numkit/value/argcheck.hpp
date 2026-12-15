@@ -15,6 +15,7 @@
 #include <keel/ref.h>
 #include <keel/string.h>
 
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/index.hpp>
 #include <numkit/value/value.hpp>
@@ -483,7 +484,7 @@ inline void extractPositiveSizeVector(const Value &v,
                      fn, errId);
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> sv = v.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> sv = coerce::viewDouble(v, scratch);
     dst.resize_uninit(sv.size());
     for (keel::usize i = 0u; i < sv.size(); ++i) {
         const keel::f64 d = sv[i];

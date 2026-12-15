@@ -5,6 +5,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/subscripts.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 namespace {
@@ -112,10 +113,10 @@ Value sparseDenseAddSub(const Value &a, const Value &b, keel::f64 signB, keel::A
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (anyComplex) {
-        auto avArr = a.viewComplex(scratch);
-        auto bvArr = b.viewComplex(scratch);
+        auto avArr = coerce::viewComplex(a, scratch);
+        auto bvArr = coerce::viewComplex(b, scratch);
         Value out = Value::matrix(m, n, ValueType::COMPLEX, mr);
-        keel::c64 *dst = out.complexDataMut();
+        keel::c64 *dst = out.dataMut<keel::c64>();
         for (keel::usize j = 0; j < n; ++j) {
             keel::usize aj = (an == 1u) ? 0u : j, bj = (bn == 1u) ? 0u : j;
             for (keel::usize i = 0; i < m; ++i) {
@@ -125,10 +126,10 @@ Value sparseDenseAddSub(const Value &a, const Value &b, keel::f64 signB, keel::A
         }
         return out;
     }
-    auto avArr = a.viewDouble(scratch);
-    auto bvArr = b.viewDouble(scratch);
+    auto avArr = coerce::viewDouble(a, scratch);
+    auto bvArr = coerce::viewDouble(b, scratch);
     Value out = Value::matrix(m, n, ValueType::DOUBLE, mr);
-    keel::f64 *dst = out.doubleDataMut();
+    keel::f64 *dst = out.dataMut<keel::f64>();
     for (keel::usize j = 0; j < n; ++j) {
         keel::usize aj = (an == 1u) ? 0u : j, bj = (bn == 1u) ? 0u : j;
         for (keel::usize i = 0; i < m; ++i) {
@@ -225,14 +226,14 @@ Value sparseTimesFull(const Value &sp, const Value &fullVal, keel::Allocator *a)
         throw Error("Matrix dimensions must agree for .*.", 0, 0, "times", "", "numkit:dimagree");
 
     if (anyComplex) {
-        auto fv = fullVal.viewComplex(scratch);
+        auto fv = coerce::viewComplex(fullVal, scratch);
         return withSparseComplex(sp, sa, [&](const auto &ms) {
             return SparseValueAccess::makeComplex(
                 SparseValueAccess::unwrap(
                     keel::sparse::ewise_mul_dense_broadcast(ms, fv.data(), fm, fn, fm, a), "times"), 0u, a);
         });
     }
-    auto fv = fullVal.viewDouble(scratch);
+    auto fv = coerce::viewDouble(fullVal, scratch);
     return withSparseDouble(sp, sa, [&](const auto &ms) {
         return SparseValueAccess::makeDouble(
             SparseValueAccess::unwrap(
@@ -302,9 +303,9 @@ Value sparseCmpLogical(const Value &a, const Value &b, SparseBinaryOp op, keel::
         });
     }
 
-    auto av = a.viewDouble(scratch), bv = b.viewDouble(scratch);
+    auto av = coerce::viewDouble(a, scratch), bv = coerce::viewDouble(b, scratch);
     Value denseOut = Value::matrix(m, n, ValueType::LOGICAL, aPtr);
-    keel::u8 *dst = denseOut.logicalDataMut();
+    keel::u8 *dst = denseOut.logicalSpanMut().data();
     for (keel::usize j = 0; j < n; ++j) {
         keel::usize aj = (an == 1u) ? 0u : j, bj = (bn == 1u) ? 0u : j;
         for (keel::usize i = 0; i < m; ++i) {
@@ -354,7 +355,7 @@ Value sparseUnary(const Value &v, SparseUnaryOp op, keel::Allocator *alloc)
         if (v.isComplex())
             throw Error("Complex values cannot be converted to logicals.");
         Value out = Value::forDimsUninit(v.dims(), ValueType::LOGICAL, a);
-        keel::u8 *dst = out.logicalDataMut();
+        keel::u8 *dst = out.logicalSpanMut().data();
         keel::fill_n(dst, v.numel(), keel::u8{1});
         const keel::usize m = v.dims().rows(), cols = v.dims().cols();
         const SparseData *sd = SparseValueAccess::constData(v);
@@ -544,7 +545,7 @@ void sparseMinMax(const Value &v, keel::i64 dim, bool isMax, bool omitNan,
     auto makeIdxVal = [&](keel::usize r, keel::usize c) -> Value {
         Value iv = Value::matrix(r, c, ValueType::DOUBLE, a);
         if (r * c > 0u && idxArr.size() == r * c) {
-            keel::copy_n(idxArr.data(), r * c, iv.doubleDataMut());
+            keel::copy_n(idxArr.data(), r * c, iv.dataMut<keel::f64>());
         }
         return iv;
     };
@@ -553,7 +554,7 @@ void sparseMinMax(const Value &v, keel::i64 dim, bool isMax, bool omitNan,
         outs[0] = v;
         if (wantIdx) {
             Value iv = Value::matrix(v.dims().rows(), v.dims().cols(), ValueType::DOUBLE, a);
-            keel::fill_n(iv.doubleDataMut(), v.dims().rows() * v.dims().cols(), 1.0);
+            keel::fill_n(iv.dataMut<keel::f64>(), v.dims().rows() * v.dims().cols(), 1.0);
             outs[1] = keel::move(iv);
         }
         return;

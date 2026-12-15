@@ -10,6 +10,7 @@
 #include <keel/memory.h>
 #include <keel/vmath.h>
 
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/value.hpp>
@@ -87,11 +88,11 @@ inline Value emptyReductionResult(const Value &x, keel::i32 dimArg, ValueType ou
     const keel::usize n = out.numel();
     if (n > 0u && fillVal != 0.0) {
         if (outType == ValueType::DOUBLE)
-            keel::fill_n(out.doubleDataMut(), n, fillVal);
+            keel::fill_n(out.dataMut<keel::f64>(), n, fillVal);
         else if (outType == ValueType::SINGLE)
-            keel::fill_n(out.singleDataMut(), n, keel::as<keel::f32>(fillVal));
+            keel::fill_n(out.dataMut<keel::f32>(), n, keel::as<keel::f32>(fillVal));
         else if (outType == ValueType::LOGICAL)
-            keel::fill_n(out.logicalDataMut(), n, keel::u8{1u});
+            keel::fill_n(out.logicalSpanMut().data(), n, keel::u8{1u});
         else
             indexSet(out, nullptr, n, Value::scalar(fillVal, mr));
     }
@@ -135,7 +136,7 @@ void forEachSliceBNO(const Value &x, keel::usize B, keel::usize sliceLen,
         return;
     }
     keel::ArenaTemp srcScratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> srcView = x.viewDouble(srcScratch);
+    const keel::ArrayRef<keel::f64> srcView = coerce::viewDouble(x, srcScratch);
     keel::vmath::for_each_slice_bno<keel::f64>(
         srcView.data(), B, sliceLen, O, keel::forward<VisitFn>(visit), mr);
 }
@@ -191,15 +192,15 @@ Value applyAlongDim(const Value &x, keel::i32 dim, F &&f, keel::Allocator *mr = 
         return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (x.isScalar() || (x.dims().isVector() && (dim <= 0 || dim == firstNonSingletonDim(x)))) {
-        const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
         keel::Array<keel::f64> buf(xv.size(), scratch.allocator());
         keel::mem_copy(buf.data(), xv.data(), xv.size() * sizeof(keel::f64));
         return Value::scalar(f(keel::usize{0u}, buf.data(), buf.size()), mr);
     }
     if (dim > x.dims().ndim()) {
         Value out = createForDimsUninit(x.dims(), ValueType::DOUBLE, mr);
-        keel::f64 *dst = out.doubleDataMut();
-        const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+        keel::f64 *dst = out.dataMut<keel::f64>();
+        const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
         const keel::usize n = xv.size();
         for (keel::usize i = 0u; i < n; ++i) {
             keel::f64 v = xv[i];
@@ -212,12 +213,12 @@ Value applyAlongDim(const Value &x, keel::i32 dim, F &&f, keel::Allocator *mr = 
         Value out = Value::matrixNDUninit(shape.data(),
                                           keel::as<keel::i32>(shape.size()),
                                           ValueType::DOUBLE, mr);
-        forEachSliceND(x, dim, out.doubleDataMut(), keel::forward<F>(f), scratch.allocator());
+        forEachSliceND(x, dim, out.dataMut<keel::f64>(), keel::forward<F>(f), scratch.allocator());
         return out;
     }
     auto outShape = outShapeForDim(x, dim);
     Value out = createMatrixUninit(outShape, ValueType::DOUBLE, mr);
-    keel::f64 *dst = out.doubleDataMut();
+    keel::f64 *dst = out.dataMut<keel::f64>();
     forEachSlice(x, dim, [&](keel::usize outIdx, keel::f64 *slice, keel::usize n) {
         dst[outIdx] = f(outIdx, slice, n);
     }, scratch.allocator());

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <keel/sparse.h>
+#include <keel/array.h>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 

@@ -121,7 +121,7 @@ struct TablePayload : NativePayload
                 if (v.numel() > 0)
                     out.push_back(keel::String::from(v.toString().as_ref(), alloc));
             } else {
-                const char *cd = v.charData();
+                const char *cd = v.data<char>();
                 keel::usize r = v.dims().rows(), c = v.dims().cols();
                 for (keel::usize i = 0; i < r; ++i) {
                     keel::String s(alloc);

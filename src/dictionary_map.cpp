@@ -227,7 +227,7 @@ Value lookup(const Value &m, const Value &keysArg, const Value &fallback, keel::
     const keel::usize r = keysArg.dims().rows(), c = keysArg.dims().cols();
     Value out = allDouble ? Value::matrix(r, c, ValueType::DOUBLE, a) : cells::create(r, c, a);
     for (keel::usize i = 0u; i < res.size(); ++i) {
-        if (allDouble) out.doubleDataMut()[i] = res[i].toScalar(); else cells::atMut(out, i) = keel::move(res[i]);
+        if (allDouble) out.dataMut<keel::f64>()[i] = res[i].toScalar(); else cells::atMut(out, i) = keel::move(res[i]);
     }
     return out;
 }
@@ -245,7 +245,7 @@ Value keys(const Value &m, keel::Allocator *mr)
     }
     if (p->keyKind == KVPayload::Num) {
         Value v = Value::matrix(p->count(), 1u, ValueType::DOUBLE, a);
-        for (keel::usize i = 0u; i < ord.size(); ++i) v.doubleDataMut()[i] = p->nkeys[ord[i]];
+        for (keel::usize i = 0u; i < ord.size(); ++i) v.dataMut<keel::f64>()[i] = p->nkeys[ord[i]];
         return v;
     }
     Value v = strings::array(p->count(), 1u, a);
@@ -267,7 +267,7 @@ Value values(const Value &m, keel::Allocator *mr)
     for (const auto &v : p->vals) if (!(v.isScalar() && v.type() == ValueType::DOUBLE)) allNum = false;
     Value out = allNum ? Value::matrix(p->count(), 1u, ValueType::DOUBLE, a) : cells::create(p->count(), 1u, a);
     for (keel::usize i = 0u; i < ord.size(); ++i) {
-        if (allNum) out.doubleDataMut()[i] = p->vals[ord[i]].toScalar(); else cells::atMut(out, i) = p->vals[ord[i]];
+        if (allNum) out.dataMut<keel::f64>()[i] = p->vals[ord[i]].toScalar(); else cells::atMut(out, i) = p->vals[ord[i]];
     }
     return out;
 }
@@ -309,7 +309,7 @@ Value isKey(const Value &m, const Value &keysArg, keel::Allocator *mr)
     keel::Array<Value> ks(scratch.allocator());
     extractSeq(keysArg, ks, a);
     Value out = Value::matrix(keysArg.dims().rows(), keysArg.dims().cols(), ValueType::LOGICAL, a);
-    for (keel::usize i = 0u; i < ks.size(); ++i) out.logicalDataMut()[i] = hasKey(m, ks[i]) ? keel::u8{1u} : keel::u8{0u};
+    for (keel::usize i = 0u; i < ks.size(); ++i) out.logicalSpanMut().data()[i] = hasKey(m, ks[i]) ? keel::u8{1u} : keel::u8{0u};
     return out;
 }
 

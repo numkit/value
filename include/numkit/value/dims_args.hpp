@@ -12,6 +12,7 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
@@ -26,7 +27,7 @@ inline DimsArg parseDimsArgs(keel::ArrayRef<Value> args, keel::StringRef fn)
     if (args.size() == 1u && !args[0].isScalar() && args[0].numel() >= 2u) {
         argcheck::arrayDimReal(args[0], fn);
         keel::ArenaTemp scratch = keel::get_scratch();
-        const keel::ArrayRef<keel::f64> dv = args[0].viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> dv = coerce::viewDouble(args[0], scratch);
         const keel::usize r = argcheck::arrayDim(dv[0], fn);
         const keel::usize c = argcheck::arrayDim(dv[1], fn);
         const keel::usize p = (dv.size() >= 3u) ? argcheck::arrayDim(dv[2], fn) : 0u;
@@ -60,7 +61,7 @@ inline keel::Array<keel::usize> parseDimsArgsND(keel::ArrayRef<Value> args,
     if (args.size() == 1u && !args[0].isScalar() && args[0].numel() >= 2u) {
         argcheck::arrayDimReal(args[0], fn);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const keel::ArrayRef<keel::f64> dv = args[0].viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> dv = coerce::viewDouble(args[0], scratch);
         const keel::usize n = dv.size();
         out.reserve(n);
         for (keel::usize i = 0u; i < n; ++i)

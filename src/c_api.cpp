@@ -10,6 +10,7 @@
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 #include <keel/atomic.h>
 #include <keel/format.h>
@@ -427,7 +428,7 @@ int numkit_val_as_complex(const numkit_val *v,
         return 1;
     }
     try {
-        auto c = v->val.toComplex();
+        auto c = numkit::coerce::toComplex(v->val);
         if (out_re) *out_re = c.real();
         if (out_im) *out_im = c.imag();
         return 0;

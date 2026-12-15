@@ -18,6 +18,7 @@
 #include <numkit/value/struct_ops.hpp>
 
 #include <keel/arena.h>
+#include <keel/array.h>
 
 #include <gtest/gtest.h>
 #include <array>
@@ -182,7 +183,7 @@ TEST(NumkitValueCApi, MdRefLayoutLeftViewsAndInterop)
 
     // 1. Inline double scalar -> 1D & 2D LayoutLeft views
     Value s = Value::scalar(7.5);
-    auto sArr = s.asArrayRef<keel::f64>();
+    auto sArr = s.span<keel::f64>();
     ASSERT_EQ(sArr.size(), keel::usize{1});
     EXPECT_DOUBLE_EQ(sArr[0], 7.5);
     auto s2d = s.asMdRef<keel::f64, 2>();
@@ -190,7 +191,7 @@ TEST(NumkitValueCApi, MdRefLayoutLeftViewsAndInterop)
     EXPECT_EQ(s2d.extent(0), keel::usize{1});
     EXPECT_EQ(s2d.extent(1), keel::usize{1});
     EXPECT_DOUBLE_EQ(s2d(0, 0), 7.5);
-    s.asMutArrayRef<keel::f64>()[0] = 9.25;
+    s.spanMut<keel::f64>()[0] = 9.25;
     EXPECT_DOUBLE_EQ(s.toScalar(), 9.25);
 
     // 2. 2D column-major matrix -> zero-copy asMdRef<f64, 2> + COW detach on asMutMdRef
@@ -200,7 +201,7 @@ TEST(NumkitValueCApi, MdRefLayoutLeftViewsAndInterop)
 
     keel::ColMdRef<keel::f64, 2> mv = m.asMdRef<keel::f64, 2>();
     ASSERT_TRUE(mv);
-    EXPECT_EQ(mv.data(), m.doubleData());
+    EXPECT_EQ(mv.data(), m.data<keel::f64>());
     EXPECT_EQ(mv.extent(0), keel::usize{2});
     EXPECT_EQ(mv.extent(1), keel::usize{3});
     EXPECT_DOUBLE_EQ(mv(0, 0), 1.0);
@@ -224,7 +225,7 @@ TEST(NumkitValueCApi, MdRefLayoutLeftViewsAndInterop)
     EXPECT_DOUBLE_EQ(numkit::doubleElem(m, 1, 1), 4.0);
 
     // Type mismatch throws
-    EXPECT_THROW(((void)m.asArrayRef<keel::f32>()), numkit::Error);
+    EXPECT_THROW(((void)m.span<keel::f32>()), numkit::Error);
     EXPECT_THROW(((void)m.asMdRef<keel::i32, 2>()), numkit::Error);
 
     // 3. 3D volume -> asMdRef<i32, 3> works; asMdRef<i32, 2> throws rank mismatch
@@ -274,13 +275,13 @@ TEST(NumkitValueCApi, MdRefLayoutLeftViewsAndInterop)
     EXPECT_EQ(ownedView(0, 1), keel::c64(5, 6));
 
     Value zeroCopy = Value::view(cplxView);
-    EXPECT_EQ(zeroCopy.complexData(), colCplx);
+    EXPECT_EQ(zeroCopy.data<keel::c64>(), colCplx);
     auto zcView = zeroCopy.asMdRef<keel::c64, 2>();
     EXPECT_EQ(zcView(1, 1), keel::c64(7, 8));
 
     // Empty matrix -> empty MdRef
     Value empty = Value::matrix(0, 0);
-    EXPECT_TRUE(empty.asArrayRef<keel::f64>().empty());
+    EXPECT_TRUE(empty.span<keel::f64>().empty());
     auto emptyView = empty.asMdRef<keel::f64, 2>();
     EXPECT_TRUE(emptyView.empty());
 }
@@ -293,7 +294,7 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
     Value vChar = Value::fromString("hello world");
     keel::StringRef charRef = vChar.asStringRef();
     EXPECT_EQ(charRef, "hello world");
-    EXPECT_EQ(charRef.data(), vChar.charData());
+    EXPECT_EQ(charRef.data(), vChar.data<char>());
 
     Value vEmptyChar = Value::fromString("");
     EXPECT_TRUE(vEmptyChar.asStringRef().empty());
@@ -362,7 +363,7 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
 
         // 2x3 char matrix (column-major): row 0 = "abc", row 1 = "xyz"
         Value vCharMat = Value::matrix(2, 3, numkit::ValueType::CHAR);
-        char *cd = vCharMat.charDataMut();
+        char *cd = vCharMat.dataMut<char>();
         cd[0] = 'a'; cd[1] = 'x';
         cd[2] = 'b'; cd[3] = 'y';
         cd[4] = 'c'; cd[5] = 'z';

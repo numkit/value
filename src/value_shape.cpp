@@ -141,30 +141,30 @@ Value makeSliceView(const Value &self, const Dims &sliceDims, keel::usize elemOf
     if (total == 0)
         return Value::forDimsUninit(sliceDims, t, mr);
     if (total == 1 && t != ValueType::CELL)
-        return narrowComplex(elemAt(self, elemOffset, mr), mr);
+        return coerce::narrowComplex(elemAt(self, elemOffset, mr), mr);
 
     const keel::usize es = elementSize(t);
     if (t == ValueType::COMPLEX_SINGLE) {
-        const keel::c32 *csrc = self.complexSingleData() + elemOffset;
+        const keel::c32 *csrc = self.data<keel::c32>() + elemOffset;
         bool hasImag = false;
         for (keel::usize i = 0; i < total; ++i) {
             if (csrc[i].imag() != 0.0f) { hasImag = true; break; }
         }
         if (!hasImag) {
             Value realOut = Value::forDimsUninit(sliceDims, ValueType::SINGLE, mr);
-            keel::f32 *dst = realOut.singleDataMut();
+            keel::f32 *dst = realOut.dataMut<keel::f32>();
             for (keel::usize i = 0; i < total; ++i) dst[i] = csrc[i].real();
             return realOut;
         }
     } else if (t == ValueType::COMPLEX) {
-        const keel::c64 *csrc = self.complexData() + elemOffset;
+        const keel::c64 *csrc = self.data<keel::c64>() + elemOffset;
         bool hasImag = false;
         for (keel::usize i = 0; i < total; ++i) {
             if (csrc[i].imag() != 0.0) { hasImag = true; break; }
         }
         if (!hasImag) {
             Value realOut = Value::forDimsUninit(sliceDims, ValueType::DOUBLE, mr);
-            keel::f64 *dst = realOut.doubleDataMut();
+            keel::f64 *dst = realOut.dataMut<keel::f64>();
             for (keel::usize i = 0; i < total; ++i) dst[i] = csrc[i].real();
             return realOut;
         }
@@ -205,7 +205,7 @@ void resize2D(Value &self, keel::usize newRows, keel::usize newCols, keel::Alloc
     if (!ValueInternalAccess::isHeap(self)) {
         bool lv = vm::isLogicalTrue(self);
         self = Value::matrix(1, 1, ValueType::LOGICAL, mr);
-        *self.logicalDataMut() = lv ? 1 : 0;
+        *self.logicalSpanMut().data() = lv ? 1 : 0;
     }
     if (ValueInternalAccess::heap(self)->dims.ndim() > 3) {
         keel::usize ndBuf[Dims::kMaxRank];
@@ -303,7 +303,7 @@ void resize3D(Value &self, keel::usize nr, keel::usize nc, keel::usize np, keel:
     if (!ValueInternalAccess::isHeap(self)) {
         bool lv = vm::isLogicalTrue(self);
         self = Value::matrix(1, 1, ValueType::LOGICAL, mr);
-        *self.logicalDataMut() = lv ? 1 : 0;
+        *self.logicalSpanMut().data() = lv ? 1 : 0;
     }
     ValueInternalAccess::detach(self);
     if (!mr)
@@ -382,7 +382,7 @@ void resizeND(Value &self, const keel::usize *newDims, keel::i32 nd, keel::Alloc
     if (!ValueInternalAccess::isHeap(self)) {
         bool lv = vm::isLogicalTrue(self);
         self = Value::matrix(1, 1, ValueType::LOGICAL, mr);
-        *self.logicalDataMut() = lv ? 1 : 0;
+        *self.logicalSpanMut().data() = lv ? 1 : 0;
     }
     ValueInternalAccess::detach(self);
     if (!mr) mr = ValueInternalAccess::heap(self)->alloc;

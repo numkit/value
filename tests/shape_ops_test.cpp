@@ -24,7 +24,7 @@ TEST(ValueShapeOpsTest, PermuteAndIpermute3D)
 {
     auto *mr = keel::default_allocator();
     Value x = Value::matrix3dUninit(2u, 3u, 4u, ValueType::DOUBLE, mr);
-    keel::f64 *xd = x.doubleDataMut();
+    keel::f64 *xd = x.dataMut<keel::f64>();
     for (keel::usize i = 0u; i < 24u; ++i)
         xd[i] = keel::as<keel::f64>(i + 1u);
 
@@ -46,23 +46,23 @@ TEST(ValueShapeOpsTest, FlipAndShiftdim)
 {
     auto *mr = keel::default_allocator();
     Value a = Value::matrixUninit(2u, 3u, ValueType::INT32, mr);
-    keel::i32 *ad = a.int32DataMut();
+    keel::i32 *ad = a.dataMut<keel::i32>();
     for (keel::usize i = 0u; i < 6u; ++i)
         ad[i] = keel::as<keel::i32>(i + 1u);
 
     Value f1 = numkit::flip(a, 1, mr);
-    EXPECT_EQ(f1.int32Data()[0], 2);
-    EXPECT_EQ(f1.int32Data()[1], 1);
+    EXPECT_EQ(f1.data<keel::i32>()[0], 2);
+    EXPECT_EQ(f1.data<keel::i32>()[1], 1);
 
     Value f2 = numkit::flip(a, 2, mr);
-    EXPECT_EQ(f2.int32Data()[0], 5);
-    EXPECT_EQ(f2.int32Data()[4], 1);
+    EXPECT_EQ(f2.data<keel::i32>()[0], 5);
+    EXPECT_EQ(f2.data<keel::i32>()[4], 1);
 
     const keel::usize sdims[3] = {1u, 1u, 3u};
     Value s = Value::matrixND(sdims, 3, ValueType::DOUBLE, mr);
-    s.doubleDataMut()[0] = 10.0;
-    s.doubleDataMut()[1] = 20.0;
-    s.doubleDataMut()[2] = 30.0;
+    s.dataMut<keel::f64>()[0] = 10.0;
+    s.dataMut<keel::f64>()[1] = 20.0;
+    s.dataMut<keel::f64>()[2] = 30.0;
     auto [shifted, k] = numkit::shiftdimAuto(s, mr);
     EXPECT_EQ(k, 2);
     EXPECT_EQ(shifted.dims().rows(), 3u);

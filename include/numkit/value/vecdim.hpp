@@ -14,6 +14,7 @@
 #include <keel/string.h>
 
 #include <numkit/value/argcheck.hpp>
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value.hpp>
@@ -34,7 +35,7 @@ inline DimSet parseDimSet(const Value &a, keel::StringRef fn)
                     keel::format_small<96>("numkit:{}:dimNotVector", fn));
     }
     auto scratch = keel::get_scratch();
-    const auto av = a.viewDouble(scratch);
+    const auto av = coerce::viewDouble(a, scratch);
     DimSet set;
     set.reserve(av.size());
     for (keel::f64 v : av)

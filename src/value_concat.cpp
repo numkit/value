@@ -10,7 +10,7 @@ inline keel::u8 readElemAsLogical(const Value &v, keel::usize idx)
 {
     switch (v.type()) {
     case ValueType::LOGICAL:
-        return v.logicalData()[idx];
+        return v.logicalSpan().data()[idx];
     case ValueType::DOUBLE:
     case ValueType::CHAR:
     case ValueType::SINGLE:
@@ -18,9 +18,9 @@ inline keel::u8 readElemAsLogical(const Value &v, keel::usize idx)
     case ValueType::UINT8: case ValueType::UINT16: case ValueType::UINT32: case ValueType::UINT64:
         return elemAsDouble(v, idx) != 0.0 ? 1 : 0;
     case ValueType::COMPLEX:
-        return (v.complexData()[idx] != keel::c64(0.0, 0.0)) ? 1 : 0;
+        return (v.data<keel::c64>()[idx] != keel::c64(0.0, 0.0)) ? 1 : 0;
     case ValueType::COMPLEX_SINGLE:
-        return (v.complexSingleData()[idx] != keel::c32(0.0f, 0.0f)) ? 1 : 0;
+        return (v.data<keel::c32>()[idx] != keel::c32(0.0f, 0.0f)) ? 1 : 0;
     default:
         throw numkit::Error(
             keel::format_small<96>("Cannot read element as logical from type '{}'",
@@ -111,15 +111,15 @@ inline DstInt readElemAsInteger(const Value &v, keel::usize i) noexcept
         return (val >= hi) ? keel::Limits<DstInt>::kMax : keel::as<DstInt>(val);
     };
     switch (v.type()) {
-        case ValueType::INT8:   return clampSigned(keel::as<keel::i64>(v.int8Data()[i]));
-        case ValueType::INT16:  return clampSigned(keel::as<keel::i64>(v.int16Data()[i]));
-        case ValueType::INT32:  return clampSigned(keel::as<keel::i64>(v.int32Data()[i]));
-        case ValueType::INT64:  return clampSigned(v.int64Data()[i]);
-        case ValueType::UINT8:  return clampUnsigned(keel::as<keel::u64>(v.uint8Data()[i]));
-        case ValueType::UINT16: return clampUnsigned(keel::as<keel::u64>(v.uint16Data()[i]));
-        case ValueType::UINT32: return clampUnsigned(keel::as<keel::u64>(v.uint32Data()[i]));
-        case ValueType::UINT64: return clampUnsigned(v.uint64Data()[i]);
-        case ValueType::LOGICAL: return v.logicalData()[i] ? DstInt{1} : DstInt{0};
+        case ValueType::INT8:   return clampSigned(keel::as<keel::i64>(v.data<keel::i8>()[i]));
+        case ValueType::INT16:  return clampSigned(keel::as<keel::i64>(v.data<keel::i16>()[i]));
+        case ValueType::INT32:  return clampSigned(keel::as<keel::i64>(v.data<keel::i32>()[i]));
+        case ValueType::INT64:  return clampSigned(v.data<keel::i64>()[i]);
+        case ValueType::UINT8:  return clampUnsigned(keel::as<keel::u64>(v.data<keel::u8>()[i]));
+        case ValueType::UINT16: return clampUnsigned(keel::as<keel::u64>(v.data<keel::u16>()[i]));
+        case ValueType::UINT32: return clampUnsigned(keel::as<keel::u64>(v.data<keel::u32>()[i]));
+        case ValueType::UINT64: return clampUnsigned(v.data<keel::u64>()[i]);
+        case ValueType::LOGICAL: return v.logicalSpan().data()[i] ? DstInt{1} : DstInt{0};
         default: return keel::round_sat<DstInt>(elemAsDouble(v, i));
     }
 }
@@ -149,31 +149,31 @@ inline void copyConcatBlockTyped(Value &result, keel::usize rows, keel::usize co
     keel::unused(higherDims);
     const ValueType wt = result.type();
     if (wt == ValueType::COMPLEX)
-        copyBlock(result.complexDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsComplex);
+        copyBlock(result.dataMut<keel::c64>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsComplex);
     else if (wt == ValueType::COMPLEX_SINGLE)
-        copyBlock(result.complexSingleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsComplexSingle);
+        copyBlock(result.dataMut<keel::c32>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsComplexSingle);
     else if (wt == ValueType::SINGLE)
-        copyBlock(result.singleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, [](const Value &v, keel::usize i) { return keel::as<keel::f32>(elemAsDouble(v, i)); });
+        copyBlock(result.dataMut<keel::f32>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, [](const Value &v, keel::usize i) { return keel::as<keel::f32>(elemAsDouble(v, i)); });
     else if (wt == ValueType::LOGICAL)
-        copyBlock(result.logicalDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsLogical);
+        copyBlock(result.logicalSpanMut().data(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsLogical);
     else if (wt == ValueType::INT8)
-        copyBlock(result.int8DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i8>);
+        copyBlock(result.dataMut<keel::i8>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i8>);
     else if (wt == ValueType::INT16)
-        copyBlock(result.int16DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i16>);
+        copyBlock(result.dataMut<keel::i16>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i16>);
     else if (wt == ValueType::INT32)
-        copyBlock(result.int32DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i32>);
+        copyBlock(result.dataMut<keel::i32>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i32>);
     else if (wt == ValueType::INT64)
-        copyBlock(result.int64DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i64>);
+        copyBlock(result.dataMut<keel::i64>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::i64>);
     else if (wt == ValueType::UINT8)
-        copyBlock(result.uint8DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u8>);
+        copyBlock(result.dataMut<keel::u8>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u8>);
     else if (wt == ValueType::UINT16)
-        copyBlock(result.uint16DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u16>);
+        copyBlock(result.dataMut<keel::u16>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u16>);
     else if (wt == ValueType::UINT32)
-        copyBlock(result.uint32DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u32>);
+        copyBlock(result.dataMut<keel::u32>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u32>);
     else if (wt == ValueType::UINT64)
-        copyBlock(result.uint64DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u64>);
+        copyBlock(result.dataMut<keel::u64>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u64>);
     else
-        copyBlock(result.doubleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, [](const Value &v, keel::usize i) { return elemAsDouble(v, i); });
+        copyBlock(result.dataMut<keel::f64>(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, [](const Value &v, keel::usize i) { return elemAsDouble(v, i); });
 }
 
 // Get dimensions for a concat element: rows, cols, outer slice product (axes >= 2).
@@ -367,18 +367,18 @@ Value horzcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
             if (elems[i].isEmpty())
                 continue;
             if (elems[i].type() == ValueType::CHAR) {
-                result.append(keel::StringRef(elems[i].charData(), elems[i].numel()));
+                result.append(keel::StringRef(elems[i].data<char>(), elems[i].numel()));
             } else if (elems[i].isScalar()) {
                 result.push_back(keel::as<char>(keel::round_i32(elems[i].toScalar())));
             } else {
-                const keel::f64 *d = elems[i].doubleData();
+                const keel::f64 *d = elems[i].data<keel::f64>();
                 for (keel::usize k = 0; k < elems[i].numel(); ++k)
                     result.push_back(keel::as<char>(keel::round_i32(d[k])));
             }
         }
         if (multiRow && sameRows && rows > 1 && rows * totalCols == result.size()) {
             Value out = Value::matrix(rows, totalCols, ValueType::CHAR, mr);
-            keel::mem_copy(out.charDataMut(), result.data(), result.size());
+            keel::mem_copy(out.dataMut<char>(), result.data(), result.size());
             return out;
         }
         return Value::fromString(result, mr);
@@ -553,7 +553,7 @@ Value vertcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
             if (elems[i].isLogical())
                 throw numkit::Error("Conversion to char from logical is not possible");
         auto result = Value::matrix(totalRows, cols, ValueType::CHAR, mr);
-        char *dst = result.charDataMut();
+        char *dst = result.dataMut<char>();
         keel::usize rowOff = 0;
         for (keel::usize i = 0; i < count; ++i) {
             if (elems[i].isEmpty())
@@ -561,7 +561,7 @@ Value vertcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
             keel::usize eR, eC, eP;
             getElemDims(elems[i], eR, eC, eP);
             if (elems[i].type() == ValueType::CHAR) {
-                const char *src = elems[i].charData();
+                const char *src = elems[i].data<char>();
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
                         dst[c * totalRows + rowOff + r] = src[c * eR + r];

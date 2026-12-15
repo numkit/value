@@ -87,12 +87,12 @@ bool checkAllNonNegative(const Value &v) noexcept
     case ValueType::UINT32:
     case ValueType::UINT64:
         return true;
-    case ValueType::DOUBLE:  return scanNonNegativeSigned(v.doubleData(), n);
-    case ValueType::SINGLE:  return scanNonNegativeSigned(v.singleData(), n);
-    case ValueType::INT8:    return scanNonNegativeSigned(v.int8Data(), n);
-    case ValueType::INT16:   return scanNonNegativeSigned(v.int16Data(), n);
-    case ValueType::INT32:   return scanNonNegativeSigned(v.int32Data(), n);
-    case ValueType::INT64:   return scanNonNegativeSigned(v.int64Data(), n);
+    case ValueType::DOUBLE:  return scanNonNegativeSigned(v.data<keel::f64>(), n);
+    case ValueType::SINGLE:  return scanNonNegativeSigned(v.data<keel::f32>(), n);
+    case ValueType::INT8:    return scanNonNegativeSigned(v.data<keel::i8>(), n);
+    case ValueType::INT16:   return scanNonNegativeSigned(v.data<keel::i16>(), n);
+    case ValueType::INT32:   return scanNonNegativeSigned(v.data<keel::i32>(), n);
+    case ValueType::INT64:   return scanNonNegativeSigned(v.data<keel::i64>(), n);
     default:
         return false;
     }
@@ -104,18 +104,18 @@ bool checkAllPositive(const Value &v) noexcept
     if (n == 0u) return true;
     switch (v.type()) {
     case ValueType::EMPTY:   return true;
-    case ValueType::DOUBLE:  return scanPositive(v.doubleData(), n);
-    case ValueType::SINGLE:  return scanPositive(v.singleData(), n);
-    case ValueType::LOGICAL: return scanPositive(v.logicalData(), n);
-    case ValueType::CHAR:    return scanPositive(reinterpret_cast<const keel::u8 *>(v.charData()), n);
-    case ValueType::INT8:    return scanPositive(v.int8Data(), n);
-    case ValueType::INT16:   return scanPositive(v.int16Data(), n);
-    case ValueType::INT32:   return scanPositive(v.int32Data(), n);
-    case ValueType::INT64:   return scanPositive(v.int64Data(), n);
-    case ValueType::UINT8:   return scanPositive(v.uint8Data(), n);
-    case ValueType::UINT16:  return scanPositive(v.uint16Data(), n);
-    case ValueType::UINT32:  return scanPositive(v.uint32Data(), n);
-    case ValueType::UINT64:  return scanPositive(v.uint64Data(), n);
+    case ValueType::DOUBLE:  return scanPositive(v.data<keel::f64>(), n);
+    case ValueType::SINGLE:  return scanPositive(v.data<keel::f32>(), n);
+    case ValueType::LOGICAL: return scanPositive(v.logicalSpan().data(), n);
+    case ValueType::CHAR:    return scanPositive(reinterpret_cast<const keel::u8 *>(v.data<char>()), n);
+    case ValueType::INT8:    return scanPositive(v.data<keel::i8>(), n);
+    case ValueType::INT16:   return scanPositive(v.data<keel::i16>(), n);
+    case ValueType::INT32:   return scanPositive(v.data<keel::i32>(), n);
+    case ValueType::INT64:   return scanPositive(v.data<keel::i64>(), n);
+    case ValueType::UINT8:   return scanPositive(v.data<keel::u8>(), n);
+    case ValueType::UINT16:  return scanPositive(v.data<keel::u16>(), n);
+    case ValueType::UINT32:  return scanPositive(v.data<keel::u32>(), n);
+    case ValueType::UINT64:  return scanPositive(v.data<keel::u64>(), n);
     default:
         return false;
     }
@@ -139,28 +139,28 @@ bool checkAllFinite(const Value &v) noexcept
     case ValueType::UINT64:
         return true;
     case ValueType::DOUBLE: {
-        const keel::f64 *p = v.doubleData();
+        const keel::f64 *p = v.data<keel::f64>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (!keel::is_finite(p[i])) return false;
         }
         return true;
     }
     case ValueType::SINGLE: {
-        const keel::f32 *p = v.singleData();
+        const keel::f32 *p = v.data<keel::f32>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (!keel::is_finite(p[i])) return false;
         }
         return true;
     }
     case ValueType::COMPLEX: {
-        const keel::c64 *p = v.complexData();
+        const keel::c64 *p = v.data<keel::c64>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (!keel::is_finite(p[i].real()) || !keel::is_finite(p[i].imag())) return false;
         }
         return true;
     }
     case ValueType::COMPLEX_SINGLE: {
-        const keel::c32 *p = v.complexSingleData();
+        const keel::c32 *p = v.data<keel::c32>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (!keel::is_finite(p[i].real()) || !keel::is_finite(p[i].imag())) return false;
         }
@@ -189,28 +189,28 @@ bool checkAllNonNan(const Value &v) noexcept
     case ValueType::UINT64:
         return true;
     case ValueType::DOUBLE: {
-        const keel::f64 *p = v.doubleData();
+        const keel::f64 *p = v.data<keel::f64>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (keel::is_nan(p[i])) return false;
         }
         return true;
     }
     case ValueType::SINGLE: {
-        const keel::f32 *p = v.singleData();
+        const keel::f32 *p = v.data<keel::f32>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (keel::is_nan(p[i])) return false;
         }
         return true;
     }
     case ValueType::COMPLEX: {
-        const keel::c64 *p = v.complexData();
+        const keel::c64 *p = v.data<keel::c64>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (keel::is_nan(p[i].real()) || keel::is_nan(p[i].imag())) return false;
         }
         return true;
     }
     case ValueType::COMPLEX_SINGLE: {
-        const keel::c32 *p = v.complexSingleData();
+        const keel::c32 *p = v.data<keel::c32>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (keel::is_nan(p[i].real()) || keel::is_nan(p[i].imag())) return false;
         }
@@ -239,21 +239,21 @@ bool checkAllInteger(const Value &v) noexcept
     case ValueType::UINT64:
         return true;
     case ValueType::DOUBLE: {
-        const keel::f64 *p = v.doubleData();
+        const keel::f64 *p = v.data<keel::f64>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (!keel::is_finite(p[i]) || p[i] != keel::floor(p[i])) return false;
         }
         return true;
     }
     case ValueType::SINGLE: {
-        const keel::f32 *p = v.singleData();
+        const keel::f32 *p = v.data<keel::f32>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (!keel::is_finite(p[i]) || p[i] != keel::floor(p[i])) return false;
         }
         return true;
     }
     case ValueType::COMPLEX: {
-        const keel::c64 *p = v.complexData();
+        const keel::c64 *p = v.data<keel::c64>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (!keel::is_finite(p[i].real()) || p[i].imag() != 0.0 ||
                 p[i].real() != keel::floor(p[i].real())) {
@@ -263,7 +263,7 @@ bool checkAllInteger(const Value &v) noexcept
         return true;
     }
     case ValueType::COMPLEX_SINGLE: {
-        const keel::c32 *p = v.complexSingleData();
+        const keel::c32 *p = v.data<keel::c32>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (!keel::is_finite(p[i].real()) || p[i].imag() != 0.0f ||
                 p[i].real() != keel::floor(p[i].real())) {

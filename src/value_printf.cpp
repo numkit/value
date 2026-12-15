@@ -20,6 +20,7 @@
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 
@@ -241,14 +242,14 @@ void formatIntegerConv(keel::StringRef spec, char type, const Value &arg, keel::
 {
     const ParsedSpec ps = parsePrintfSpec(spec);
     switch (arg.type()) {
-        case ValueType::INT8:   formatSignedInt(ps, type, keel::as<keel::i64>(arg.int8Data()[0]), out); return;
-        case ValueType::INT16:  formatSignedInt(ps, type, keel::as<keel::i64>(arg.int16Data()[0]), out); return;
-        case ValueType::INT32:  formatSignedInt(ps, type, keel::as<keel::i64>(arg.int32Data()[0]), out); return;
-        case ValueType::INT64:  formatSignedInt(ps, type, arg.int64Data()[0], out); return;
-        case ValueType::UINT8:  formatUnsignedInt(ps, type, keel::as<keel::u64>(arg.uint8Data()[0]), out); return;
-        case ValueType::UINT16: formatUnsignedInt(ps, type, keel::as<keel::u64>(arg.uint16Data()[0]), out); return;
-        case ValueType::UINT32: formatUnsignedInt(ps, type, keel::as<keel::u64>(arg.uint32Data()[0]), out); return;
-        case ValueType::UINT64: formatUnsignedInt(ps, type, arg.uint64Data()[0], out); return;
+        case ValueType::INT8:   formatSignedInt(ps, type, keel::as<keel::i64>(arg.data<keel::i8>()[0]), out); return;
+        case ValueType::INT16:  formatSignedInt(ps, type, keel::as<keel::i64>(arg.data<keel::i16>()[0]), out); return;
+        case ValueType::INT32:  formatSignedInt(ps, type, keel::as<keel::i64>(arg.data<keel::i32>()[0]), out); return;
+        case ValueType::INT64:  formatSignedInt(ps, type, arg.data<keel::i64>()[0], out); return;
+        case ValueType::UINT8:  formatUnsignedInt(ps, type, keel::as<keel::u64>(arg.data<keel::u8>()[0]), out); return;
+        case ValueType::UINT16: formatUnsignedInt(ps, type, keel::as<keel::u64>(arg.data<keel::u16>()[0]), out); return;
+        case ValueType::UINT32: formatUnsignedInt(ps, type, keel::as<keel::u64>(arg.data<keel::u32>()[0]), out); return;
+        case ValueType::UINT64: formatUnsignedInt(ps, type, arg.data<keel::u64>()[0], out); return;
         default: break;
     }
 
@@ -278,19 +279,19 @@ Value extractScalarElem(const Value &a, keel::usize j, keel::Allocator *p)
     const ValueType t = a.type();
     Value v = Value::matrixUninit(1u, 1u, (t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE) ? ValueType::DOUBLE : t, p);
     switch (t) {
-        case ValueType::INT8:           v.dataMut<keel::i8>()[0] = a.int8Data()[j]; break;
-        case ValueType::INT16:          v.dataMut<keel::i16>()[0] = a.int16Data()[j]; break;
-        case ValueType::INT32:          v.dataMut<keel::i32>()[0] = a.int32Data()[j]; break;
-        case ValueType::INT64:          v.dataMut<keel::i64>()[0] = a.int64Data()[j]; break;
-        case ValueType::UINT8:          v.dataMut<keel::u8>()[0] = a.uint8Data()[j]; break;
-        case ValueType::UINT16:         v.dataMut<keel::u16>()[0] = a.uint16Data()[j]; break;
-        case ValueType::UINT32:         v.dataMut<keel::u32>()[0] = a.uint32Data()[j]; break;
-        case ValueType::UINT64:         v.dataMut<keel::u64>()[0] = a.uint64Data()[j]; break;
-        case ValueType::SINGLE:         v.dataMut<keel::f32>()[0] = a.singleData()[j]; break;
-        case ValueType::LOGICAL:        v.dataMut<keel::u8>()[0] = a.logicalData()[j]; break;
-        case ValueType::DOUBLE:         v.dataMut<keel::f64>()[0] = a.doubleData()[j]; break;
-        case ValueType::COMPLEX:        v.dataMut<keel::f64>()[0] = a.complexData()[j].real(); break;
-        case ValueType::COMPLEX_SINGLE: v.dataMut<keel::f64>()[0] = keel::as<keel::f64>(a.complexSingleData()[j].real()); break;
+        case ValueType::INT8:           v.dataMut<keel::i8>()[0] = a.data<keel::i8>()[j]; break;
+        case ValueType::INT16:          v.dataMut<keel::i16>()[0] = a.data<keel::i16>()[j]; break;
+        case ValueType::INT32:          v.dataMut<keel::i32>()[0] = a.data<keel::i32>()[j]; break;
+        case ValueType::INT64:          v.dataMut<keel::i64>()[0] = a.data<keel::i64>()[j]; break;
+        case ValueType::UINT8:          v.dataMut<keel::u8>()[0] = a.data<keel::u8>()[j]; break;
+        case ValueType::UINT16:         v.dataMut<keel::u16>()[0] = a.data<keel::u16>()[j]; break;
+        case ValueType::UINT32:         v.dataMut<keel::u32>()[0] = a.data<keel::u32>()[j]; break;
+        case ValueType::UINT64:         v.dataMut<keel::u64>()[0] = a.data<keel::u64>()[j]; break;
+        case ValueType::SINGLE:         v.dataMut<keel::f32>()[0] = a.data<keel::f32>()[j]; break;
+        case ValueType::LOGICAL:        v.dataMut<keel::u8>()[0] = a.logicalSpan().data()[j]; break;
+        case ValueType::DOUBLE:         v.dataMut<keel::f64>()[0] = a.data<keel::f64>()[j]; break;
+        case ValueType::COMPLEX:        v.dataMut<keel::f64>()[0] = a.data<keel::c64>()[j].real(); break;
+        case ValueType::COMPLEX_SINGLE: v.dataMut<keel::f64>()[0] = keel::as<keel::f64>(a.data<keel::c32>()[j].real()); break;
         default:                        return Value::scalar(elemAsDouble(a, j), p);
     }
     return v;
@@ -392,7 +393,7 @@ keel::String formatPass(keel::StringRef fmt, keel::ArrayRef<Value> args,
                 if (ai >= args.size()) return false;
                 const Value &cur = args[ai];
                 if (!wholeStr && cur.isChar()) {
-                    const char *cd = cur.charData();
+                    const char *cd = cur.data<char>();
                     chVal = (cur.numel() == 0u || !cd) ? ' ' : cd[ci++];
                     if (ci >= cur.numel()) { ++ai; ci = 0u; }
                     hasCh = true;
@@ -504,7 +505,7 @@ keel::String formatCyclic(keel::StringRef fmt, keel::ArrayRef<Value> args,
         }
         if (a.isChar() || a.isScalar()) {
             if (a.isComplex())
-                stream.push_back(Value::scalar(a.toComplex().real(), p));
+                stream.push_back(Value::scalar(coerce::toComplex(a).real(), p));
             else
                 stream.push_back(a);
             continue;
@@ -613,7 +614,7 @@ keel::String dispFormat(const Value &a)
             } else {
                 const keel::usize R = d.rows(), C = d.cols();
                 const keel::i32 nd = d.ndim();
-                const keel::f64 *base0 = a.doubleData();
+                const keel::f64 *base0 = a.data<keel::f64>();
                 forEachOuterPage(d, [&](keel::usize plin, const keel::usize *outerCoords) {
                     if (nd >= 3) {
                         out.append("(:,:");
@@ -644,7 +645,7 @@ keel::String dispFormat(const Value &a)
             out.push_back(a.toBool() ? '1' : '0');
         } else {
             const auto &d = a.dims();
-            const keel::u8 *ld = a.logicalData();
+            const keel::u8 *ld = a.logicalSpan().data();
             for (keel::usize r = 0u; r < d.rows(); ++r) {
                 if (r > 0u) out.push_back('\n');
                 out.append("   ");
@@ -671,7 +672,7 @@ keel::String dispFormat(const Value &a)
         out.append(" cell}");
     } else if (a.isComplex()) {
         if (a.isScalar()) {
-            const auto c = a.toComplex();
+            const auto c = coerce::toComplex(a);
             if (c.real() != 0.0 || c.imag() == 0.0)
                 appendDouble(c.real());
             if (c.imag() != 0.0) {

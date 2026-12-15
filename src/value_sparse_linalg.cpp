@@ -3,6 +3,7 @@
 #include <keel/math.h>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 namespace {
@@ -53,7 +54,7 @@ Value buildPermVector1(keel::ArrayRef<keel::i64> perm, bool rowVec, keel::Alloca
 {
     const keel::usize n = perm.size();
     Value out = Value::matrix(rowVec ? 1u : n, rowVec ? n : 1u, ValueType::DOUBLE, a);
-    keel::f64 *dst = out.doubleDataMut();
+    keel::f64 *dst = out.dataMut<keel::f64>();
     for (keel::usize k = 0; k < n; ++k)
         dst[k] = keel::as<keel::f64>(perm[k] + 1);
     return out;
@@ -191,17 +192,17 @@ Value sparseMtimes(const Value &a, const Value &b, keel::Allocator *alloc)
     const keel::usize n = b.dims().cols();
     if (a.isSparse()) {
         if (anyComplex) {
-            auto bv = b.viewComplex(scratch);
+            auto bv = coerce::viewComplex(b, scratch);
             Value out = Value::matrix(m, n, ValueType::COMPLEX, mr);
             withSparseComplex(a, sa, [&](const auto &ma) {
-                keel::sparse::spmm_dense(ma, bv.data(), n, b.dims().rows(), out.complexDataMut(), m);
+                keel::sparse::spmm_dense(ma, bv.data(), n, b.dims().rows(), out.dataMut<keel::c64>(), m);
             });
             return out;
         }
-        auto bv = b.viewDouble(scratch);
+        auto bv = coerce::viewDouble(b, scratch);
         Value out = Value::matrix(m, n, ValueType::DOUBLE, mr);
         withSparseDouble(a, sa, [&](const auto &ma) {
-            keel::sparse::spmm_dense(ma, bv.data(), n, b.dims().rows(), out.doubleDataMut(), m);
+            keel::sparse::spmm_dense(ma, bv.data(), n, b.dims().rows(), out.dataMut<keel::f64>(), m);
         });
         return out;
     }
@@ -211,14 +212,14 @@ Value sparseMtimes(const Value &a, const Value &b, keel::Allocator *alloc)
     Value at = Value::matrix(a.dims().cols(), a.dims().rows(),
                              anyComplex ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
     if (anyComplex) {
-        auto av = a.viewComplex(scratch);
-        keel::c64 *atp = at.complexDataMut();
+        auto av = coerce::viewComplex(a, scratch);
+        keel::c64 *atp = at.dataMut<keel::c64>();
         for (keel::usize j = 0; j < a.dims().cols(); ++j)
             for (keel::usize i = 0; i < a.dims().rows(); ++i)
                 atp[j + i * a.dims().cols()] = av[i + j * a.dims().rows()];
     } else {
-        auto av = a.viewDouble(scratch);
-        keel::f64 *atp = at.doubleDataMut();
+        auto av = coerce::viewDouble(a, scratch);
+        keel::f64 *atp = at.dataMut<keel::f64>();
         for (keel::usize j = 0; j < a.dims().cols(); ++j)
             for (keel::usize i = 0; i < a.dims().rows(); ++i)
                 atp[j + i * a.dims().cols()] = av[i + j * a.dims().rows()];
@@ -226,14 +227,14 @@ Value sparseMtimes(const Value &a, const Value &b, keel::Allocator *alloc)
     Value prodT = sparseMtimes(bt, at, mr);
     Value out = Value::matrix(m, n, anyComplex ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
     if (anyComplex) {
-        const keel::c64 *sp = prodT.complexData();
-        keel::c64 *dp = out.complexDataMut();
+        const keel::c64 *sp = prodT.data<keel::c64>();
+        keel::c64 *dp = out.dataMut<keel::c64>();
         for (keel::usize j = 0; j < n; ++j)
             for (keel::usize i = 0; i < m; ++i)
                 dp[i + j * m] = sp[j + i * n];
     } else {
-        const keel::f64 *sp = prodT.doubleData();
-        keel::f64 *dp = out.doubleDataMut();
+        const keel::f64 *sp = prodT.data<keel::f64>();
+        keel::f64 *dp = out.dataMut<keel::f64>();
         for (keel::usize j = 0; j < n; ++j)
             for (keel::usize i = 0; i < m; ++i)
                 dp[i + j * m] = sp[j + i * n];
@@ -259,11 +260,11 @@ Value sparseMldivide(const Value &a, const Value &b, keel::Allocator *alloc)
     keel::Allocator *sa = scratch.allocator();
     if (anyComplex) {
         Value bDense = b.isSparse() ? toFull(b, sa) : b;
-        auto bv = bDense.viewComplex(scratch);
+        auto bv = coerce::viewComplex(bDense, scratch);
         Value out = Value::matrix(n, rhsCols, ValueType::COMPLEX, mr);
         if (n > 0u && rhsCols > 0u) {
             auto r = withSparseComplex(a, sa, [&](const auto &ma) {
-                return keel::sparse::solve(ma, bv.data(), rhsCols, a.dims().rows(), out.complexDataMut(), n, mr);
+                return keel::sparse::solve(ma, bv.data(), rhsCols, a.dims().rows(), out.dataMut<keel::c64>(), n, mr);
             });
             if (!r.is_ok())
                 throw Error("Matrix is singular to working precision.", 0, 0, "mldivide", "", "numkit:singularMatrix");
@@ -272,11 +273,11 @@ Value sparseMldivide(const Value &a, const Value &b, keel::Allocator *alloc)
     }
 
     Value bDense = b.isSparse() ? toFull(b, sa) : b;
-    auto bv = bDense.viewDouble(scratch);
+    auto bv = coerce::viewDouble(bDense, scratch);
     Value out = Value::matrix(n, rhsCols, ValueType::DOUBLE, mr);
     if (n > 0u && rhsCols > 0u) {
         auto r = withSparseDouble(a, sa, [&](const auto &ma) {
-            return keel::sparse::solve(ma, bv.data(), rhsCols, a.dims().rows(), out.doubleDataMut(), n, mr);
+            return keel::sparse::solve(ma, bv.data(), rhsCols, a.dims().rows(), out.dataMut<keel::f64>(), n, mr);
         });
         if (!r.is_ok())
             throw Error("Matrix is singular to working precision.", 0, 0, "mldivide", "", "numkit:singularMatrix");
@@ -302,14 +303,14 @@ Value sparseMrdivide(const Value &a, const Value &b, keel::Allocator *alloc)
         Value aDenseConj = Value::matrix(a.dims().cols(), a.dims().rows(),
                                          (a.isComplex() || b.isComplex()) ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
         if (aDenseConj.isComplex()) {
-            auto av = a.viewComplex(scratch);
-            keel::c64 *dst = aDenseConj.complexDataMut();
+            auto av = coerce::viewComplex(a, scratch);
+            keel::c64 *dst = aDenseConj.dataMut<keel::c64>();
             for (keel::usize j = 0; j < a.dims().cols(); ++j)
                 for (keel::usize i = 0; i < a.dims().rows(); ++i)
                     dst[j + i * a.dims().cols()] = keel::conj(av[i + j * a.dims().rows()]);
         } else {
-            auto av = a.viewDouble(scratch);
-            keel::f64 *dst = aDenseConj.doubleDataMut();
+            auto av = coerce::viewDouble(a, scratch);
+            keel::f64 *dst = aDenseConj.dataMut<keel::f64>();
             for (keel::usize j = 0; j < a.dims().cols(); ++j)
                 for (keel::usize i = 0; i < a.dims().rows(); ++i)
                     dst[j + i * a.dims().cols()] = av[i + j * a.dims().rows()];
@@ -318,14 +319,14 @@ Value sparseMrdivide(const Value &a, const Value &b, keel::Allocator *alloc)
         const keel::usize yr = y.dims().rows(), yc = y.dims().cols();
         Value out = Value::matrix(yc, yr, y.type(), mr);
         if (y.isComplex()) {
-            const keel::c64 *sp = y.complexData();
-            keel::c64 *dp = out.complexDataMut();
+            const keel::c64 *sp = y.data<keel::c64>();
+            keel::c64 *dp = out.dataMut<keel::c64>();
             for (keel::usize j = 0; j < yc; ++j)
                 for (keel::usize i = 0; i < yr; ++i)
                     dp[j + i * yc] = keel::conj(sp[i + j * yr]);
         } else {
-            const keel::f64 *sp = y.doubleData();
-            keel::f64 *dp = out.doubleDataMut();
+            const keel::f64 *sp = y.data<keel::f64>();
+            keel::f64 *dp = out.dataMut<keel::f64>();
             for (keel::usize j = 0; j < yc; ++j)
                 for (keel::usize i = 0; i < yr; ++i)
                     dp[j + i * yc] = sp[i + j * yr];

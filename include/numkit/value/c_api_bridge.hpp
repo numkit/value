@@ -13,6 +13,7 @@
 #include <keel/memory.h>
 #include <keel/ref.h>
 #include <keel/small_array.h>
+#include <keel/array.h>
 
 #include <exception>
 

@@ -399,7 +399,7 @@ Value standardizeMissing(const Value &v, const Value &indicator, keel::Allocator
     keel::Array<keel::f64> indVals(scratch.allocator());
     if (!indicator.isEmpty()) {
         indVals.reserve(indicator.numel());
-        const keel::ArrayRef<keel::f64> iv = indicator.viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> iv = coerce::viewDouble(indicator, scratch);
         for (keel::f64 val : iv) {
             if (!keel::is_nan(val)) indVals.push_back(val);
         }
@@ -409,8 +409,8 @@ Value standardizeMissing(const Value &v, const Value &indicator, keel::Allocator
     if (n == 0u) return out;
 
     if (T == ValueType::DOUBLE) {
-        const keel::f64 *src = v.doubleData();
-        keel::f64 *dst = out.doubleDataMut();
+        const keel::f64 *src = v.data<keel::f64>();
+        keel::f64 *dst = out.dataMut<keel::f64>();
         for (keel::usize i = 0u; i < n; ++i) {
             const keel::f64 val = src[i];
             bool hit = false;
@@ -420,8 +420,8 @@ Value standardizeMissing(const Value &v, const Value &indicator, keel::Allocator
             dst[i] = hit ? keel::kNaN : val;
         }
     } else {
-        const keel::f32 *src = v.singleData();
-        keel::f32 *dst = out.singleDataMut();
+        const keel::f32 *src = v.data<keel::f32>();
+        keel::f32 *dst = out.dataMut<keel::f32>();
         for (keel::usize i = 0u; i < n; ++i) {
             const keel::f32 val = src[i];
             bool hit = false;

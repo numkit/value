@@ -104,7 +104,7 @@ Value numericConstructor(ValueType targetType, const Value &x, keel::Allocator *
             const keel::usize n = x.numel();
             if (n == 0u) return createLike(x, ValueType::COMPLEX_SINGLE, mr);
             Value r = createLikeUninit(x, ValueType::COMPLEX_SINGLE, mr);
-            keel::vmath::narrow_c64_to_c32(x.complexData(), r.complexSingleDataMut(), n);
+            keel::vmath::narrow_c64_to_c32(x.data<keel::c64>(), r.dataMut<keel::c32>(), n);
             return r;
         }
         if (targetType == ValueType::DOUBLE) {
@@ -112,7 +112,7 @@ Value numericConstructor(ValueType targetType, const Value &x, keel::Allocator *
             const keel::usize n = x.numel();
             if (n == 0u) return createLike(x, ValueType::COMPLEX, mr);
             Value r = createLikeUninit(x, ValueType::COMPLEX, mr);
-            keel::vmath::widen_c32_to_c64(x.complexSingleData(), r.complexDataMut(), n);
+            keel::vmath::widen_c32_to_c64(x.data<keel::c32>(), r.dataMut<keel::c64>(), n);
             return r;
         }
     }
@@ -125,21 +125,21 @@ Value numericConstructor(ValueType targetType, const Value &x, keel::Allocator *
         return toDoubleArray(x, mr);
     } else {
         Value r = createLikeUninit(x, ValueType::SINGLE, mr);
-        keel::f32 *dst = r.singleDataMut();
+        keel::f32 *dst = r.dataMut<keel::f32>();
         switch (x.type()) {
-        case ValueType::DOUBLE:  keel::vmath::convert<keel::f64, keel::f32>(x.doubleData(),  dst, n); return r;
-        case ValueType::INT8:    keel::vmath::convert<keel::i8,  keel::f32>(x.int8Data(),    dst, n); return r;
-        case ValueType::INT16:   keel::vmath::convert<keel::i16, keel::f32>(x.int16Data(),   dst, n); return r;
-        case ValueType::INT32:   keel::vmath::convert<keel::i32, keel::f32>(x.int32Data(),   dst, n); return r;
-        case ValueType::INT64:   keel::vmath::convert<keel::i64, keel::f32>(x.int64Data(),   dst, n); return r;
-        case ValueType::UINT8:   keel::vmath::convert<keel::u8,  keel::f32>(x.uint8Data(),   dst, n); return r;
-        case ValueType::UINT16:  keel::vmath::convert<keel::u16, keel::f32>(x.uint16Data(),  dst, n); return r;
-        case ValueType::UINT32:  keel::vmath::convert<keel::u32, keel::f32>(x.uint32Data(),  dst, n); return r;
-        case ValueType::UINT64:  keel::vmath::convert<keel::u64, keel::f32>(x.uint64Data(),  dst, n); return r;
-        case ValueType::LOGICAL: keel::vmath::logical_to_float<keel::f32>(x.logicalData(),    dst, n); return r;
+        case ValueType::DOUBLE:  keel::vmath::convert<keel::f64, keel::f32>(x.data<keel::f64>(),  dst, n); return r;
+        case ValueType::INT8:    keel::vmath::convert<keel::i8,  keel::f32>(x.data<keel::i8>(),    dst, n); return r;
+        case ValueType::INT16:   keel::vmath::convert<keel::i16, keel::f32>(x.data<keel::i16>(),   dst, n); return r;
+        case ValueType::INT32:   keel::vmath::convert<keel::i32, keel::f32>(x.data<keel::i32>(),   dst, n); return r;
+        case ValueType::INT64:   keel::vmath::convert<keel::i64, keel::f32>(x.data<keel::i64>(),   dst, n); return r;
+        case ValueType::UINT8:   keel::vmath::convert<keel::u8,  keel::f32>(x.data<keel::u8>(),   dst, n); return r;
+        case ValueType::UINT16:  keel::vmath::convert<keel::u16, keel::f32>(x.data<keel::u16>(),  dst, n); return r;
+        case ValueType::UINT32:  keel::vmath::convert<keel::u32, keel::f32>(x.data<keel::u32>(),  dst, n); return r;
+        case ValueType::UINT64:  keel::vmath::convert<keel::u64, keel::f32>(x.data<keel::u64>(),  dst, n); return r;
+        case ValueType::LOGICAL: keel::vmath::logical_to_float<keel::f32>(x.logicalSpan().data(),    dst, n); return r;
         default: {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+            const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
             keel::vmath::convert<keel::f64, keel::f32>(xv.data(), dst, n);
             return r;
         }
@@ -197,7 +197,7 @@ Value logical(const Value &x, keel::Allocator *mr)
     argcheck::require(x, "logical", "x", 1u, argcheck::kNumericLogicalChar);
     if (x.isScalar()) {
         if (x.isComplex()) {
-            const keel::c64 c = x.toComplex();
+            const keel::c64 c = coerce::toComplex(x);
             if (c.imag() != 0.0)
                 throw Error("Complex values cannot be converted to logicals",
                             0, 0, "logical", "", "numkit:logical:complex");
@@ -219,20 +219,20 @@ Value logical(const Value &x, keel::Allocator *mr)
     if (n == 0u) return createLike(x, ValueType::LOGICAL, p);
     Value r = createLikeUninit(x, ValueType::LOGICAL, p);
     if (x.type() == ValueType::DOUBLE) {
-        const keel::f64 *src = x.doubleData();
+        const keel::f64 *src = x.data<keel::f64>();
         if (keel::any_of(keel::ArrayRef<keel::f64>(src, n), [](keel::f64 v) { return keel::is_nan(v); }))
             throw Error("NaN values cannot be converted to logical values",
                         0, 0, "logical", "", "numkit:logical:nan");
-        keel::vmath::nonzero_to_u8<keel::f64>(src, r.logicalDataMut(), n);
+        keel::vmath::nonzero_to_u8<keel::f64>(src, r.logicalSpanMut().data(), n);
     } else if (x.type() == ValueType::SINGLE) {
-        const keel::f32 *src = x.singleData();
+        const keel::f32 *src = x.data<keel::f32>();
         if (keel::any_of(keel::ArrayRef<keel::f32>(src, n), [](keel::f32 v) { return keel::is_nan(v); }))
             throw Error("NaN values cannot be converted to logical values",
                         0, 0, "logical", "", "numkit:logical:nan");
-        keel::vmath::nonzero_to_u8<keel::f32>(src, r.logicalDataMut(), n);
+        keel::vmath::nonzero_to_u8<keel::f32>(src, r.logicalSpanMut().data(), n);
     } else if (x.type() == ValueType::COMPLEX) {
-        const keel::c64 *cd = x.complexData();
-        keel::u8 *dst = r.logicalDataMut();
+        const keel::c64 *cd = x.data<keel::c64>();
+        keel::u8 *dst = r.logicalSpanMut().data();
         for (keel::usize i = 0u; i < n; ++i) {
             if (cd[i].imag() != 0.0)
                 throw Error("Complex values cannot be converted to logicals",
@@ -243,8 +243,8 @@ Value logical(const Value &x, keel::Allocator *mr)
             dst[i] = cd[i].real() != 0.0 ? 1u : 0u;
         }
     } else if (x.type() == ValueType::COMPLEX_SINGLE) {
-        const keel::c32 *cd = x.complexSingleData();
-        keel::u8 *dst = r.logicalDataMut();
+        const keel::c32 *cd = x.data<keel::c32>();
+        keel::u8 *dst = r.logicalSpanMut().data();
         for (keel::usize i = 0u; i < n; ++i) {
             if (cd[i].imag() != 0.0f)
                 throw Error("Complex values cannot be converted to logicals",
@@ -256,8 +256,8 @@ Value logical(const Value &x, keel::Allocator *mr)
         }
     } else {
         keel::ArenaTemp scratch = keel::get_scratch(p);
-        const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
-        keel::u8 *dst = r.logicalDataMut();
+        const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
+        keel::u8 *dst = r.logicalSpanMut().data();
         for (keel::usize i = 0u; i < n; ++i) {
             if (keel::is_nan(xv[i]))
                 throw Error("NaN values cannot be converted to logical values",
@@ -334,12 +334,12 @@ Value typecast(const Value &x, keel::StringRef classname, keel::Allocator *mr)
         Value xi = Value::forDimsUninit(xd, baseT, mr);
         if (n > 0u) {
             if (x.type() == ValueType::COMPLEX) {
-                const keel::c64 *cp = x.complexData();
-                keel::f64 *rp = xr.doubleDataMut(), *ip = xi.doubleDataMut();
+                const keel::c64 *cp = x.data<keel::c64>();
+                keel::f64 *rp = xr.dataMut<keel::f64>(), *ip = xi.dataMut<keel::f64>();
                 for (keel::usize i = 0u; i < n; ++i) { rp[i] = cp[i].real(); ip[i] = cp[i].imag(); }
             } else {
-                const keel::c32 *cp = x.complexSingleData();
-                keel::f32 *rp = xr.singleDataMut(), *ip = xi.singleDataMut();
+                const keel::c32 *cp = x.data<keel::c32>();
+                keel::f32 *rp = xr.dataMut<keel::f32>(), *ip = xi.dataMut<keel::f32>();
                 for (keel::usize i = 0u; i < n; ++i) { rp[i] = cp[i].real(); ip[i] = cp[i].imag(); }
             }
         }
@@ -351,12 +351,12 @@ Value typecast(const Value &x, keel::StringRef classname, keel::Allocator *mr)
         Value out = Value::forDimsUninit(yr.dims(), outCplx, mr);
         const keel::usize yn = yr.numel();
         if (info.vt == ValueType::SINGLE) {
-            const keel::f32 *rp = yr.singleData(), *ip = yi.singleData();
-            keel::c32 *op = out.complexSingleDataMut();
+            const keel::f32 *rp = yr.data<keel::f32>(), *ip = yi.data<keel::f32>();
+            keel::c32 *op = out.dataMut<keel::c32>();
             for (keel::usize i = 0u; i < yn; ++i) op[i] = keel::c32(rp[i], ip[i]);
         } else {
-            const keel::f64 *rp = yr.doubleData(), *ip = yi.doubleData();
-            keel::c64 *op = out.complexDataMut();
+            const keel::f64 *rp = yr.data<keel::f64>(), *ip = yi.data<keel::f64>();
+            keel::c64 *op = out.dataMut<keel::c64>();
             for (keel::usize i = 0u; i < yn; ++i) op[i] = keel::c64(rp[i], ip[i]);
         }
         return out;

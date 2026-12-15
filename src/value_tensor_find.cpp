@@ -18,6 +18,7 @@
 
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 
@@ -33,7 +34,7 @@ Value collectTypedNonzeros(const Value &x, ValueType outType, Reader read, keel:
     if (!vals.empty()) {
         T *dst = nullptr;
         if constexpr (keel::IsSame<T, keel::u8>) {
-            dst = (outType == ValueType::LOGICAL) ? r.logicalDataMut() : r.dataMut<keel::u8>();
+            dst = (outType == ValueType::LOGICAL) ? r.logicalSpanMut().data() : r.dataMut<keel::u8>();
         } else {
             dst = r.dataMut<T>();
         }
@@ -75,8 +76,8 @@ Value find(const Value &x, keel::Allocator *mr)
 
     const keel::usize n = x.numel();
     const keel::usize cnt = x.isLogical()
-        ? countNonzeroTyped(x.logicalData(), n)
-        : countNonzeroTyped(x.doubleData(), n);
+        ? countNonzeroTyped(x.logicalSpan().data(), n)
+        : countNonzeroTyped(x.data<keel::f64>(), n);
     const bool isEmpty00 = x.isEmpty() && !x.dims().is3D() && x.dims().ndim() <= 2
                            && x.dims().rows() == 0u && x.dims().cols() == 0u;
     const bool rowResult = !x.dims().is3D() && x.dims().rows() == 1u;
@@ -85,14 +86,14 @@ Value find(const Value &x, keel::Allocator *mr)
                  : (rowResult ? Value::matrixUninit(1u, cnt, ValueType::DOUBLE, mr)
                               : Value::matrixUninit(cnt, 1u, ValueType::DOUBLE, mr));
     if (cnt > 0u) {
-        keel::f64 *dst = r.doubleDataMut();
+        keel::f64 *dst = r.dataMut<keel::f64>();
         keel::usize pos = 0u;
         if (x.isLogical()) {
-            const keel::u8 *p = x.logicalData();
+            const keel::u8 *p = x.logicalSpan().data();
             for (keel::usize i = 0u; i < n; ++i)
                 if (p[i] != 0u) dst[pos++] = keel::index_0_to_1_f64(i);
         } else {
-            const keel::f64 *p = x.doubleData();
+            const keel::f64 *p = x.data<keel::f64>();
             for (keel::usize i = 0u; i < n; ++i)
                 if (p[i] != 0.0) dst[pos++] = keel::index_0_to_1_f64(i);
         }
@@ -150,7 +151,7 @@ void find(const Value &x, keel::usize k, bool fromLast, keel::MutArrayRef<Value>
 
     if (outs.size() == 1u) {
         Value r = mk(ValueType::DOUBLE);
-        keel::f64 *rd = r.doubleDataMut();
+        keel::f64 *rd = r.dataMut<keel::f64>();
         for (keel::usize t = 0u; t < count; ++t)
             rd[t] = keel::as<keel::f64>(lin[start + t] + 1u);
         outs[0] = keel::move(r);
@@ -159,8 +160,8 @@ void find(const Value &x, keel::usize k, bool fromLast, keel::MutArrayRef<Value>
 
     Value rowV = mk(ValueType::DOUBLE);
     Value colV = mk(ValueType::DOUBLE);
-    keel::f64 *rd = rowV.doubleDataMut();
-    keel::f64 *cd = colV.doubleDataMut();
+    keel::f64 *rd = rowV.dataMut<keel::f64>();
+    keel::f64 *cd = colV.dataMut<keel::f64>();
     for (keel::usize t = 0u; t < count; ++t) {
         const keel::usize i = lin[start + t];
         rd[t] = keel::as<keel::f64>(i % R + 1u);
@@ -192,24 +193,24 @@ void find(const Value &x, keel::usize k, bool fromLast, keel::MutArrayRef<Value>
         case ValueType::UINT64:         copyTypedOut(keel::u64{}); break;
         case ValueType::LOGICAL: {
             Value valV = mk(ValueType::LOGICAL);
-            const keel::u8 *src = x.logicalData();
-            keel::u8 *vd = valV.logicalDataMut();
+            const keel::u8 *src = x.logicalSpan().data();
+            keel::u8 *vd = valV.logicalSpanMut().data();
             for (keel::usize t = 0u; t < count; ++t) vd[t] = src[lin[start + t]];
             outs[2] = keel::move(valV);
             break;
         }
         case ValueType::CHAR: {
             Value valV = mk(ValueType::CHAR);
-            const char *src = x.charData();
-            char *vd = valV.charDataMut();
+            const char *src = x.data<char>();
+            char *vd = valV.dataMut<char>();
             for (keel::usize t = 0u; t < count; ++t) vd[t] = src[lin[start + t]];
             outs[2] = keel::move(valV);
             break;
         }
         default: {
             Value valV = mk(ValueType::DOUBLE);
-            keel::f64 *vd = valV.doubleDataMut();
-            const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+            keel::f64 *vd = valV.dataMut<keel::f64>();
+            const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
             for (keel::usize t = 0u; t < count; ++t) vd[t] = xv[lin[start + t]];
             outs[2] = keel::move(valV);
             break;
@@ -264,19 +265,19 @@ Value nnz(const Value &x, keel::Allocator *mr)
         return Value::scalar(0.0, mr);
     keel::usize count = 0u;
     switch (x.type()) {
-    case ValueType::LOGICAL:        count = countNonzeroTyped(x.logicalData(), n); break;
-    case ValueType::DOUBLE:         count = countNonzeroTyped(x.doubleData(), n); break;
-    case ValueType::SINGLE:         count = countNonzeroTyped(x.singleData(), n); break;
-    case ValueType::COMPLEX:        count = countNonzeroComplex(x.complexData(), n); break;
-    case ValueType::COMPLEX_SINGLE: count = countNonzeroComplex(x.complexSingleData(), n); break;
-    case ValueType::INT8:           count = countNonzeroTyped(x.int8Data(), n); break;
-    case ValueType::INT16:          count = countNonzeroTyped(x.int16Data(), n); break;
-    case ValueType::INT32:          count = countNonzeroTyped(x.int32Data(), n); break;
-    case ValueType::INT64:          count = countNonzeroTyped(x.int64Data(), n); break;
-    case ValueType::UINT8:          count = countNonzeroTyped(x.uint8Data(), n); break;
-    case ValueType::UINT16:         count = countNonzeroTyped(x.uint16Data(), n); break;
-    case ValueType::UINT32:         count = countNonzeroTyped(x.uint32Data(), n); break;
-    case ValueType::UINT64:         count = countNonzeroTyped(x.uint64Data(), n); break;
+    case ValueType::LOGICAL:        count = countNonzeroTyped(x.logicalSpan().data(), n); break;
+    case ValueType::DOUBLE:         count = countNonzeroTyped(x.data<keel::f64>(), n); break;
+    case ValueType::SINGLE:         count = countNonzeroTyped(x.data<keel::f32>(), n); break;
+    case ValueType::COMPLEX:        count = countNonzeroComplex(x.data<keel::c64>(), n); break;
+    case ValueType::COMPLEX_SINGLE: count = countNonzeroComplex(x.data<keel::c32>(), n); break;
+    case ValueType::INT8:           count = countNonzeroTyped(x.data<keel::i8>(), n); break;
+    case ValueType::INT16:          count = countNonzeroTyped(x.data<keel::i16>(), n); break;
+    case ValueType::INT32:          count = countNonzeroTyped(x.data<keel::i32>(), n); break;
+    case ValueType::INT64:          count = countNonzeroTyped(x.data<keel::i64>(), n); break;
+    case ValueType::UINT8:          count = countNonzeroTyped(x.data<keel::u8>(), n); break;
+    case ValueType::UINT16:         count = countNonzeroTyped(x.data<keel::u16>(), n); break;
+    case ValueType::UINT32:         count = countNonzeroTyped(x.data<keel::u32>(), n); break;
+    case ValueType::UINT64:         count = countNonzeroTyped(x.data<keel::u64>(), n); break;
     default:
         throw Error("nnz/nonzeros: unsupported element type",
                     0, 0, "nnz", "", "numkit:nnz:badType");
@@ -293,19 +294,19 @@ Value nonzeros(const Value &x, keel::Allocator *mr)
         return Value::matrix(0u, 1u, outT, mr);
     }
     switch (x.type()) {
-    case ValueType::LOGICAL:        { const auto *p = x.logicalData();        return collectTypedNonzeros<keel::u8> (x, ValueType::LOGICAL,        [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::DOUBLE:         { const auto *p = x.doubleData();         return collectTypedNonzeros<keel::f64>(x, ValueType::DOUBLE,         [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::SINGLE:         { const auto *p = x.singleData();         return collectTypedNonzeros<keel::f32>(x, ValueType::SINGLE,         [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::COMPLEX:        { const auto *p = x.complexData();        return collectTypedNonzeros<keel::c64>(x, ValueType::COMPLEX,        [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::COMPLEX_SINGLE: { const auto *p = x.complexSingleData();  return collectTypedNonzeros<keel::c32>(x, ValueType::COMPLEX_SINGLE, [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::INT8:           { const auto *p = x.int8Data();           return collectTypedNonzeros<keel::i8> (x, ValueType::INT8,           [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::INT16:          { const auto *p = x.int16Data();          return collectTypedNonzeros<keel::i16>(x, ValueType::INT16,          [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::INT32:          { const auto *p = x.int32Data();          return collectTypedNonzeros<keel::i32>(x, ValueType::INT32,          [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::INT64:          { const auto *p = x.int64Data();          return collectTypedNonzeros<keel::i64>(x, ValueType::INT64,          [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::UINT8:          { const auto *p = x.uint8Data();          return collectTypedNonzeros<keel::u8> (x, ValueType::UINT8,          [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::UINT16:         { const auto *p = x.uint16Data();         return collectTypedNonzeros<keel::u16>(x, ValueType::UINT16,         [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::UINT32:         { const auto *p = x.uint32Data();         return collectTypedNonzeros<keel::u32>(x, ValueType::UINT32,         [&](keel::usize i) { return p[i]; }, mr); }
-    case ValueType::UINT64:         { const auto *p = x.uint64Data();         return collectTypedNonzeros<keel::u64>(x, ValueType::UINT64,         [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::LOGICAL:        { const auto *p = x.logicalSpan().data();        return collectTypedNonzeros<keel::u8> (x, ValueType::LOGICAL,        [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::DOUBLE:         { const auto *p = x.data<keel::f64>();         return collectTypedNonzeros<keel::f64>(x, ValueType::DOUBLE,         [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::SINGLE:         { const auto *p = x.data<keel::f32>();         return collectTypedNonzeros<keel::f32>(x, ValueType::SINGLE,         [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::COMPLEX:        { const auto *p = x.data<keel::c64>();        return collectTypedNonzeros<keel::c64>(x, ValueType::COMPLEX,        [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::COMPLEX_SINGLE: { const auto *p = x.data<keel::c32>();  return collectTypedNonzeros<keel::c32>(x, ValueType::COMPLEX_SINGLE, [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::INT8:           { const auto *p = x.data<keel::i8>();           return collectTypedNonzeros<keel::i8> (x, ValueType::INT8,           [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::INT16:          { const auto *p = x.data<keel::i16>();          return collectTypedNonzeros<keel::i16>(x, ValueType::INT16,          [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::INT32:          { const auto *p = x.data<keel::i32>();          return collectTypedNonzeros<keel::i32>(x, ValueType::INT32,          [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::INT64:          { const auto *p = x.data<keel::i64>();          return collectTypedNonzeros<keel::i64>(x, ValueType::INT64,          [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::UINT8:          { const auto *p = x.data<keel::u8>();          return collectTypedNonzeros<keel::u8> (x, ValueType::UINT8,          [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::UINT16:         { const auto *p = x.data<keel::u16>();         return collectTypedNonzeros<keel::u16>(x, ValueType::UINT16,         [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::UINT32:         { const auto *p = x.data<keel::u32>();         return collectTypedNonzeros<keel::u32>(x, ValueType::UINT32,         [&](keel::usize i) { return p[i]; }, mr); }
+    case ValueType::UINT64:         { const auto *p = x.data<keel::u64>();         return collectTypedNonzeros<keel::u64>(x, ValueType::UINT64,         [&](keel::usize i) { return p[i]; }, mr); }
     default:
         throw Error("nonzeros: unsupported element type",
                     0, 0, "nonzeros", "", "numkit:nonzeros:badType");

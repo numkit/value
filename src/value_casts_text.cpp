@@ -22,6 +22,7 @@
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 
@@ -36,14 +37,14 @@ Value toString(const Value &x, keel::Allocator *mr)
     };
     auto fmtIntElem = [](const Value &v, keel::usize idx) -> keel::String {
         switch (v.type()) {
-            case ValueType::INT8:   return keel::format("{}", keel::as<keel::i64>(v.int8Data()[idx]));
-            case ValueType::INT16:  return keel::format("{}", keel::as<keel::i64>(v.int16Data()[idx]));
-            case ValueType::INT32:  return keel::format("{}", keel::as<keel::i64>(v.int32Data()[idx]));
-            case ValueType::INT64:  return keel::format("{}", v.int64Data()[idx]);
-            case ValueType::UINT8:  return keel::format("{}", keel::as<keel::u64>(v.uint8Data()[idx]));
-            case ValueType::UINT16: return keel::format("{}", keel::as<keel::u64>(v.uint16Data()[idx]));
-            case ValueType::UINT32: return keel::format("{}", keel::as<keel::u64>(v.uint32Data()[idx]));
-            case ValueType::UINT64: return keel::format("{}", v.uint64Data()[idx]);
+            case ValueType::INT8:   return keel::format("{}", keel::as<keel::i64>(v.data<keel::i8>()[idx]));
+            case ValueType::INT16:  return keel::format("{}", keel::as<keel::i64>(v.data<keel::i16>()[idx]));
+            case ValueType::INT32:  return keel::format("{}", keel::as<keel::i64>(v.data<keel::i32>()[idx]));
+            case ValueType::INT64:  return keel::format("{}", v.data<keel::i64>()[idx]);
+            case ValueType::UINT8:  return keel::format("{}", keel::as<keel::u64>(v.data<keel::u8>()[idx]));
+            case ValueType::UINT16: return keel::format("{}", keel::as<keel::u64>(v.data<keel::u16>()[idx]));
+            case ValueType::UINT32: return keel::format("{}", keel::as<keel::u64>(v.data<keel::u32>()[idx]));
+            case ValueType::UINT64: return keel::format("{}", v.data<keel::u64>()[idx]);
             default:                return {};
         }
     };
@@ -57,7 +58,7 @@ Value toString(const Value &x, keel::Allocator *mr)
         keel::ArenaTemp scratch = keel::get_scratch(p);
         keel::String row(scratch.allocator());
         row.reserve(nc);
-        const char *cd = x.charData();
+        const char *cd = x.data<char>();
         auto result = strings::array(nr, 1u, p);
         for (keel::usize r = 0u; r < nr; ++r) {
             row.clear();
@@ -78,7 +79,7 @@ Value toString(const Value &x, keel::Allocator *mr)
     if (x.isNumeric()) {
         if (x.isScalar()) {
             if (x.isComplex()) {
-                const keel::c64 c = x.toComplex();
+                const keel::c64 c = coerce::toComplex(x);
                 if (keel::is_nan(c.real()) || keel::is_nan(c.imag()))
                     return strings::missing(p);
                 if (c.imag() != 0.0)
@@ -92,7 +93,7 @@ Value toString(const Value &x, keel::Allocator *mr)
         auto result = strings::array(x.dims().rows(), x.dims().cols(), p);
         if (x.isComplex()) {
             keel::ArenaTemp scratch = keel::get_scratch(p);
-            const keel::ArrayRef<keel::c64> cd = x.viewComplex(scratch);
+            const keel::ArrayRef<keel::c64> cd = coerce::viewComplex(x, scratch);
             for (keel::usize i = 0u; i < cd.size(); ++i) {
                 if (keel::is_nan(cd[i].real()) || keel::is_nan(cd[i].imag())) {
                     strings::setMissing(result, i);
@@ -107,7 +108,7 @@ Value toString(const Value &x, keel::Allocator *mr)
             return result;
         }
         keel::ArenaTemp scratch = keel::get_scratch(p);
-        const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
         for (keel::usize i = 0u; i < x.numel(); ++i) {
             if (keel::is_nan(xv[i]))
                 strings::setMissing(result, i);
@@ -120,7 +121,7 @@ Value toString(const Value &x, keel::Allocator *mr)
         if (x.isScalar())
             return strings::scalar(x.toBool() ? "true" : "false", p);
         auto result = strings::array(x.dims().rows(), x.dims().cols(), p);
-        const keel::u8 *ld = x.logicalData();
+        const keel::u8 *ld = x.logicalSpan().data();
         for (keel::usize i = 0u; i < x.numel(); ++i)
             strings::elemSet(result, i, ld[i] != 0u ? "true" : "false");
         return result;
@@ -170,7 +171,7 @@ Value toChar(const Value &x, keel::Allocator *mr)
         if (n == 1u)
             return Value::fromString(rows[0], p);
         Value out = Value::matrix(n, maxCols, ValueType::CHAR, p);
-        char *dst = out.charDataMut();
+        char *dst = out.dataMut<char>();
         keel::mem_set(dst, ' ', n * maxCols);
         for (keel::usize r = 0u; r < n; ++r) {
             for (keel::usize c = 0u; c < rows[r].size(); ++c)
@@ -196,7 +197,7 @@ Value toChar(const Value &x, keel::Allocator *mr)
         const keel::usize N = x.dims().cols();
         if (N <= 1u) {
             Value out = Value::matrix(M, maxCols, ValueType::CHAR, p);
-            char *dst = out.charDataMut();
+            char *dst = out.dataMut<char>();
             keel::mem_set(dst, ' ', M * maxCols);
             for (keel::usize r = 0u; r < M; ++r) {
                 if (strings::isMissing(x, r)) continue;
@@ -208,7 +209,7 @@ Value toChar(const Value &x, keel::Allocator *mr)
         }
         const keel::usize dims3[3] = {M, maxCols, N};
         Value out = Value::matrixNDUninit(dims3, 3, ValueType::CHAR, p);
-        char *dst = out.charDataMut();
+        char *dst = out.dataMut<char>();
         keel::mem_set(dst, ' ', M * maxCols * N);
         for (keel::usize page = 0u; page < N; ++page) {
             for (keel::usize r = 0u; r < M; ++r) {
@@ -237,7 +238,7 @@ Value toChar(const Value &x, keel::Allocator *mr)
         const keel::usize n = x.numel();
         if (n == 0u)
             return out;
-        char *dst = out.charDataMut();
+        char *dst = out.dataMut<char>();
         auto clampCodeUnit = [](keel::f64 v) noexcept -> char {
             if (!keel::is_finite(v) || v <= 0.0) return '\0';
             const keel::f64 t = keel::trunc(v);
@@ -245,59 +246,59 @@ Value toChar(const Value &x, keel::Allocator *mr)
         };
         switch (x.type()) {
         case ValueType::UINT8:
-            keel::mem_copy(dst, x.uint8Data(), n);
+            keel::mem_copy(dst, x.data<keel::u8>(), n);
             break;
         case ValueType::DOUBLE: {
-            const keel::f64 *src = x.doubleData();
+            const keel::f64 *src = x.data<keel::f64>();
             for (keel::usize i = 0u; i < n; ++i) dst[i] = clampCodeUnit(src[i]);
             break;
         }
         case ValueType::SINGLE: {
-            const keel::f32 *src = x.singleData();
+            const keel::f32 *src = x.data<keel::f32>();
             for (keel::usize i = 0u; i < n; ++i) dst[i] = clampCodeUnit(keel::as<keel::f64>(src[i]));
             break;
         }
         case ValueType::INT8: {
-            const keel::i8 *src = x.int8Data();
+            const keel::i8 *src = x.data<keel::i8>();
             for (keel::usize i = 0u; i < n; ++i) dst[i] = (src[i] <= 0) ? '\0' : keel::as<char>(src[i]);
             break;
         }
         case ValueType::UINT16: {
-            const keel::u16 *src = x.uint16Data();
+            const keel::u16 *src = x.data<keel::u16>();
             for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<char>(src[i] > 255u ? 255u : src[i]);
             break;
         }
         case ValueType::INT16: {
-            const keel::i16 *src = x.int16Data();
+            const keel::i16 *src = x.data<keel::i16>();
             for (keel::usize i = 0u; i < n; ++i)
                 dst[i] = (src[i] <= 0) ? '\0' : keel::as<char>(src[i] > 255 ? 255 : src[i]);
             break;
         }
         case ValueType::UINT32: {
-            const keel::u32 *src = x.uint32Data();
+            const keel::u32 *src = x.data<keel::u32>();
             for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<char>(src[i] > 255u ? 255u : src[i]);
             break;
         }
         case ValueType::INT32: {
-            const keel::i32 *src = x.int32Data();
+            const keel::i32 *src = x.data<keel::i32>();
             for (keel::usize i = 0u; i < n; ++i)
                 dst[i] = (src[i] <= 0) ? '\0' : keel::as<char>(src[i] > 255 ? 255 : src[i]);
             break;
         }
         case ValueType::UINT64: {
-            const keel::u64 *src = x.uint64Data();
+            const keel::u64 *src = x.data<keel::u64>();
             for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<char>(src[i] > 255u ? 255u : src[i]);
             break;
         }
         case ValueType::INT64: {
-            const keel::i64 *src = x.int64Data();
+            const keel::i64 *src = x.data<keel::i64>();
             for (keel::usize i = 0u; i < n; ++i)
                 dst[i] = (src[i] <= 0) ? '\0' : keel::as<char>(src[i] > 255 ? 255 : src[i]);
             break;
         }
         default: {
             keel::ArenaTemp scratch = keel::get_scratch(p);
-            const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+            const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
             for (keel::usize i = 0u; i < n; ++i) dst[i] = clampCodeUnit(xv[i]);
             break;
         }
@@ -337,7 +338,7 @@ Value charArray(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
         maxCols = keel::max(maxCols, c);
     }
     Value out = Value::matrix(totalRows, maxCols, ValueType::CHAR, mr);
-    char *dst = out.charDataMut();
+    char *dst = out.dataMut<char>();
     if (totalRows * maxCols > 0u)
         keel::mem_set(dst, ' ', totalRows * maxCols);
 
@@ -350,7 +351,7 @@ Value charArray(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
             continue;
         }
         if (c > 0u) {
-            const char *src = cv.charData();
+            const char *src = cv.data<char>();
             for (keel::usize cc = 0u; cc < c; ++cc) {
                 for (keel::usize rr = 0u; rr < r; ++rr)
                     dst[cc * totalRows + (rowOff + rr)] = src[cc * r + rr];
@@ -387,7 +388,7 @@ Value strvcat(keel::ArrayRef<Value> args, keel::Allocator *mr)
         const keel::usize r = c.dims().rows();
         const keel::usize col = c.dims().cols();
         if (r == 0u || col == 0u) return;
-        const char *cd = c.charData();
+        const char *cd = c.data<char>();
         maxCols = keel::max(maxCols, col);
         for (keel::usize ri = 0u; ri < r; ++ri) {
             keel::String s(sa);
@@ -417,7 +418,7 @@ Value strvcat(keel::ArrayRef<Value> args, keel::Allocator *mr)
     }
     const keel::usize totalRows = rows.size();
     Value out = Value::matrix(totalRows, maxCols, ValueType::CHAR, mr);
-    char *dst = out.charDataMut();
+    char *dst = out.dataMut<char>();
     keel::mem_set(dst, ' ', totalRows * maxCols);
     for (keel::usize ri = 0u; ri < totalRows; ++ri) {
         const keel::String &s = rows[ri];
@@ -456,7 +457,7 @@ Value isfield(const Value &s, const Value &field, keel::Allocator *mr)
         Value out = (nd <= 2)
                         ? Value::matrix(fd.rows(), fd.cols(), ValueType::LOGICAL, mr)
                         : Value::matrixND(buf, nd, ValueType::LOGICAL, mr);
-        keel::u8 *dst = out.logicalDataMut();
+        keel::u8 *dst = out.logicalSpanMut().data();
         for (keel::usize i = 0u; i < field.numel(); ++i) {
             if (field.isCell()) {
                 const Value &el = cells::at(field, i);

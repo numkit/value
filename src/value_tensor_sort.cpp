@@ -24,6 +24,7 @@
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 
@@ -175,7 +176,7 @@ void sortAbsRealBno(const Value &x, keel::i32 dim, bool descend, NanPlace nanPla
     if (x.numel() == 0u) return;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
     const keel::f64 *src = xv.data();
     const bool nanFirst = (nanPlace == NanPlace::Auto) ? descend : (nanPlace == NanPlace::First);
 
@@ -200,7 +201,7 @@ void sortAbsRealBno(const Value &x, keel::i32 dim, bool descend, NanPlace nanPla
                                    : tensor_detail::realAbsLess(a.v, b.v);
                 },
                 scratch.allocator());
-            keel::f64 *idxPtr = outIdx ? outIdx->doubleDataMut() : nullptr;
+            keel::f64 *idxPtr = outIdx ? outIdx->dataMut<keel::f64>() : nullptr;
             for (keel::usize k = 0u; k < ext.N; ++k) {
                 const keel::usize dstLin = base + k * ext.B;
                 permOut[dstLin] = base + bPtr[k].idx * ext.B;
@@ -227,19 +228,19 @@ void sortAbsRealBno(const Value &x, keel::i32 dim, bool descend, NanPlace nanPla
     case ValueType::UINT32:  copyByPerm(keel::u32{}); break;
     case ValueType::UINT64:  copyByPerm(keel::u64{}); break;
     case ValueType::LOGICAL: {
-        const keel::u8 *sp = x.logicalData();
-        keel::u8 *dp = outVal.logicalDataMut();
+        const keel::u8 *sp = x.logicalSpan().data();
+        keel::u8 *dp = outVal.logicalSpanMut().data();
         for (keel::usize i = 0u; i < x.numel(); ++i) dp[i] = sp[permOut[i]];
         break;
     }
     case ValueType::CHAR: {
-        const char *sp = x.charData();
-        char *dp = outVal.charDataMut();
+        const char *sp = x.data<char>();
+        char *dp = outVal.dataMut<char>();
         for (keel::usize i = 0u; i < x.numel(); ++i) dp[i] = sp[permOut[i]];
         break;
     }
     default: {
-        keel::f64 *dp = outVal.doubleDataMut();
+        keel::f64 *dp = outVal.dataMut<keel::f64>();
         for (keel::usize i = 0u; i < x.numel(); ++i) dp[i] = src[permOut[i]];
         break;
     }
@@ -261,11 +262,11 @@ sortComplex(const Value &x, keel::i32 dim, bool descend, NanPlace nanPlace, keel
     auto idx = x.dims().is3D() ? Value::matrix3dUninit(R, C, P, ValueType::DOUBLE, mr)
                                : Value::matrixUninit(R, C, ValueType::DOUBLE, mr);
     if (x.type() == ValueType::COMPLEX_SINGLE) {
-        sortComplexBno(x.complexSingleData(), ext.B, ext.N, ext.O, descend, nanPlace, SortCmp::Auto,
-                       r.complexSingleDataMut(), idx.doubleDataMut());
+        sortComplexBno(x.data<keel::c32>(), ext.B, ext.N, ext.O, descend, nanPlace, SortCmp::Auto,
+                       r.dataMut<keel::c32>(), idx.dataMut<keel::f64>());
     } else {
-        sortComplexBno(x.complexData(), ext.B, ext.N, ext.O, descend, nanPlace, SortCmp::Auto,
-                       r.complexDataMut(), idx.doubleDataMut());
+        sortComplexBno(x.data<keel::c64>(), ext.B, ext.N, ext.O, descend, nanPlace, SortCmp::Auto,
+                       r.dataMut<keel::c64>(), idx.dataMut<keel::f64>());
     }
     return keel::make_tuple(keel::move(r), keel::move(idx));
 }
@@ -327,7 +328,7 @@ sortTextArray(const Value &x, keel::i32 dim, bool descend, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto buf = scratch.alloc_slice<Entry>(ext.N);
     Entry *bPtr = buf.data();
-    keel::f64 *dstIdx = idx.doubleDataMut();
+    keel::f64 *dstIdx = idx.dataMut<keel::f64>();
 
     auto lessFn = [descend](const Entry &a, const Entry &b) noexcept -> bool {
         const keel::i32 c = cmpLex(a.text, b.text);
@@ -392,22 +393,22 @@ Value sortValues(const Value &x, keel::i32 dim, bool descend, NanPlace nanPlace,
 
     const auto nanOrd = toRadixNanOrder(nanPlace);
     switch (vt) {
-    case ValueType::DOUBLE:  sortValuesBno<keel::f64>(x.doubleData(),  ext.B, ext.N, ext.O, descend, nanOrd, r.doubleDataMut());  return r;
-    case ValueType::SINGLE:  sortValuesBno<keel::f32>(x.singleData(),  ext.B, ext.N, ext.O, descend, nanOrd, r.singleDataMut());  return r;
-    case ValueType::INT8:    sortValuesBno<keel::i8> (x.int8Data(),    ext.B, ext.N, ext.O, descend, nanOrd, r.int8DataMut());    return r;
-    case ValueType::INT16:   sortValuesBno<keel::i16>(x.int16Data(),   ext.B, ext.N, ext.O, descend, nanOrd, r.int16DataMut());   return r;
-    case ValueType::INT32:   sortValuesBno<keel::i32>(x.int32Data(),   ext.B, ext.N, ext.O, descend, nanOrd, r.int32DataMut());   return r;
-    case ValueType::INT64:   sortValuesBno<keel::i64>(x.int64Data(),   ext.B, ext.N, ext.O, descend, nanOrd, r.int64DataMut());   return r;
-    case ValueType::UINT8:   sortValuesBno<keel::u8> (x.uint8Data(),   ext.B, ext.N, ext.O, descend, nanOrd, r.uint8DataMut());   return r;
-    case ValueType::UINT16:  sortValuesBno<keel::u16>(x.uint16Data(),  ext.B, ext.N, ext.O, descend, nanOrd, r.uint16DataMut());  return r;
-    case ValueType::UINT32:  sortValuesBno<keel::u32>(x.uint32Data(),  ext.B, ext.N, ext.O, descend, nanOrd, r.uint32DataMut());  return r;
-    case ValueType::UINT64:  sortValuesBno<keel::u64>(x.uint64Data(),  ext.B, ext.N, ext.O, descend, nanOrd, r.uint64DataMut());  return r;
-    case ValueType::LOGICAL: sortValuesBno<keel::u8> (x.logicalData(), ext.B, ext.N, ext.O, descend, nanOrd, r.logicalDataMut()); return r;
+    case ValueType::DOUBLE:  sortValuesBno<keel::f64>(x.data<keel::f64>(),  ext.B, ext.N, ext.O, descend, nanOrd, r.dataMut<keel::f64>());  return r;
+    case ValueType::SINGLE:  sortValuesBno<keel::f32>(x.data<keel::f32>(),  ext.B, ext.N, ext.O, descend, nanOrd, r.dataMut<keel::f32>());  return r;
+    case ValueType::INT8:    sortValuesBno<keel::i8> (x.data<keel::i8>(),    ext.B, ext.N, ext.O, descend, nanOrd, r.dataMut<keel::i8>());    return r;
+    case ValueType::INT16:   sortValuesBno<keel::i16>(x.data<keel::i16>(),   ext.B, ext.N, ext.O, descend, nanOrd, r.dataMut<keel::i16>());   return r;
+    case ValueType::INT32:   sortValuesBno<keel::i32>(x.data<keel::i32>(),   ext.B, ext.N, ext.O, descend, nanOrd, r.dataMut<keel::i32>());   return r;
+    case ValueType::INT64:   sortValuesBno<keel::i64>(x.data<keel::i64>(),   ext.B, ext.N, ext.O, descend, nanOrd, r.dataMut<keel::i64>());   return r;
+    case ValueType::UINT8:   sortValuesBno<keel::u8> (x.data<keel::u8>(),   ext.B, ext.N, ext.O, descend, nanOrd, r.dataMut<keel::u8>());   return r;
+    case ValueType::UINT16:  sortValuesBno<keel::u16>(x.data<keel::u16>(),  ext.B, ext.N, ext.O, descend, nanOrd, r.dataMut<keel::u16>());  return r;
+    case ValueType::UINT32:  sortValuesBno<keel::u32>(x.data<keel::u32>(),  ext.B, ext.N, ext.O, descend, nanOrd, r.dataMut<keel::u32>());  return r;
+    case ValueType::UINT64:  sortValuesBno<keel::u64>(x.data<keel::u64>(),  ext.B, ext.N, ext.O, descend, nanOrd, r.dataMut<keel::u64>());  return r;
+    case ValueType::LOGICAL: sortValuesBno<keel::u8> (x.logicalSpan().data(), ext.B, ext.N, ext.O, descend, nanOrd, r.logicalSpanMut().data()); return r;
     case ValueType::CHAR:
         sortValuesBno<CharStorage>(
-            reinterpret_cast<const CharStorage *>(x.charData()),
+            reinterpret_cast<const CharStorage *>(x.data<char>()),
             ext.B, ext.N, ext.O, descend, nanOrd,
-            reinterpret_cast<CharStorage *>(r.charDataMut()));
+            reinterpret_cast<CharStorage *>(r.dataMut<char>()));
         return r;
     default: {
         auto [s, idxUnused] = sort(x, dim, descend, nanPlace, mr);
@@ -441,8 +442,8 @@ keel::Tuple<Value, Value> sort(const Value &x, keel::i32 dim, bool descend,
     if (x.numel() == 0u)
         return keel::make_tuple(keel::move(r), keel::move(idx));
 
-    sortWithIndicesBnoF64(x.doubleData(), ext.B, ext.N, ext.O, descend, toRadixNanOrder(nanPlace),
-                          r.doubleDataMut(), idx.doubleDataMut());
+    sortWithIndicesBnoF64(x.data<keel::f64>(), ext.B, ext.N, ext.O, descend, toRadixNanOrder(nanPlace),
+                          r.dataMut<keel::f64>(), idx.dataMut<keel::f64>());
     return keel::make_tuple(keel::move(r), keel::move(idx));
 }
 
@@ -513,14 +514,14 @@ void sort(const Value &x, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> o
             if (outs.size() > 1u) {
                 idxVal = x.dims().is3D() ? Value::matrix3dUninit(R, C, P, ValueType::DOUBLE, mr)
                                          : Value::matrixUninit(R, C, ValueType::DOUBLE, mr);
-                idxPtr = idxVal.doubleDataMut();
+                idxPtr = idxVal.dataMut<keel::f64>();
             }
             if (vt == ValueType::COMPLEX_SINGLE) {
-                sortComplexBno(x.complexSingleData(), ext.B, ext.N, ext.O, descend, nanPlace,
-                               cmpMethod, r.complexSingleDataMut(), idxPtr);
+                sortComplexBno(x.data<keel::c32>(), ext.B, ext.N, ext.O, descend, nanPlace,
+                               cmpMethod, r.dataMut<keel::c32>(), idxPtr);
             } else {
-                sortComplexBno(x.complexData(), ext.B, ext.N, ext.O, descend, nanPlace,
-                               cmpMethod, r.complexDataMut(), idxPtr);
+                sortComplexBno(x.data<keel::c64>(), ext.B, ext.N, ext.O, descend, nanPlace,
+                               cmpMethod, r.dataMut<keel::c64>(), idxPtr);
             }
             if (outs.size() > 0u) outs[0] = keel::move(r);
             if (outs.size() > 1u) outs[1] = keel::move(idxVal);

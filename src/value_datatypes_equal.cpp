@@ -18,6 +18,7 @@
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 namespace {
@@ -44,13 +45,13 @@ inline bool int64EqualElem(const Value &a, keel::ArrayRef<keel::f64> av, keel::u
     };
     auto readRealIfZeroImag = [](const Value &v, keel::ArrayRef<keel::f64> vv, keel::usize idx, keel::f64 &outReal) -> bool {
         if (v.type() == ValueType::COMPLEX) {
-            const keel::c64 c = v.complexData()[idx];
+            const keel::c64 c = v.data<keel::c64>()[idx];
             if (c.imag() != 0.0) return false;
             outReal = c.real();
             return true;
         }
         if (v.type() == ValueType::COMPLEX_SINGLE) {
-            const keel::c32 c = v.complexSingleData()[idx];
+            const keel::c32 c = v.data<keel::c32>()[idx];
             if (c.imag() != 0.0f) return false;
             outReal = keel::as<keel::f64>(c.real());
             return true;
@@ -60,30 +61,30 @@ inline bool int64EqualElem(const Value &a, keel::ArrayRef<keel::f64> av, keel::u
     };
     const ValueType ta = a.type(), tb = b.type();
     if (ta == ValueType::INT64 && tb == ValueType::UINT64) {
-        const keel::i64 sa = a.int64Data()[ia];
-        const keel::u64 ub = b.uint64Data()[ib];
+        const keel::i64 sa = a.data<keel::i64>()[ia];
+        const keel::u64 ub = b.data<keel::u64>()[ib];
         return sa >= 0 && keel::as<keel::u64>(sa) == ub;
     }
     if (ta == ValueType::UINT64 && tb == ValueType::INT64) {
-        const keel::u64 ua = a.uint64Data()[ia];
-        const keel::i64 sb = b.int64Data()[ib];
+        const keel::u64 ua = a.data<keel::u64>()[ia];
+        const keel::i64 sb = b.data<keel::i64>()[ib];
         return sb >= 0 && ua == keel::as<keel::u64>(sb);
     }
     if (ta == ValueType::INT64) {
         keel::f64 rb = 0.0;
-        return readRealIfZeroImag(b, bv, ib, rb) && cmpI64WithF64(a.int64Data()[ia], rb);
+        return readRealIfZeroImag(b, bv, ib, rb) && cmpI64WithF64(a.data<keel::i64>()[ia], rb);
     }
     if (ta == ValueType::UINT64) {
         keel::f64 rb = 0.0;
-        return readRealIfZeroImag(b, bv, ib, rb) && cmpU64WithF64(a.uint64Data()[ia], rb);
+        return readRealIfZeroImag(b, bv, ib, rb) && cmpU64WithF64(a.data<keel::u64>()[ia], rb);
     }
     if (tb == ValueType::INT64) {
         keel::f64 ra = 0.0;
-        return readRealIfZeroImag(a, av, ia, ra) && cmpI64WithF64(b.int64Data()[ib], ra);
+        return readRealIfZeroImag(a, av, ia, ra) && cmpI64WithF64(b.data<keel::i64>()[ib], ra);
     }
     if (tb == ValueType::UINT64) {
         keel::f64 ra = 0.0;
-        return readRealIfZeroImag(a, av, ia, ra) && cmpU64WithF64(b.uint64Data()[ib], ra);
+        return readRealIfZeroImag(a, av, ia, ra) && cmpU64WithF64(b.data<keel::u64>()[ib], ra);
     }
     return false;
 }
@@ -126,20 +127,20 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             const keel::ArrayRef<keel::f64> av =
                 (ta != ValueType::INT64 && ta != ValueType::UINT64 && !a.isComplex())
-                    ? a.viewDouble(scratch) : keel::ArrayRef<keel::f64>{};
+                    ? coerce::viewDouble(a, scratch) : keel::ArrayRef<keel::f64>{};
             const keel::ArrayRef<keel::f64> bv =
                 (tb != ValueType::INT64 && tb != ValueType::UINT64 && !b.isComplex())
-                    ? b.viewDouble(scratch) : keel::ArrayRef<keel::f64>{};
+                    ? coerce::viewDouble(b, scratch) : keel::ArrayRef<keel::f64>{};
             for (keel::usize i = 0u; i < n; ++i)
                 if (!int64EqualElem(a, av, i, b, bv, i)) return false;
             return true;
         }
         if (a.isComplex() || b.isComplex()) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const keel::ArrayRef<keel::f64> av = !a.isComplex() ? a.viewDouble(scratch) : keel::ArrayRef<keel::f64>{};
-            const keel::ArrayRef<keel::f64> bv = !b.isComplex() ? b.viewDouble(scratch) : keel::ArrayRef<keel::f64>{};
-            const keel::ArrayRef<keel::c64> ca = a.isComplex() ? a.viewComplex(scratch) : keel::ArrayRef<keel::c64>{};
-            const keel::ArrayRef<keel::c64> cb = b.isComplex() ? b.viewComplex(scratch) : keel::ArrayRef<keel::c64>{};
+            const keel::ArrayRef<keel::f64> av = !a.isComplex() ? coerce::viewDouble(a, scratch) : keel::ArrayRef<keel::f64>{};
+            const keel::ArrayRef<keel::f64> bv = !b.isComplex() ? coerce::viewDouble(b, scratch) : keel::ArrayRef<keel::f64>{};
+            const keel::ArrayRef<keel::c64> ca = a.isComplex() ? coerce::viewComplex(a, scratch) : keel::ArrayRef<keel::c64>{};
+            const keel::ArrayRef<keel::c64> cb = b.isComplex() ? coerce::viewComplex(b, scratch) : keel::ArrayRef<keel::c64>{};
             for (keel::usize i = 0u; i < n; ++i) {
                 const keel::f64 ra = !ca.empty() ? ca[i].real() : av[i];
                 const keel::f64 ia = !ca.empty() ? ca[i].imag() : 0.0;
@@ -152,8 +153,8 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
             return true;
         }
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const keel::ArrayRef<keel::f64> av = a.viewDouble(scratch);
-        const keel::ArrayRef<keel::f64> bv = b.viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> av = coerce::viewDouble(a, scratch);
+        const keel::ArrayRef<keel::f64> bv = coerce::viewDouble(b, scratch);
         for (keel::usize i = 0u; i < n; ++i) {
             if (av[i] == bv[i]) continue;
             if (nanEqual && keel::is_nan(av[i]) && keel::is_nan(bv[i])) continue;
@@ -164,7 +165,7 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
 
     const ValueType t = ta;
     if (t == ValueType::DOUBLE) {
-        const keel::f64 *da = a.doubleData(), *db = b.doubleData();
+        const keel::f64 *da = a.data<keel::f64>(), *db = b.data<keel::f64>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (da[i] == db[i]) continue;
             if (nanEqual && keel::is_nan(da[i]) && keel::is_nan(db[i])) continue;
@@ -173,7 +174,7 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
         return true;
     }
     if (t == ValueType::SINGLE) {
-        const keel::f32 *fa = a.singleData(), *fb = b.singleData();
+        const keel::f32 *fa = a.data<keel::f32>(), *fb = b.data<keel::f32>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (fa[i] == fb[i]) continue;
             if (nanEqual && keel::is_nan(fa[i]) && keel::is_nan(fb[i])) continue;
@@ -182,7 +183,7 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
         return true;
     }
     if (t == ValueType::COMPLEX) {
-        const keel::c64 *ca = a.complexData(), *cb = b.complexData();
+        const keel::c64 *ca = a.data<keel::c64>(), *cb = b.data<keel::c64>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (ca[i] == cb[i]) continue;
             if (nanEqual) {
@@ -195,7 +196,7 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
         return true;
     }
     if (t == ValueType::COMPLEX_SINGLE) {
-        const keel::c32 *ca = a.complexSingleData(), *cb = b.complexSingleData();
+        const keel::c32 *ca = a.data<keel::c32>(), *cb = b.data<keel::c32>();
         for (keel::usize i = 0u; i < n; ++i) {
             if (ca[i] == cb[i]) continue;
             if (nanEqual) {
@@ -208,19 +209,19 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
         return true;
     }
     if (t == ValueType::INT64) {
-        const keel::i64 *ia = a.int64Data(), *ib = b.int64Data();
+        const keel::i64 *ia = a.data<keel::i64>(), *ib = b.data<keel::i64>();
         for (keel::usize i = 0u; i < n; ++i) if (ia[i] != ib[i]) return false;
         return true;
     }
     if (t == ValueType::UINT64) {
-        const keel::u64 *ua = a.uint64Data(), *ub = b.uint64Data();
+        const keel::u64 *ua = a.data<keel::u64>(), *ub = b.data<keel::u64>();
         for (keel::usize i = 0u; i < n; ++i) if (ua[i] != ub[i]) return false;
         return true;
     }
     if (t == ValueType::CHAR)
-        return n == 0u || keel::mem_cmp(a.charData(), b.charData(), n) == 0;
+        return n == 0u || keel::mem_cmp(a.data<char>(), b.data<char>(), n) == 0;
     if (t == ValueType::LOGICAL)
-        return n == 0u || keel::mem_cmp(a.logicalData(), b.logicalData(), n) == 0;
+        return n == 0u || keel::mem_cmp(a.logicalSpan().data(), b.logicalSpan().data(), n) == 0;
     if (isIntegerType(t))
         return n == 0u || keel::mem_cmp(a.rawData(), b.rawData(), n * elementSize(t)) == 0;
     if (t == ValueType::CELL) {

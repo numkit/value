@@ -4,6 +4,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 namespace {
@@ -110,8 +111,8 @@ Value sparseBuildFromArgs(const Value *args, keel::usize nArgs, keel::Allocator 
     }
 
     keel::ArenaTemp scratch = keel::get_scratch(a);
-    auto iView = iv.viewDouble(scratch);
-    auto jView = jv.viewDouble(scratch);
+    auto iView = coerce::viewDouble(iv, scratch);
+    auto jView = coerce::viewDouble(jv, scratch);
 
     keel::Array<keel::i64> rIdx(a), cIdx(a);
     rIdx.resize(len);
@@ -137,7 +138,7 @@ Value sparseBuildFromArgs(const Value *args, keel::usize nArgs, keel::Allocator 
         nzmax = checkNonnegSize(args[5], "sparse", 6u, "nzmax");
 
     if (vv.isLogical()) {
-        auto vView = vv.viewLogicalBytes(scratch);
+        auto vView = coerce::viewLogicalBytes(vv, scratch);
         keel::Array<keel::u8> vals(a);
         vals.resize(len);
         for (keel::usize k = 0; k < len; ++k)
@@ -146,7 +147,7 @@ Value sparseBuildFromArgs(const Value *args, keel::usize nArgs, keel::Allocator 
             SparseValueAccess::triplets<keel::u8>(m, n, rIdx.as_ref(), cIdx.as_ref(), vals.as_ref(), a, "sparse"), nzmax, a);
     }
     if (vv.isComplex()) {
-        auto vView = vv.viewComplex(scratch);
+        auto vView = coerce::viewComplex(vv, scratch);
         keel::Array<keel::c64> vals(a);
         vals.resize(len);
         for (keel::usize k = 0; k < len; ++k)
@@ -154,7 +155,7 @@ Value sparseBuildFromArgs(const Value *args, keel::usize nArgs, keel::Allocator 
         return SparseValueAccess::makeComplex(
             SparseValueAccess::triplets<keel::c64>(m, n, rIdx.as_ref(), cIdx.as_ref(), vals.as_ref(), a, "sparse"), nzmax, a);
     }
-    auto vView = vv.viewDouble(scratch);
+    auto vView = coerce::viewDouble(vv, scratch);
     keel::Array<keel::f64> vals(a);
     vals.resize(len);
     for (keel::usize k = 0; k < len; ++k)
@@ -177,7 +178,7 @@ void sparseSpdiags(const Value *args, keel::usize nArgs, Value *outs, keel::usiz
         const keel::usize bRows = keel::min(m, n);
         keel::Array<keel::i64> diags(a);
         if (nArgs == 2u) {
-            auto dv = args[1].viewDouble(scratch);
+            auto dv = coerce::viewDouble(args[1], scratch);
             for (keel::usize k = 0; k < dv.size(); ++k)
                 diags.push_back(keel::as<keel::i64>(keel::round_i32(dv[k])));
         }
@@ -186,9 +187,9 @@ void sparseSpdiags(const Value *args, keel::usize nArgs, Value *outs, keel::usiz
                 diags = keel::sparse::nonzero_diags(mat, a);
             Value B = Value::matrix(bRows, diags.size(), vt, a);
             if constexpr (keel::IsSame<decltype(mat), const keel::sparse::SparseMatrix<keel::c64> &>)
-                keel::sparse::extract_diags(mat, diags.as_ref(), B.complexDataMut(), bRows, sa);
+                keel::sparse::extract_diags(mat, diags.as_ref(), B.dataMut<keel::c64>(), bRows, sa);
             else
-                keel::sparse::extract_diags(mat, diags.as_ref(), B.doubleDataMut(), bRows, sa);
+                keel::sparse::extract_diags(mat, diags.as_ref(), B.dataMut<keel::f64>(), bRows, sa);
             if (nOuts >= 1u) outs[0] = keel::move(B);
         };
         if (A.isComplex()) {
@@ -199,7 +200,7 @@ void sparseSpdiags(const Value *args, keel::usize nArgs, Value *outs, keel::usiz
         if (nOuts >= 2u) {
             const keel::usize nd = diags.size();
             Value dOut = Value::matrix(nd, 1u, ValueType::DOUBLE, a);
-            keel::f64 *dd = dOut.doubleDataMut();
+            keel::f64 *dd = dOut.dataMut<keel::f64>();
             for (keel::usize k = 0; k < nd; ++k) dd[k] = keel::as<keel::f64>(diags[k]);
             outs[1] = dOut;
         }
@@ -207,7 +208,7 @@ void sparseSpdiags(const Value *args, keel::usize nArgs, Value *outs, keel::usiz
     }
 
     const Value &B = args[0];
-    auto dv = args[1].viewDouble(scratch);
+    auto dv = coerce::viewDouble(args[1], scratch);
     keel::Array<keel::i64> diags(sa);
     for (keel::usize k = 0; k < dv.size(); ++k)
         diags.push_back(keel::as<keel::i64>(keel::round_i32(dv[k])));
@@ -220,12 +221,12 @@ void sparseSpdiags(const Value *args, keel::usize nArgs, Value *outs, keel::usiz
             throw Error("spdiags: number of columns of B must equal length of d.",
                         0, 0, "spdiags", "", "numkit:spdiags:colMismatch");
         if (B.isComplex()) {
-            auto bv = B.viewComplex(scratch);
+            auto bv = coerce::viewComplex(B, scratch);
             outs[0] = SparseValueAccess::makeComplex(
                 SparseValueAccess::unwrap(
                     keel::sparse::from_diags(bv.data(), bm, bn, diags.as_ref(), m, n, a), "spdiags"), 0u, a);
         } else {
-            auto bv = B.viewDouble(scratch);
+            auto bv = coerce::viewDouble(B, scratch);
             outs[0] = SparseValueAccess::makeDouble(
                 SparseValueAccess::unwrap(
                     keel::sparse::from_diags(bv.data(), bm, bn, diags.as_ref(), m, n, a), "spdiags"), 0u, a);
@@ -239,14 +240,14 @@ void sparseSpdiags(const Value *args, keel::usize nArgs, Value *outs, keel::usiz
         throw Error("spdiags: number of columns of B must equal length of d.",
                     0, 0, "spdiags", "", "numkit:spdiags:colMismatch");
     if (A.isComplex() || B.isComplex()) {
-        auto bv = B.viewComplex(scratch);
+        auto bv = coerce::viewComplex(B, scratch);
         withSparseComplex(A, sa, [&](const auto &matA) {
             outs[0] = SparseValueAccess::makeComplex(
                 SparseValueAccess::unwrap(
                     keel::sparse::replace_diags(matA, bv.data(), bm, bn, diags.as_ref(), a), "spdiags"), 0u, a);
         });
     } else {
-        auto bv = B.viewDouble(scratch);
+        auto bv = coerce::viewDouble(B, scratch);
         withSparseDouble(A, sa, [&](const auto &matA) {
             outs[0] = SparseValueAccess::makeDouble(
                 SparseValueAccess::unwrap(
@@ -338,13 +339,13 @@ Value sparseFromPatternAndValues(const Value &pattern, const Value &nzVals, keel
                     0, 0, "spfun", "", "numkit:spfun:outputLengthMismatch");
     keel::ArenaTemp scratch = keel::get_scratch(a);
     if (nzVals.isComplex()) {
-        auto cv = nzVals.viewComplex(scratch);
+        auto cv = coerce::viewComplex(nzVals, scratch);
         return withSparseAny(pattern, [&](const auto &mat) {
             return wrapKeelSparse(
                 SparseValueAccess::unwrap(keel::sparse::replace_nz_values<keel::c64>(mat, cv, a), "spfun"), a);
         });
     }
-    auto dv = nzVals.viewDouble(scratch);
+    auto dv = coerce::viewDouble(nzVals, scratch);
     return withSparseAny(pattern, [&](const auto &mat) {
         return wrapKeelSparse(
             SparseValueAccess::unwrap(keel::sparse::replace_nz_values<keel::f64>(mat, dv, a), "spfun"), a);
@@ -363,7 +364,7 @@ Value sparseAccumarray(const Value &subs, const Value &val,
 
     keel::ArenaTemp scratch = keel::get_scratch(a);
     keel::Allocator *sa = scratch.allocator();
-    auto sv = subs.viewDouble(scratch);
+    auto sv = coerce::viewDouble(subs, scratch);
     keel::Array<keel::i64> ri(sa), ci(sa);
     ri.resize(len);
     ci.resize(len);
@@ -374,14 +375,14 @@ Value sparseAccumarray(const Value &subs, const Value &val,
 
     const bool valScalar = val.isScalar();
     if (val.isComplex() && !useMean) {
-        auto cv = val.viewComplex(scratch);
+        auto cv = coerce::viewComplex(val, scratch);
         keel::Array<keel::c64> vv(sa);
         vv.resize(len);
         for (keel::usize k = 0; k < len; ++k) vv[k] = cv[valScalar ? 0u : k];
         return SparseValueAccess::makeComplex(
             SparseValueAccess::triplets<keel::c64>(outRows, outCols, ri.as_ref(), ci.as_ref(), vv.as_ref(), a, "accumarray"), 0u, a);
     }
-    auto dv = val.viewDouble(scratch);
+    auto dv = coerce::viewDouble(val, scratch);
     keel::Array<keel::f64> vv(sa);
     vv.resize(len);
     for (keel::usize k = 0; k < len; ++k) vv[k] = dv[valScalar ? 0u : k];

@@ -192,7 +192,7 @@ keel::sparse::SparseMatrix<keel::f64> SparseValueAccess::asDouble(const Value &v
     if (v.numel() == 0u)
         return keel::sparse::from_dense<keel::f64>(nullptr, m, n, m, a);
     keel::ArenaTemp scratch = keel::get_scratch(a);
-    auto dv = v.viewDouble(scratch);
+    auto dv = coerce::viewDouble(v, scratch);
     return keel::sparse::from_dense<keel::f64>(dv.data(), m, n, m, a);
 }
 
@@ -215,7 +215,7 @@ keel::sparse::SparseMatrix<keel::c64> SparseValueAccess::asComplex(const Value &
     if (v.numel() == 0u)
         return keel::sparse::from_dense<keel::c64>(nullptr, m, n, m, a);
     keel::ArenaTemp scratch = keel::get_scratch(a);
-    auto cv = v.viewComplex(scratch);
+    auto cv = coerce::viewComplex(v, scratch);
     return keel::sparse::from_dense<keel::c64>(cv.data(), m, n, m, a);
 }
 
@@ -256,7 +256,7 @@ keel::sparse::SparseMatrix<keel::u8> SparseValueAccess::asLogical(const Value &v
     if (v.numel() == 0u)
         return keel::sparse::from_dense<keel::u8>(nullptr, m, n, m, a);
     keel::ArenaTemp scratch = keel::get_scratch(a);
-    auto lv = v.viewLogicalBytes(scratch);
+    auto lv = coerce::viewLogicalBytes(v, scratch);
     return keel::sparse::from_dense<keel::u8>(lv.data(), m, n, m, a);
 }
 
@@ -272,18 +272,18 @@ Value SparseValueAccess::toFull(const Value &v, keel::Allocator *alloc)
     if (sd->isLogical()) {
         Value out = Value::matrix(m, n, ValueType::LOGICAL, a);
         if (m > 0u && n > 0u)
-            keel::sparse::to_dense(sd->logicalMat(), out.logicalDataMut(), m);
+            keel::sparse::to_dense(sd->logicalMat(), out.logicalSpanMut().data(), m);
         return out;
     }
     if (sd->isComplex()) {
         Value out = Value::matrix(m, n, ValueType::COMPLEX, a);
         if (m > 0u && n > 0u)
-            keel::sparse::to_dense(sd->complexMat(), out.complexDataMut(), m);
+            keel::sparse::to_dense(sd->complexMat(), out.dataMut<keel::c64>(), m);
         return narrowDoubleToSingleIf(out, sd->isSingle, a);
     }
     Value out = Value::matrix(m, n, ValueType::DOUBLE, a);
     if (m > 0u && n > 0u)
-        keel::sparse::to_dense(sd->doubleMat(), out.doubleDataMut(), m);
+        keel::sparse::to_dense(sd->doubleMat(), out.dataMut<keel::f64>(), m);
     return narrowDoubleToSingleIf(out, sd->isSingle, a);
 }
 
@@ -611,12 +611,12 @@ bool sparseValuesEqual(const Value &a, const Value &b, bool nanEqual)
 
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
     if (a.isComplex() || b.isComplex()) {
-        auto av = a.viewComplex(scratch), bv = b.viewComplex(scratch);
+        auto av = coerce::viewComplex(a, scratch), bv = coerce::viewComplex(b, scratch);
         for (keel::usize i = 0; i < av.size(); ++i)
             if (!c64Eq(av[i], bv[i], nanEqual)) return false;
         return true;
     }
-    auto av = a.viewDouble(scratch), bv = b.viewDouble(scratch);
+    auto av = coerce::viewDouble(a, scratch), bv = coerce::viewDouble(b, scratch);
     for (keel::usize i = 0; i < av.size(); ++i)
         if (!f64Eq(av[i], bv[i], nanEqual)) return false;
     return true;
@@ -659,7 +659,7 @@ Value sparseFloatPredicate(const Value &v, SparseFloatPred kind, keel::Allocator
     const SparseData *sd = SparseValueAccess::constData(v);
     if (kind == SparseFloatPred::ISFINITE) {
         Value out = Value::forDimsUninit(v.dims(), ValueType::LOGICAL, a);
-        keel::u8 *dst = out.logicalDataMut();
+        keel::u8 *dst = out.logicalSpanMut().data();
         keel::fill_n(dst, v.numel(), keel::u8{1});
         const keel::usize m = v.dims().rows(), n = v.dims().cols();
         if (sd->isComplex()) {

@@ -3,6 +3,7 @@
 #include <keel/hash_map.h>
 #include <keel/math.h>
 #include <numkit/value/error.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 namespace {
@@ -24,7 +25,7 @@ void appendDenseTriplets(const Value &v, keel::Array<keel::i64> &rows,
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
     if (v.isComplex()) {
         outHasComplex = true;
-        auto cv = v.viewComplex(scratch);
+        auto cv = coerce::viewComplex(v, scratch);
         for (keel::usize j = 0; j < n; ++j) {
             for (keel::usize i = 0; i < m; ++i) {
                 keel::c64 z = cv[i + j * m];
@@ -37,7 +38,7 @@ void appendDenseTriplets(const Value &v, keel::Array<keel::i64> &rows,
         }
         return;
     }
-    auto dv = v.viewDouble(scratch);
+    auto dv = coerce::viewDouble(v, scratch);
     for (keel::usize j = 0; j < n; ++j) {
         for (keel::usize i = 0; i < m; ++i) {
             keel::f64 d = dv[i + j * m];
@@ -239,7 +240,7 @@ void sparseIndexSet2D(Value &v, const keel::usize *rowIdx, keel::usize nrows,
         slotOf.put(keyOf(keel::as<keel::usize>(rTri[k]), keel::as<keel::usize>(cTri[k])), k);
 
     keel::ArenaTemp scratch = keel::get_scratch(a);
-    auto rcv = rhs.viewComplex(scratch);
+    auto rcv = coerce::viewComplex(rhs, scratch);
     for (keel::usize j = 0; j < ncols; ++j) {
         keel::usize c = colIdx ? colIdx[j] : j;
         for (keel::usize i = 0; i < nrows; ++i) {
@@ -295,7 +296,7 @@ void sparseIndexSet1D(Value &v, const keel::usize *indices, keel::usize count, c
         slotOf.put(keyOf(keel::as<keel::usize>(rTri[k]), keel::as<keel::usize>(cTri[k])), k);
 
     keel::ArenaTemp scratch = keel::get_scratch(a);
-    auto rcv = rhs.viewComplex(scratch);
+    auto rcv = coerce::viewComplex(rhs, scratch);
     for (keel::usize k = 0; k < count; ++k) {
         keel::usize lin = indices ? indices[k] : k;
         if (lin >= m * n)

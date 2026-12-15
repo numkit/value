@@ -6,6 +6,7 @@
 #include <numkit/value/detail/heap_object.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 namespace {
@@ -19,7 +20,7 @@ Value toRowVec1(keel::ArrayRef<keel::i64> arr, bool oneBased, keel::Allocator *m
 {
     const keel::usize n = arr.size();
     Value out = Value::matrix(1u, n, ValueType::DOUBLE, mr);
-    keel::f64 *dst = out.doubleDataMut();
+    keel::f64 *dst = out.dataMut<keel::f64>();
     for (keel::usize k = 0u; k < n; ++k) {
         dst[k] = (arr[k] >= 0) ? keel::as<keel::f64>(arr[k] + (oneBased ? 1 : 0)) : 0.0;
     }
@@ -77,7 +78,7 @@ Value sparseConvertFromDense(const Value &d, keel::Allocator *alloc)
         return SparseValueAccess::makeDouble(keel::sparse::SparseMatrix<keel::f64>(0u, 0u, mr), 0u, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto dv = d.viewDouble(scratch);
+    const auto dv = coerce::viewDouble(d, scratch);
     keel::Array<keel::i64> ri(mr), ci(mr);
     keel::Array<keel::c64> cv(mr);
     ri.reserve(rows);
@@ -153,7 +154,7 @@ void sparseColamd(const Value &a, const Value & /*knobs*/, keel::MutArrayRef<Val
     if (!outs.empty()) outs[0] = toRowVec1(perm.as_ref(), true, mr);
     if (outs.size() >= 2u) {
         Value st = Value::matrix(1u, 20u, ValueType::DOUBLE, mr);
-        keel::f64 *dst = st.doubleDataMut();
+        keel::f64 *dst = st.dataMut<keel::f64>();
         for (keel::usize k = 0u; k < 20u; ++k) dst[k] = keel::as<keel::f64>(stats[k]);
         outs[1] = keel::move(st);
     }

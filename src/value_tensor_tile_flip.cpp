@@ -23,6 +23,7 @@
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 
@@ -116,7 +117,7 @@ keel::Array<keel::usize> repelemMap(const Value &counts, keel::usize dimLen, kee
     if (counts.numel() != dimLen)
         throw Error("repelem: count vector length must equal the dimension size",
                     0, 0, "repelem", "", "numkit:repelem:countLen");
-    const keel::ArrayRef<keel::f64> cd = counts.viewDouble(arena);
+    const keel::ArrayRef<keel::f64> cd = coerce::viewDouble(counts, arena);
     for (keel::usize i = 0u; i < dimLen; ++i) {
         const keel::usize rep = checkCount(cd[i]);
         for (keel::usize k = 0u; k < rep; ++k) map.push_back(i);
@@ -256,7 +257,7 @@ Value flip(const Value &x, const Value &dim, keel::Allocator *mr)
     const keel::i32 d = (!dim.isUnset() && !dim.isEmpty())
         ? argcheck::dimArg(dim, "flip")
         : 0;
-    return narrowComplex(flip(x, d, mr), mr);
+    return coerce::narrowComplex(flip(x, d, mr), mr);
 }
 
 Value fliplr(const Value &x, keel::Allocator *mr)
@@ -274,7 +275,7 @@ Value fliplr(const Value &x, keel::Allocator *mr)
     if (x.numel() == 0u) return r;
 
     keel::flip_bytes_bno(x.rawData(), r.rawDataMut(), R, C, P, elementSize(t));
-    return narrowComplex(r, mr);
+    return coerce::narrowComplex(r, mr);
 }
 
 Value flipud(const Value &x, keel::Allocator *mr)
@@ -292,7 +293,7 @@ Value flipud(const Value &x, keel::Allocator *mr)
     if (x.numel() == 0u) return r;
 
     keel::flip_bytes_bno(x.rawData(), r.rawDataMut(), 1u, R, C * P, elementSize(t));
-    return narrowComplex(r, mr);
+    return coerce::narrowComplex(r, mr);
 }
 
 Value rot90CellStr(const Value &x, keel::i32 kMod, keel::Allocator *mr)
@@ -419,7 +420,7 @@ Value rot90(const Value &x, const Value &k, keel::Allocator *mr)
     const keel::i32 kVal = (!k.isUnset() && !k.isEmpty())
         ? argcheck::expectedInteger(argcheck::expectedReal(k, 2, "k", "rot90"), 2, "k", "rot90")
         : 1;
-    return narrowComplex(rot90(x, kVal, mr), mr);
+    return coerce::narrowComplex(rot90(x, kVal, mr), mr);
 }
 
 Value repmat(const Value &x, keel::usize m, keel::usize n, keel::usize p, keel::Allocator *mr)
@@ -445,7 +446,7 @@ Value repmat(const Value &x, keel::usize m, keel::usize n, keel::usize p, keel::
     if (R == 0u || C == 0u || P == 0u || m == 0u || n == 0u || p == 0u)
         return r;
 
-    repmat3DF64(x.doubleData(), R, C, P, m, n, p, r.doubleDataMut());
+    repmat3DF64(x.data<keel::f64>(), R, C, P, m, n, p, r.dataMut<keel::f64>());
     return r;
 }
 
@@ -637,7 +638,7 @@ Value repmat(const Value &x, const Value &reps, keel::ArrayRef<Value> extraReps,
             tiles.assign({s, s});
         } else {
             argcheck::arrayDimReal(reps, "repmat");
-            const keel::ArrayRef<keel::f64> rv = reps.viewDouble(scratch);
+            const keel::ArrayRef<keel::f64> rv = coerce::viewDouble(reps, scratch);
             tiles.reserve(k);
             for (keel::usize i = 0u; i < k; ++i)
                 tiles.push_back(tileOf(rv[i], 2));
@@ -657,9 +658,9 @@ Value repmat(const Value &x, const Value &reps, keel::ArrayRef<Value> extraReps,
         const keel::usize m = tiles[0];
         const keel::usize n = (tiles.size() >= 2u) ? tiles[1] : 1u;
         const keel::usize p = (tiles.size() >= 3u) ? tiles[2] : 1u;
-        return narrowComplex(repmat(x, m, n, p, mr), mr);
+        return coerce::narrowComplex(repmat(x, m, n, p, mr), mr);
     }
-    return narrowComplex(repmatND(x, keel::ArrayRef<keel::usize>(tiles.data(), tiles.size()), mr), mr);
+    return coerce::narrowComplex(repmatND(x, keel::ArrayRef<keel::usize>(tiles.data(), tiles.size()), mr), mr);
 }
 
 Value repelem(const Value &x, keel::usize n, keel::Allocator *mr)
@@ -736,9 +737,9 @@ Value transpose2D(const Value &x, const char *fnName, keel::Allocator *mr)
     const ValueType t = x.type();
 
     if (t == ValueType::COMPLEX && x.isScalar())
-        return Value::complexScalar(x.toComplex(), mr);
+        return Value::complexScalar(coerce::toComplex(x), mr);
     if (t == ValueType::COMPLEX_SINGLE && x.isScalar())
-        return Value::complexSingleScalar(x.toComplexSingle(), mr);
+        return Value::complexSingleScalar(coerce::toComplexSingle(x), mr);
 
     if (t == ValueType::CELL) {
         auto r = cells::create(cols, rows, mr);

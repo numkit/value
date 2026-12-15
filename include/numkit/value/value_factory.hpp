@@ -196,12 +196,12 @@ template <class Src>
         }
     };
     switch (target) {
-    case ValueType::DOUBLE:         fillTarget(out.doubleDataMut()); break;
-    case ValueType::SINGLE:         fillTarget(out.singleDataMut()); break;
-    case ValueType::COMPLEX:        fillTarget(out.complexDataMut()); break;
-    case ValueType::COMPLEX_SINGLE: fillTarget(out.complexSingleDataMut()); break;
+    case ValueType::DOUBLE:         fillTarget(out.dataMut<keel::f64>()); break;
+    case ValueType::SINGLE:         fillTarget(out.dataMut<keel::f32>()); break;
+    case ValueType::COMPLEX:        fillTarget(out.dataMut<keel::c64>()); break;
+    case ValueType::COMPLEX_SINGLE: fillTarget(out.dataMut<keel::c32>()); break;
     case ValueType::LOGICAL: {
-        keel::u8 *od = out.logicalDataMut();
+        keel::u8 *od = out.logicalSpanMut().data();
         for (keel::usize i = 0u; i < n; ++i) {
             if constexpr (keel::IsSame<CleanSrc, keel::c64> || keel::IsSame<CleanSrc, keel::c32>)
                 od[i] = (s[i].real() != 0 || s[i].imag() != 0) ? 1u : 0u;
@@ -210,15 +210,15 @@ template <class Src>
         }
         break;
     }
-    case ValueType::INT8:   fillTarget(out.int8DataMut()); break;
-    case ValueType::INT16:  fillTarget(out.int16DataMut()); break;
-    case ValueType::INT32:  fillTarget(out.int32DataMut()); break;
-    case ValueType::INT64:  fillTarget(out.int64DataMut()); break;
-    case ValueType::UINT8:  fillTarget(out.uint8DataMut()); break;
-    case ValueType::UINT16: fillTarget(out.uint16DataMut()); break;
-    case ValueType::UINT32: fillTarget(out.uint32DataMut()); break;
-    case ValueType::UINT64: fillTarget(out.uint64DataMut()); break;
-    case ValueType::CHAR:   fillTarget(out.charDataMut()); break;
+    case ValueType::INT8:   fillTarget(out.dataMut<keel::i8>()); break;
+    case ValueType::INT16:  fillTarget(out.dataMut<keel::i16>()); break;
+    case ValueType::INT32:  fillTarget(out.dataMut<keel::i32>()); break;
+    case ValueType::INT64:  fillTarget(out.dataMut<keel::i64>()); break;
+    case ValueType::UINT8:  fillTarget(out.dataMut<keel::u8>()); break;
+    case ValueType::UINT16: fillTarget(out.dataMut<keel::u16>()); break;
+    case ValueType::UINT32: fillTarget(out.dataMut<keel::u32>()); break;
+    case ValueType::UINT64: fillTarget(out.dataMut<keel::u64>()); break;
+    case ValueType::CHAR:   fillTarget(out.dataMut<char>()); break;
     default:
         break;
     }
@@ -261,12 +261,12 @@ template <class Src>
             od[i + i * rows] = detail::convertBufferElem<Dst>(s[i]);
     };
     switch (target) {
-    case ValueType::DOUBLE:         fillDiag(out.doubleDataMut()); break;
-    case ValueType::SINGLE:         fillDiag(out.singleDataMut()); break;
-    case ValueType::COMPLEX:        fillDiag(out.complexDataMut()); break;
-    case ValueType::COMPLEX_SINGLE: fillDiag(out.complexSingleDataMut()); break;
+    case ValueType::DOUBLE:         fillDiag(out.dataMut<keel::f64>()); break;
+    case ValueType::SINGLE:         fillDiag(out.dataMut<keel::f32>()); break;
+    case ValueType::COMPLEX:        fillDiag(out.dataMut<keel::c64>()); break;
+    case ValueType::COMPLEX_SINGLE: fillDiag(out.dataMut<keel::c32>()); break;
     case ValueType::LOGICAL: {
-        keel::u8 *od = out.logicalDataMut();
+        keel::u8 *od = out.logicalSpanMut().data();
         for (keel::usize i = 0u; i < k; ++i) {
             if constexpr (keel::IsSame<CleanSrc, keel::c64> || keel::IsSame<CleanSrc, keel::c32>)
                 od[i + i * rows] = (s[i].real() != 0 || s[i].imag() != 0) ? 1u : 0u;
@@ -275,15 +275,15 @@ template <class Src>
         }
         break;
     }
-    case ValueType::INT8:   fillDiag(out.int8DataMut()); break;
-    case ValueType::INT16:  fillDiag(out.int16DataMut()); break;
-    case ValueType::INT32:  fillDiag(out.int32DataMut()); break;
-    case ValueType::INT64:  fillDiag(out.int64DataMut()); break;
-    case ValueType::UINT8:  fillDiag(out.uint8DataMut()); break;
-    case ValueType::UINT16: fillDiag(out.uint16DataMut()); break;
-    case ValueType::UINT32: fillDiag(out.uint32DataMut()); break;
-    case ValueType::UINT64: fillDiag(out.uint64DataMut()); break;
-    case ValueType::CHAR:   fillDiag(out.charDataMut()); break;
+    case ValueType::INT8:   fillDiag(out.dataMut<keel::i8>()); break;
+    case ValueType::INT16:  fillDiag(out.dataMut<keel::i16>()); break;
+    case ValueType::INT32:  fillDiag(out.dataMut<keel::i32>()); break;
+    case ValueType::INT64:  fillDiag(out.dataMut<keel::i64>()); break;
+    case ValueType::UINT8:  fillDiag(out.dataMut<keel::u8>()); break;
+    case ValueType::UINT16: fillDiag(out.dataMut<keel::u16>()); break;
+    case ValueType::UINT32: fillDiag(out.dataMut<keel::u32>()); break;
+    case ValueType::UINT64: fillDiag(out.dataMut<keel::u64>()); break;
+    case ValueType::CHAR:   fillDiag(out.dataMut<char>()); break;
     default:
         break;
     }
@@ -352,7 +352,7 @@ template <class Idx>
     const keel::usize n = d.numel();
     if (n == 0u) return Value::forDims(d, ValueType::DOUBLE, mr);
     Value out = Value::forDimsUninit(d, ValueType::DOUBLE, mr);
-    keel::f64 *dst = out.doubleDataMut();
+    keel::f64 *dst = out.dataMut<keel::f64>();
     const Idx *src = idx.data();
     for (keel::usize i = 0u; i < n; ++i)
         dst[i] = keel::index_0_to_1_f64(keel::as<keel::usize>(src[i]));

@@ -67,7 +67,7 @@ inline keel::c64 readElemAsComplex(const Value &v, keel::usize idx)
 {
     switch (v.type()) {
     case ValueType::COMPLEX:
-        return v.complexData()[idx];
+        return v.data<keel::c64>()[idx];
     case ValueType::COMPLEX_SINGLE:
     case ValueType::DOUBLE:
     case ValueType::LOGICAL:
@@ -107,7 +107,7 @@ struct ValueInternalAccess
 inline keel::c32 readElemAsComplexSingle(const Value &v, keel::usize idx)
 {
     if (v.type() == ValueType::COMPLEX_SINGLE)
-        return v.complexSingleData()[idx];
+        return v.data<keel::c32>()[idx];
     const keel::c64 c = readElemAsComplex(v, idx);
     return keel::c32(keel::as<keel::f32>(c.real()), keel::as<keel::f32>(c.imag()));
 }

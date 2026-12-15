@@ -21,6 +21,7 @@
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 namespace {
@@ -210,7 +211,7 @@ Value issorted(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 
     if (x.isComplex()) {
         if (x.type() == ValueType::COMPLEX_SINGLE) {
-            const keel::c32 *cp = x.complexSingleData();
+            const keel::c32 *cp = x.data<keel::c32>();
             for (keel::usize o = 0u; o < ext.O; ++o) {
                 for (keel::usize b = 0u; b < ext.B; ++b) {
                     if (!runSortedComplexStrided(cp, o * ext.N * ext.B + b, ext.B, ext.N,
@@ -219,7 +220,7 @@ Value issorted(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
                 }
             }
         } else {
-            const keel::c64 *cp = x.complexData();
+            const keel::c64 *cp = x.data<keel::c64>();
             for (keel::usize o = 0u; o < ext.O; ++o) {
                 for (keel::usize b = 0u; b < ext.B; ++b) {
                     if (!runSortedComplexStrided(cp, o * ext.N * ext.B + b, ext.B, ext.N,
@@ -281,7 +282,7 @@ Value issorted(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
     }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> dv = x.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> dv = coerce::viewDouble(x, scratch);
     const keel::f64 *p = dv.data();
     for (keel::usize o = 0u; o < ext.O; ++o) {
         for (keel::usize b = 0u; b < ext.B; ++b) {
@@ -326,7 +327,7 @@ Value issortedrows(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *
     bool explicitCols = false;
     if (i < opts.size() && !opts[i].isText() && !opts[i].isCell()) {
         if (!opts[i].isEmpty()) {
-            const auto cv = opts[i].viewDouble(scratch);
+            const auto cv = coerce::viewDouble(opts[i], scratch);
             keys.reserve(cv.size());
             for (keel::f64 v : cv) {
                 if (v == 0.0 || v != keel::floor(v))
@@ -395,13 +396,13 @@ Value issortedrows(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *
     auto checkWithColDirs = [&](auto getDirForKey) -> bool {
         const keel::f64 *dp = x.isComplex() || x.isString() || x.isCell()
             ? nullptr
-            : x.viewDouble(scratch).data();
+            : coerce::viewDouble(x, scratch).data();
         const bool isStr = (x.type() == ValueType::STRING);
         const bool isCell = (x.type() == ValueType::CELL);
         const bool isCplx = x.isComplex();
         const bool isCplx32 = (x.type() == ValueType::COMPLEX_SINGLE);
-        const keel::c64 *cp64 = (isCplx && !isCplx32) ? x.complexData() : nullptr;
-        const keel::c32 *cp32 = isCplx32 ? x.complexSingleData() : nullptr;
+        const keel::c64 *cp64 = (isCplx && !isCplx32) ? x.data<keel::c64>() : nullptr;
+        const keel::c32 *cp32 = isCplx32 ? x.data<keel::c32>() : nullptr;
 
         for (keel::usize row = 1u; row < R; ++row) {
             bool decided = false;

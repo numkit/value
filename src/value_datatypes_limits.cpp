@@ -14,6 +14,7 @@
 #include <numkit/value/tensor_dispatch.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 namespace {
@@ -128,12 +129,12 @@ Value eps(const Value &x, keel::Allocator *mr)
         if (x.isEmpty()) return createLike(x, ValueType::SINGLE, mr);
         const keel::usize n = x.numel();
         if (n == 1u) {
-            const keel::c32 c = x.toComplexSingle();
+            const keel::c32 c = coerce::toComplexSingle(x);
             return typedScalar<keel::f32>(ValueType::SINGLE, keel::ulp(keel::hypot(c.real(), c.imag())), mr);
         }
         Value r = createLikeUninit(x, ValueType::SINGLE, mr);
-        const keel::c32 *src = x.complexSingleData();
-        keel::f32 *dst = r.singleDataMut();
+        const keel::c32 *src = x.data<keel::c32>();
+        keel::f32 *dst = r.dataMut<keel::f32>();
         for (keel::usize i = 0u; i < n; ++i)
             dst[i] = keel::ulp(keel::hypot(src[i].real(), src[i].imag()));
         return r;
@@ -141,10 +142,10 @@ Value eps(const Value &x, keel::Allocator *mr)
     if (x.type() == ValueType::COMPLEX) {
         if (x.isEmpty()) return createLike(x, ValueType::DOUBLE, mr);
         const keel::usize n = x.numel();
-        if (x.isScalar()) return Value::scalar(keel::ulp(keel::abs(x.toComplex())), mr);
+        if (x.isScalar()) return Value::scalar(keel::ulp(keel::abs(coerce::toComplex(x))), mr);
         Value r = createLikeUninit(x, ValueType::DOUBLE, mr);
-        const keel::c64 *src = x.complexData();
-        keel::f64 *dst = r.doubleDataMut();
+        const keel::c64 *src = x.data<keel::c64>();
+        keel::f64 *dst = r.dataMut<keel::f64>();
         for (keel::usize i = 0u; i < n; ++i)
             dst[i] = keel::ulp(keel::abs(src[i]));
         return r;
@@ -156,7 +157,7 @@ Value eps(const Value &x, keel::Allocator *mr)
     }
     if (x.type() == ValueType::SINGLE) {
         if (x.isEmpty()) return createLike(x, ValueType::SINGLE, mr);
-        if (x.isScalar()) return typedScalar<keel::f32>(ValueType::SINGLE, keel::ulp(x.singleData()[0]), mr);
+        if (x.isScalar()) return typedScalar<keel::f32>(ValueType::SINGLE, keel::ulp(x.data<keel::f32>()[0]), mr);
         return unaryTyped<keel::f32>(x, ValueType::SINGLE, [](keel::f32 v) { return keel::ulp(v); }, mr);
     }
     throw Error("eps: input must be 'double' or 'single', or a floating-point array",

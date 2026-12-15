@@ -83,7 +83,7 @@ inline Value valueToDouble(const Value &x, keel::Allocator *mr)
     if (x.isScalar() && x.type() != ValueType::OBJECT)
         return Value::scalar(x.toScalar(), mr);
     Value out = Value::forDimsUninit(x.dims(), ValueType::DOUBLE, mr);
-    x.copyAsDouble(out.doubleDataMut());
+    coerce::copyAsDouble(x, out.dataMut<keel::f64>());
     return out;
 }
 
@@ -94,8 +94,8 @@ inline Value narrowDoubleToType(const Value &d, ValueType targetType, keel::Allo
             const keel::usize n = d.numel();
             if (n == 0u) return Value::forDims(d.dims(), ValueType::COMPLEX_SINGLE, mr);
             Value r = Value::forDimsUninit(d.dims(), ValueType::COMPLEX_SINGLE, mr);
-            const keel::c64 *src = d.complexData();
-            keel::c32 *dst = r.complexSingleDataMut();
+            const keel::c64 *src = d.data<keel::c64>();
+            keel::c32 *dst = r.dataMut<keel::c32>();
             for (keel::usize i = 0u; i < n; ++i)
                 dst[i] = keel::c32(keel::as<keel::f32>(src[i].real()), keel::as<keel::f32>(src[i].imag()));
             return r;
@@ -108,7 +108,7 @@ inline Value narrowDoubleToType(const Value &d, ValueType targetType, keel::Allo
     if (targetType == ValueType::SINGLE) {
         if (n == 0u) return Value::forDims(d.dims(), ValueType::SINGLE, mr);
         Value r = Value::forDimsUninit(d.dims(), ValueType::SINGLE, mr);
-        d.copyAsSingle(keel::MutArrayRef<keel::f32>(r.singleDataMut(), n));
+        coerce::copyAsSingle(d, keel::MutArrayRef<keel::f32>(r.dataMut<keel::f32>(), n));
         return r;
     }
     if (targetType != ValueType::LOGICAL && targetType != ValueType::CHAR
@@ -120,14 +120,14 @@ inline Value narrowDoubleToType(const Value &d, ValueType targetType, keel::Allo
         if (d.isScalar())
             return Value::logicalScalar(d.toScalar() != 0.0, mr);
         Value r = Value::forDimsUninit(d.dims(), ValueType::LOGICAL, mr);
-        d.copyAsLogicalBytes(keel::MutArrayRef<keel::u8>(r.logicalDataMut(), n));
+        coerce::copyAsLogicalBytes(d, keel::MutArrayRef<keel::u8>(r.logicalSpanMut().data(), n));
         return r;
     }
     if (targetType == ValueType::CHAR) {
         Value r = Value::forDimsUninit(d.dims(), ValueType::CHAR, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const keel::ArrayRef<keel::f64> dv = d.viewDouble(scratch);
-        char *dst = r.charDataMut();
+        const keel::ArrayRef<keel::f64> dv = coerce::viewDouble(d, scratch);
+        char *dst = r.dataMut<char>();
         for (keel::usize i = 0u; i < n; ++i) {
             const keel::f64 v = dv[i];
             if (!keel::is_finite(v) || v <= 0.0) dst[i] = '\0';
@@ -157,67 +157,67 @@ void forEachNonzero(const Value &x, Visit visit)
     const keel::usize n = x.numel();
     switch (x.type()) {
     case ValueType::LOGICAL: {
-        const keel::u8 *p = x.logicalData();
+        const keel::u8 *p = x.logicalSpan().data();
         for (keel::usize i = 0u; i < n; ++i) if (p[i]) visit(i);
         break;
     }
     case ValueType::DOUBLE: {
-        const keel::f64 *p = x.doubleData();
+        const keel::f64 *p = x.data<keel::f64>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroElemT(p, i)) visit(i);
         break;
     }
     case ValueType::SINGLE: {
-        const keel::f32 *p = x.singleData();
+        const keel::f32 *p = x.data<keel::f32>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroElemT(p, i)) visit(i);
         break;
     }
     case ValueType::COMPLEX: {
-        const keel::c64 *p = x.complexData();
+        const keel::c64 *p = x.data<keel::c64>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroComplex(p, i)) visit(i);
         break;
     }
     case ValueType::COMPLEX_SINGLE: {
-        const keel::c32 *p = x.complexSingleData();
+        const keel::c32 *p = x.data<keel::c32>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroComplex(p, i)) visit(i);
         break;
     }
     case ValueType::INT8: {
-        const keel::i8 *p = x.int8Data();
+        const keel::i8 *p = x.data<keel::i8>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroElemT(p, i)) visit(i);
         break;
     }
     case ValueType::INT16: {
-        const keel::i16 *p = x.int16Data();
+        const keel::i16 *p = x.data<keel::i16>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroElemT(p, i)) visit(i);
         break;
     }
     case ValueType::INT32: {
-        const keel::i32 *p = x.int32Data();
+        const keel::i32 *p = x.data<keel::i32>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroElemT(p, i)) visit(i);
         break;
     }
     case ValueType::INT64: {
-        const keel::i64 *p = x.int64Data();
+        const keel::i64 *p = x.data<keel::i64>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroElemT(p, i)) visit(i);
         break;
     }
     case ValueType::UINT8: {
-        const keel::u8 *p = x.uint8Data();
+        const keel::u8 *p = x.data<keel::u8>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroElemT(p, i)) visit(i);
         break;
     }
     case ValueType::UINT16: {
-        const keel::u16 *p = x.uint16Data();
+        const keel::u16 *p = x.data<keel::u16>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroElemT(p, i)) visit(i);
         break;
     }
     case ValueType::UINT32: {
-        const keel::u32 *p = x.uint32Data();
+        const keel::u32 *p = x.data<keel::u32>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroElemT(p, i)) visit(i);
         break;
     }
     case ValueType::UINT64: {
-        const keel::u64 *p = x.uint64Data();
+        const keel::u64 *p = x.data<keel::u64>();
         for (keel::usize i = 0u; i < n; ++i) if (isNonzeroElemT(p, i)) visit(i);
         break;
     }

@@ -36,11 +36,11 @@ template <typename Fn>
         return Value::forDims(x.dims(), wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> xv = x.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> xv = coerce::viewDouble(x, scratch);
     const keel::f64 *xp = xv.data();
 
     Value out = Value::forDimsUninit(x.dims(), ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
+    keel::f64 *od = out.dataMut<keel::f64>();
 #if defined(NUMKIT_WITH_THREADS)
     keel::parallel_for(n, kTransformParallelThreshold, [=](keel::usize s, keel::usize e) {
         for (keel::usize i = s; i < e; ++i)
@@ -70,7 +70,7 @@ template <keel::usize K, typename Fn, keel::usize... Is>
                                               IdxSeq<Is...>)
 {
     Value out = Value::forDimsUninit(refDims, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
+    keel::f64 *od = out.dataMut<keel::f64>();
 #if defined(NUMKIT_WITH_THREADS)
     keel::parallel_for(nMax, kTransformParallelThreshold, [&](keel::usize s, keel::usize e) {
         for (keel::usize i = s; i < e; ++i)
@@ -114,7 +114,7 @@ template <typename Fn, typename... Args>
         }
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::f64 *ptrs[sizeof...(Args)] = {args.viewDouble(scratch).data()...};
+    const keel::f64 *ptrs[sizeof...(Args)] = {coerce::viewDouble(args, scratch).data()...};
     Value out = detail_transform::evalSameNumelTuple<sizeof...(Args)>(
         ptrs, numels, nMax, ref->dims(), fn, mr, detail_transform::MakeIdxSeq<sizeof...(Args)>{});
     return narrowDoubleToSingleIf(out, anySingle, mr);

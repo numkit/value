@@ -1,4 +1,5 @@
 #include "value_internal.hpp"
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/sparse_ops.hpp>
 
 namespace numkit {
@@ -13,21 +14,21 @@ keel::f64 elemAsDouble(const Value &v, keel::usize idx)
         return SparseValueAccess::elemDouble(v, idx % v.dims().rows(), idx / v.dims().rows());
     }
     switch (v.type()) {
-    case ValueType::DOUBLE:         return v.doubleData()[idx];
-    case ValueType::LOGICAL:        return keel::as<keel::f64>(v.logicalData()[idx]);
-    case ValueType::COMPLEX:        return v.complexData()[idx].real();
-    case ValueType::COMPLEX_SINGLE: return keel::as<keel::f64>(v.complexSingleData()[idx].real());
+    case ValueType::DOUBLE:         return v.data<keel::f64>()[idx];
+    case ValueType::LOGICAL:        return keel::as<keel::f64>(v.logicalSpan().data()[idx]);
+    case ValueType::COMPLEX:        return v.data<keel::c64>()[idx].real();
+    case ValueType::COMPLEX_SINGLE: return keel::as<keel::f64>(v.data<keel::c32>()[idx].real());
     case ValueType::CHAR:
-        return keel::as<keel::f64>(keel::as<keel::u8>(v.charData()[idx]));
-    case ValueType::SINGLE:  return keel::as<keel::f64>(v.singleData()[idx]);
-    case ValueType::INT8:    return keel::as<keel::f64>(v.int8Data()[idx]);
-    case ValueType::INT16:   return keel::as<keel::f64>(v.int16Data()[idx]);
-    case ValueType::INT32:   return keel::as<keel::f64>(v.int32Data()[idx]);
-    case ValueType::INT64:   return keel::as<keel::f64>(v.int64Data()[idx]);
-    case ValueType::UINT8:   return keel::as<keel::f64>(v.uint8Data()[idx]);
-    case ValueType::UINT16:  return keel::as<keel::f64>(v.uint16Data()[idx]);
-    case ValueType::UINT32:  return keel::as<keel::f64>(v.uint32Data()[idx]);
-    case ValueType::UINT64:  return keel::as<keel::f64>(v.uint64Data()[idx]);
+        return keel::as<keel::f64>(keel::as<keel::u8>(v.data<char>()[idx]));
+    case ValueType::SINGLE:  return keel::as<keel::f64>(v.data<keel::f32>()[idx]);
+    case ValueType::INT8:    return keel::as<keel::f64>(v.data<keel::i8>()[idx]);
+    case ValueType::INT16:   return keel::as<keel::f64>(v.data<keel::i16>()[idx]);
+    case ValueType::INT32:   return keel::as<keel::f64>(v.data<keel::i32>()[idx]);
+    case ValueType::INT64:   return keel::as<keel::f64>(v.data<keel::i64>()[idx]);
+    case ValueType::UINT8:   return keel::as<keel::f64>(v.data<keel::u8>()[idx]);
+    case ValueType::UINT16:  return keel::as<keel::f64>(v.data<keel::u16>()[idx]);
+    case ValueType::UINT32:  return keel::as<keel::f64>(v.data<keel::u32>()[idx]);
+    case ValueType::UINT64:  return keel::as<keel::f64>(v.data<keel::u64>()[idx]);
     case ValueType::OBJECT: {
         const auto *st = objects::stateAt(v, idx);
         if (st && st->native)
@@ -59,21 +60,21 @@ Value elemAt(const Value &v, keel::usize idx, keel::Allocator *mr)
         if (sd->isLogical())
             return Value::logicalScalar(SparseValueAccess::elemDouble(v, r, c) != 0.0, mr);
         if (sd->isComplex())
-            return narrowComplex(Value::complexScalar(SparseValueAccess::elemComplex(v, r, c), mr), mr);
+            return coerce::narrowComplex(Value::complexScalar(SparseValueAccess::elemComplex(v, r, c), mr), mr);
         return Value::scalar(SparseValueAccess::elemDouble(v, r, c), mr);
     }
     ValueType t = v.type();
     switch (t) {
     case ValueType::DOUBLE:
-        return Value::scalar(v.doubleData()[idx], mr);
+        return Value::scalar(v.data<keel::f64>()[idx], mr);
     case ValueType::COMPLEX:
-        return narrowComplex(Value::complexScalar(v.complexData()[idx], mr), mr);
+        return coerce::narrowComplex(Value::complexScalar(v.data<keel::c64>()[idx], mr), mr);
     case ValueType::COMPLEX_SINGLE:
-        return narrowComplex(Value::complexSingleScalar(v.complexSingleData()[idx], mr), mr);
+        return coerce::narrowComplex(Value::complexSingleScalar(v.data<keel::c32>()[idx], mr), mr);
     case ValueType::LOGICAL:
-        return Value::logicalScalar(v.logicalData()[idx] != 0, mr);
+        return Value::logicalScalar(v.logicalSpan().data()[idx] != 0, mr);
     case ValueType::CHAR: {
-        const char ch = v.charData()[idx];
+        const char ch = v.data<char>()[idx];
         return Value::fromString(keel::StringRef(&ch, 1), mr);
     }
     case ValueType::CELL:
@@ -130,46 +131,123 @@ static Value narrowComplexTyped(Value v, const C *d, keel::Allocator *mr)
     return r;
 }
 
+namespace coerce {
+
 // Narrow complex result with all-zero imaginary part back to real (DOUBLE/SINGLE).
 Value narrowComplex(Value v, keel::Allocator *mr)
 {
     if (v.type() == ValueType::COMPLEX)
-        return narrowComplexTyped<keel::c64, keel::f64, ValueType::DOUBLE>(keel::move(v), v.complexData(), mr);
+        return narrowComplexTyped<keel::c64, keel::f64, ValueType::DOUBLE>(keel::move(v), v.data<keel::c64>(), mr);
     if (v.type() == ValueType::COMPLEX_SINGLE)
-        return narrowComplexTyped<keel::c32, keel::f32, ValueType::SINGLE>(keel::move(v), v.complexSingleData(), mr);
+        return narrowComplexTyped<keel::c32, keel::f32, ValueType::SINGLE>(keel::move(v), v.data<keel::c32>(), mr);
     return v;
 }
 
+} // namespace coerce
 
-const keel::f64 *Value::doubleData() const
+namespace {
+
+[[noreturn]] void throwNotArrayOfType(ValueType expected)
 {
-    if (heap_ == nullptr)
-        return &scalar_;
-    if (isTag())
-        throw numkit::Error("Not a double array");
-    if (heap_->type != ValueType::DOUBLE || !heap_->isDense())
-        throw numkit::Error("Not a double array");
-    return heap_->dense().buffer ? heap_->dense().buffer->as<keel::f64>() : nullptr;
+    switch (expected) {
+    case ValueType::DOUBLE:         throw numkit::Error("Not a double array");
+    case ValueType::SINGLE:         throw numkit::Error("Not a single array");
+    case ValueType::LOGICAL:        throw numkit::Error("Not a logical array");
+    case ValueType::CHAR:           throw numkit::Error("Not a char array");
+    case ValueType::COMPLEX:        throw numkit::Error("Not a complex array");
+    case ValueType::COMPLEX_SINGLE: throw numkit::Error("Not a single complex array");
+    default:
+        throw numkit::Error(keel::format_small<64>("Not a {} array", mtypeName(expected)).c_str());
+    }
 }
-const keel::u8 *Value::logicalData() const
+
+} // namespace
+
+const void *Value::checkedDataPtr(ValueType expected) const
 {
-    if (heap_ == logicalTrueTag()) {
-        static const keel::u8 t = 1;
-        return &t;
+    if (heap_ == nullptr && expected == ValueType::DOUBLE)
+        return &scalar_;
+    if (expected == ValueType::LOGICAL) {
+        if (heap_ == logicalTrueTag()) {
+            static const keel::u8 t = 1u;
+            return &t;
+        }
+        if (heap_ == logicalFalseTag()) {
+            static const keel::u8 f = 0u;
+            return &f;
+        }
     }
-    if (heap_ == logicalFalseTag()) {
-        static const keel::u8 f = 0;
-        return &f;
-    }
-    if (!isHeap() || heap_->type != ValueType::LOGICAL || !heap_->isDense())
-        throw numkit::Error("Not a logical array");
+    if (!isHeap() || heap_->type != expected || !heap_->isDense())
+        throwNotArrayOfType(expected);
     return heap_->dense().buffer ? heap_->dense().buffer->as<keel::u8>() : nullptr;
 }
-const char *Value::charData() const
+
+void *Value::checkedDataMutPtr(ValueType expected)
 {
-    if (!isHeap() || heap_->type != ValueType::CHAR || !heap_->isDense())
-        throw numkit::Error("Not a char array");
-    return heap_->dense().buffer ? heap_->dense().buffer->as<char>() : nullptr;
+    if (heap_ == nullptr && expected == ValueType::DOUBLE)
+        return &scalar_;
+    if (expected == ValueType::LOGICAL && (heap_ == logicalTrueTag() || heap_ == logicalFalseTag())) {
+        const bool v = (heap_ == logicalTrueTag());
+        *this = matrixUninit(1u, 1u, ValueType::LOGICAL);
+        auto *p = heap_->dense().buffer->as<keel::u8>();
+        p[0] = v ? 1u : 0u;
+        return p;
+    }
+    if (!isHeap() || heap_->type != expected || !heap_->isDense())
+        throwNotArrayOfType(expected);
+    detach();
+    return heap_->dense().buffer ? heap_->dense().buffer->as<keel::u8>() : nullptr;
+}
+
+keel::ArrayRef<keel::u8> Value::logicalSpan() const
+{
+    const auto *ptr = static_cast<const keel::u8 *>(checkedDataPtr(ValueType::LOGICAL));
+    const keel::usize n = numel();
+    return (ptr != nullptr && n > 0u) ? keel::ArrayRef<keel::u8>(ptr, n) : keel::ArrayRef<keel::u8>{};
+}
+
+keel::MutArrayRef<keel::u8> Value::logicalSpanMut()
+{
+    auto *ptr = static_cast<keel::u8 *>(checkedDataMutPtr(ValueType::LOGICAL));
+    const keel::usize n = numel();
+    return (ptr != nullptr && n > 0u) ? keel::MutArrayRef<keel::u8>(ptr, n) : keel::MutArrayRef<keel::u8>{};
+}
+
+void Value::copyLayoutRightToColMajor(const void *src, void *dst,
+                                      const keel::usize *extents, keel::usize rank,
+                                      keel::usize elemSize) noexcept
+{
+    if (!src || !dst || rank == 0u || rank > Dims::kMaxRank || elemSize == 0u)
+        return;
+    const auto *s = static_cast<const keel::u8 *>(src);
+    auto *d = static_cast<keel::u8 *>(dst);
+    if (rank == 2u) {
+        const keel::usize rows = extents[0];
+        const keel::usize cols = extents[1];
+        for (keel::usize r = 0u; r < rows; ++r)
+            for (keel::usize c = 0u; c < cols; ++c)
+                keel::mem_copy(d + (c * rows + r) * elemSize, s + (r * cols + c) * elemSize, elemSize);
+        return;
+    }
+    keel::usize colStrides[Dims::kMaxRank]{};
+    keel::usize coords[Dims::kMaxRank]{};
+    keel::usize cs = 1u;
+    keel::usize total = 1u;
+    for (keel::usize i = 0u; i < rank; ++i) {
+        colStrides[i] = cs;
+        cs *= extents[i];
+        total *= extents[i];
+    }
+    for (keel::usize srcIdx = 0u; srcIdx < total; ++srcIdx) {
+        keel::usize dstIdx = 0u;
+        for (keel::usize i = 0u; i < rank; ++i) dstIdx += coords[i] * colStrides[i];
+        keel::mem_copy(d + dstIdx * elemSize, s + srcIdx * elemSize, elemSize);
+        for (keel::usize ax = rank; ax > 0u; --ax) {
+            const keel::usize dim = ax - 1u;
+            if (++coords[dim] < extents[dim]) break;
+            coords[dim] = 0u;
+        }
+    }
 }
 keel::f64 Value::toScalar() const
 {
@@ -485,53 +563,36 @@ void setCaptures(Value &v, const Value *captures, keel::usize count)
 
 } // namespace fn_handle
 
-const keel::c64 *Value::complexData() const
+namespace coerce {
+
+keel::c64 toComplex(const Value &v)
 {
-    if (!isHeap() || heap_->type != ValueType::COMPLEX || !heap_->isDense())
-        throw numkit::Error("Not a complex array");
-    return heap_->dense().buffer ? heap_->dense().buffer->as<keel::c64>() : nullptr;
-}
-keel::c64 Value::toComplex() const
-{
-    if (heap_ == nullptr)
-        return keel::c64(scalar_, 0.0);
-    if (heap_ == logicalTrueTag())
-        return keel::c64(1.0, 0.0);
-    if (heap_ == logicalFalseTag())
-        return keel::c64(0.0, 0.0);
-    if (isSparse()) {
-        if (numel() != 1u)
+    if (v.isSparse()) {
+        if (v.numel() != 1u)
             throw numkit::Error("Matrix must be scalar");
-        return SparseValueAccess::elemComplex(*this, 0u, 0u);
+        return v.toComplexScalar();
     }
-    DataBuffer *buf = isHeap() ? heap_->denseBufferOrNull() : nullptr;
-    if (!buf)
-        throw numkit::Error("Cannot convert to complex");
-    if (heap_->type == ValueType::COMPLEX && heap_->dims.isScalar())
-        return *buf->as<keel::c64>();
-    if (heap_->type == ValueType::COMPLEX_SINGLE && heap_->dims.isScalar()) {
-        const auto c = *buf->as<keel::c32>();
-        return keel::c64(keel::as<keel::f64>(c.real()), keel::as<keel::f64>(c.imag()));
-    }
-    if (heap_->dims.isScalar() && (isNumeric() || isLogical() || isChar()))
-        return keel::c64(toScalar(), 0.0);
+    if (v.isScalar() && (v.isNumeric() || v.isLogical() || v.isChar()))
+        return v.toComplexScalar();
     throw numkit::Error("Cannot convert to complex");
 }
-keel::c32 Value::toComplexSingle() const
+keel::c32 toComplexSingle(const Value &v)
 {
-    if (isHeap() && heap_->type == ValueType::COMPLEX_SINGLE && heap_->isDense()
-        && heap_->dims.isScalar() && heap_->dense().buffer)
-        return *heap_->dense().buffer->as<keel::c32>();
-    const keel::c64 c = toComplex();
+    if (v.type() == ValueType::COMPLEX_SINGLE && v.isScalar())
+        return v.data<keel::c32>()[0];
+    const keel::c64 c = toComplex(v);
     return keel::c32(keel::as<keel::f32>(c.real()), keel::as<keel::f32>(c.imag()));
 }
+
+} // namespace coerce
+
 keel::c64 complexElem(const Value &v, keel::usize i)
 {
     if (i >= v.numel())
         throw numkit::Error("Complex index out of bounds");
     if (v.isSparse())
         return SparseValueAccess::elemComplex(v, i % v.dims().rows(), i / v.dims().rows());
-    return v.complexData()[i];
+    return v.data<keel::c64>()[i];
 }
 keel::c64 complexElem(const Value &v, keel::usize r, keel::usize c)
 {
@@ -539,17 +600,17 @@ keel::c64 complexElem(const Value &v, keel::usize r, keel::usize c)
         v.dims().sub2indChecked(r, c);
         return SparseValueAccess::elemComplex(v, r, c);
     }
-    return v.complexData()[v.dims().sub2indChecked(r, c)];
+    return v.data<keel::c64>()[v.dims().sub2indChecked(r, c)];
 }
 keel::c32 complexSingleElem(const Value &v, keel::usize i)
 {
     if (i >= v.numel())
         throw numkit::Error("Complex index out of bounds");
-    return v.complexSingleData()[i];
+    return v.data<keel::c32>()[i];
 }
 keel::c32 complexSingleElem(const Value &v, keel::usize r, keel::usize c)
 {
-    return v.complexSingleData()[v.dims().sub2indChecked(r, c)];
+    return v.data<keel::c32>()[v.dims().sub2indChecked(r, c)];
 }
 keel::c64 elemAsComplex(const Value &v, keel::usize i)
 {
@@ -560,68 +621,6 @@ keel::c64 elemAsComplex(const Value &v, keel::usize i)
     }
     return keel::c64(elemAsDouble(v, i), 0.0);
 }
-
-keel::f64 *Value::doubleDataMut()
-{
-    if (heap_ == nullptr)
-        return &scalar_;
-    if (!isHeap() || heap_->type != ValueType::DOUBLE || !heap_->isDense())
-        throw numkit::Error("Not a double array");
-    detach();
-    return heap_->dense().buffer ? heap_->dense().buffer->as<keel::f64>() : nullptr;
-}
-keel::u8 *Value::logicalDataMut()
-{
-    if (!isHeap() || heap_->type != ValueType::LOGICAL || !heap_->isDense())
-        throw numkit::Error("Not a logical array");
-    detach();
-    return heap_->dense().buffer ? heap_->dense().buffer->as<keel::u8>() : nullptr;
-}
-char *Value::charDataMut()
-{
-    if (!isHeap() || heap_->type != ValueType::CHAR || !heap_->isDense())
-        throw numkit::Error("Not a char array");
-    detach();
-    return heap_->dense().buffer ? heap_->dense().buffer->as<char>() : nullptr;
-}
-
-keel::c64 *Value::complexDataMut()
-{
-    if (!isHeap() || heap_->type != ValueType::COMPLEX || !heap_->isDense())
-        throw numkit::Error("Not a complex array");
-    detach();
-    return heap_->dense().buffer ? heap_->dense().buffer->as<keel::c64>() : nullptr;
-}
-
-#define NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(CType, ConstFn, MutFn, VType, ErrLabel) \
-    const CType *Value::ConstFn() const                                             \
-    {                                                                               \
-        if (!isHeap() || heap_->type != ValueType::VType || !heap_->isDense())      \
-            throw numkit::Error("Not a " ErrLabel " array");                        \
-        return heap_->dense().buffer ? heap_->dense().buffer->as<CType>()           \
-                                     : nullptr;                                     \
-    }                                                                               \
-    CType *Value::MutFn()                                                           \
-    {                                                                               \
-        if (!isHeap() || heap_->type != ValueType::VType || !heap_->isDense())      \
-            throw numkit::Error("Not a " ErrLabel " array");                        \
-        detach();                                                                   \
-        return heap_->dense().buffer ? heap_->dense().buffer->as<CType>()           \
-                                     : nullptr;                                     \
-    }
-
-NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(keel::f32, singleData,        singleDataMut,        SINGLE,         "single")
-NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(keel::c32, complexSingleData, complexSingleDataMut, COMPLEX_SINGLE, "single complex")
-NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(keel::i8,  int8Data,          int8DataMut,          INT8,           "int8")
-NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(keel::i16,  int16Data,  int16DataMut,  INT16,  "int16")
-NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(keel::i32,  int32Data,  int32DataMut,  INT32,  "int32")
-NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(keel::i64,  int64Data,  int64DataMut,  INT64,  "int64")
-NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(keel::u8,  uint8Data,  uint8DataMut,  UINT8,  "uint8")
-NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(keel::u16, uint16Data, uint16DataMut, UINT16, "uint16")
-NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(keel::u32, uint32Data, uint32DataMut, UINT32, "uint32")
-NUMKIT_DEFINE_TYPED_DATA_ACCESSORS(keel::u64, uint64Data, uint64DataMut, UINT64, "uint64")
-
-#undef NUMKIT_DEFINE_TYPED_DATA_ACCESSORS
 
 void promoteToComplex(Value &v, keel::Allocator *mr)
 {
@@ -664,36 +663,36 @@ void promoteToComplex(Value &v, keel::Allocator *mr)
 keel::f64 doubleElem(const Value &v, keel::usize i) {
     if (i >= v.numel()) throw numkit::Error("Index out of bounds");
     if (v.isSparse()) return SparseValueAccess::elemDouble(v, i % v.dims().rows(), i / v.dims().rows());
-    return v.doubleData()[i];
+    return v.data<keel::f64>()[i];
 }
 keel::f64 doubleElem(const Value &v, keel::usize r, keel::usize c) {
     if (v.isSparse()) {
         v.dims().sub2indChecked(r, c);
         return SparseValueAccess::elemDouble(v, r, c);
     }
-    return v.doubleData()[v.dims().sub2indChecked(r, c)];
+    return v.data<keel::f64>()[v.dims().sub2indChecked(r, c)];
 }
 keel::f64 doubleElem(const Value &v, keel::usize r, keel::usize c, keel::usize p) {
     if (v.isSparse()) {
         v.dims().sub2indChecked(r, c, p);
         return p == 0u ? SparseValueAccess::elemDouble(v, r, c) : 0.0;
     }
-    return v.doubleData()[v.dims().sub2indChecked(r, c, p)];
+    return v.data<keel::f64>()[v.dims().sub2indChecked(r, c, p)];
 }
 keel::f64 &doubleElemMut(Value &v, keel::usize i) {
     if (i >= v.numel()) throw numkit::Error("Index out of bounds");
-    return v.doubleDataMut()[i];
+    return v.dataMut<keel::f64>()[i];
 }
-keel::f64 &doubleElemMut(Value &v, keel::usize r, keel::usize c) { return v.doubleDataMut()[v.dims().sub2indChecked(r, c)]; }
-keel::f64 &doubleElemMut(Value &v, keel::usize r, keel::usize c, keel::usize p) { return v.doubleDataMut()[v.dims().sub2indChecked(r, c, p)]; }
+keel::f64 &doubleElemMut(Value &v, keel::usize r, keel::usize c) { return v.dataMut<keel::f64>()[v.dims().sub2indChecked(r, c)]; }
+keel::f64 &doubleElemMut(Value &v, keel::usize r, keel::usize c, keel::usize p) { return v.dataMut<keel::f64>()[v.dims().sub2indChecked(r, c, p)]; }
 
 char charElem(const Value &v, keel::usize i) {
     if (i >= v.numel()) throw numkit::Error("Char index out of bounds");
-    return v.charData()[i];
+    return v.data<char>()[i];
 }
 char &charElemMut(Value &v, keel::usize i) {
     if (i >= v.numel()) throw numkit::Error("Char index out of bounds");
-    return v.charDataMut()[i];
+    return v.dataMut<char>()[i];
 }
 
 keel::String charRow(const Value &v, keel::usize r, keel::Allocator *alloc)
@@ -703,7 +702,7 @@ keel::String charRow(const Value &v, keel::usize r, keel::Allocator *alloc)
     auto &d = v.dims();
     if (r >= d.rows())
         throw numkit::Error("charRow: row index out of bounds");
-    const char *cd = v.charData();
+    const char *cd = v.data<char>();
     keel::usize R = d.rows(), C = d.cols();
     keel::String s = keel::String::with_capacity(C, alloc);
     for (keel::usize c = 0; c < C; ++c)
@@ -758,7 +757,7 @@ Value fromIndices0Based(const Dims &d, keel::ArrayRef<keel::usize> idx, keel::Al
     const keel::usize n = d.numel();
     if (n == 0u) return Value::forDims(d, ValueType::DOUBLE, alloc);
     Value out = Value::forDimsUninit(d, ValueType::DOUBLE, alloc);
-    keel::f64 *dst = out.doubleDataMut();
+    keel::f64 *dst = out.dataMut<keel::f64>();
     const keel::usize *src = idx.data();
     for (keel::usize i = 0u; i < n; ++i)
         dst[i] = keel::index_0_to_1_f64(src[i]);

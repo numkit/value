@@ -184,7 +184,7 @@ void indexSetByDouble(Value &self, const Value &idx, const Value &val, keel::All
 
     if (self.isSparse()) {
         const keel::usize count = ix.numel();
-        const keel::f64 *ixd = ix.doubleData();
+        const keel::f64 *ixd = ix.data<keel::f64>();
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         auto ids = scratch.alloc_slice<keel::usize>(count);
         for (keel::usize k = 0u; k < count; ++k)
@@ -194,7 +194,7 @@ void indexSetByDouble(Value &self, const Value &idx, const Value &val, keel::All
     }
 
     const keel::usize count = ix.numel();
-    const keel::f64 *ixd = ix.doubleData();
+    const keel::f64 *ixd = ix.data<keel::f64>();
 
     // Pass 1: validate every 1-based index and find max 0-based offset before mutating *this.
     keel::usize maxIdx = 0;
@@ -301,11 +301,11 @@ void indexSet1D(Value &self, const Value &idx, const Value &val, keel::Allocator
             if (idx.isSparse()) {
                 keel::ArenaTemp scratch = keel::get_scratch(mr);
                 auto mask = scratch.alloc_slice<keel::u8>(idx.numel());
-                idx.copyAsLogicalBytes(mask);
+                coerce::copyAsLogicalBytes(idx, mask);
                 logicalIndexSet(self, mask.data(), idx.numel(), val, mr);
                 return;
             }
-            logicalIndexSet(self, idx.logicalData(), idx.numel(), val, mr);
+            logicalIndexSet(self, idx.logicalSpan().data(), idx.numel(), val, mr);
             return;
         }
         if (idx.type() == ValueType::DOUBLE) {

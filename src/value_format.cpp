@@ -28,7 +28,7 @@ keel::String debugString(const Value &v, keel::Allocator *alloc)
     os.push_back(']');
     if (t == ValueType::DOUBLE && v.numel() <= 20 && v.numel() > 0) {
         os.append(" = ");
-        const keel::f64 *dd = v.doubleData();
+        const keel::f64 *dd = v.data<keel::f64>();
         if (v.isScalar()) {
             os.append(fmtGeneral(dd[0]));
         } else {
@@ -45,7 +45,7 @@ keel::String debugString(const Value &v, keel::Allocator *alloc)
         && v.numel() <= 20 && v.numel() > 0 && v.rawData() != nullptr) {
         os.append(" = ");
         if (v.isScalar()) {
-            const keel::c64 z = v.toComplex();
+            const keel::c64 z = coerce::toComplex(v);
             os.append(fmtGeneral(z.real()));
             if (z.imag() >= 0)
                 os.push_back('+');
@@ -71,7 +71,7 @@ keel::String debugString(const Value &v, keel::Allocator *alloc)
         if (v.isScalar())
             os.append(v.toBool() ? "true" : "false");
         else if (v.rawData() != nullptr) {
-            const keel::u8 *ld = v.logicalData();
+            const keel::u8 *ld = v.logicalSpan().data();
             os.push_back('[');
             for (keel::usize i = 0; i < v.numel(); ++i) {
                 if (i)
@@ -284,7 +284,7 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
             auto &d = v.dims();
             const keel::usize R = d.rows(), C = d.cols();
             const keel::i32 nd = d.ndim();
-            const keel::f64 *base0 = v.doubleData();
+            const keel::f64 *base0 = v.data<keel::f64>();
             forEachOuterPage(d, [&](keel::usize plin, const keel::usize *outerCoords) {
                 if (nd >= 3) {
                     os.append("\n(:,:");
@@ -351,7 +351,7 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
                     for (keel::usize c = 0; c < d.cols(); ++c) {
                         keel::usize idx = d.is3D() ? (p * d.rows() * d.cols() + c * d.rows() + r)
                                               : d.sub2ind(r, c);
-                        os.append(v.logicalData()[idx] ? " 1" : " 0");
+                        os.append(v.logicalSpan().data()[idx] ? " 1" : " 0");
                     }
                     os.push_back('\n');
                 }
@@ -363,7 +363,7 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
     case ValueType::COMPLEX_SINGLE: {
         const bool isSgl = (t == ValueType::COMPLEX_SINGLE);
         if (v.isScalar()) {
-            keel::format_into(os, "   {}\n", fmtComplex(v.toComplex(), fmt.style, isSgl));
+            keel::format_into(os, "   {}\n", fmtComplex(coerce::toComplex(v), fmt.style, isSgl));
         } else {
             auto &d = v.dims();
             const keel::usize R = d.rows(), C = d.cols();
@@ -397,12 +397,12 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
     case ValueType::SINGLE: {
         if (v.isScalar()) {
             keel::format_into(os, "   {}\n",
-                              fmtDoubleWithStyle(keel::as<keel::f64>(*v.singleData()), fmt.style, true));
+                              fmtDoubleWithStyle(keel::as<keel::f64>(*v.data<keel::f32>()), fmt.style, true));
         } else if (v.isEmpty()) {
             os.append("     []\n");
         } else {
             auto &d = v.dims();
-            const keel::f32 *fd = v.singleData();
+            const keel::f32 *fd = v.data<keel::f32>();
             for (keel::usize p = 0; p < d.pages(); ++p) {
                 if (d.is3D())
                     keel::format_into(os, "\n(:,:,{}) =\n\n", p + 1);

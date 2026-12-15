@@ -5,6 +5,7 @@
 // and complex coercions over `numkit::Value` powered by `keel::vmath`.
 
 #include <keel/arena.h>
+#include <keel/array.h>
 #include <keel/core.h>
 #include <keel/math.h>
 #include <keel/memory.h>
@@ -17,6 +18,56 @@
 
 namespace numkit {
 
+namespace coerce {
+
+[[nodiscard]] Value narrowComplex(Value v, keel::Allocator *alloc = nullptr);
+[[nodiscard]] keel::c64 toComplex(const Value &v);
+[[nodiscard]] keel::c32 toComplexSingle(const Value &v);
+
+void copyAsDouble(const Value &v, keel::f64 *dst);
+inline void copyAsDouble(const Value &v, keel::MutArrayRef<keel::f64> dst) { copyAsDouble(v, dst.data()); }
+void copyAsSingle(const Value &v, keel::MutArrayRef<keel::f32> dst);
+void copyAsComplex(const Value &v, keel::c64 *dst);
+inline void copyAsComplex(const Value &v, keel::MutArrayRef<keel::c64> dst) { copyAsComplex(v, dst.data()); }
+void copyAsComplexSingle(const Value &v, keel::c32 *dst);
+inline void copyAsComplexSingle(const Value &v, keel::MutArrayRef<keel::c32> dst) { copyAsComplexSingle(v, dst.data()); }
+void copyAsLogicalBytes(const Value &v, keel::MutArrayRef<keel::u8> dst);
+void copyAsInt32(const Value &v, keel::MutArrayRef<keel::i32> dst);
+
+[[nodiscard]] bool tryCopyIndices1BasedTo0Based(const Value &v,
+                                               keel::MutArrayRef<keel::usize> dst,
+                                               keel::usize max1Based);
+[[nodiscard]] bool tryCopyIndices0Based(const Value &v,
+                                        keel::MutArrayRef<keel::usize> dst,
+                                        keel::usize maxExclusive);
+[[nodiscard]] bool tryCopyBits01(const Value &v, keel::MutArrayRef<keel::u8> dst);
+[[nodiscard]] bool tryCopyPositiveU64(const Value &v, keel::MutArrayRef<keel::u64> dst);
+
+[[nodiscard]] keel::ArrayRef<keel::f64> viewDouble(const Value &v, keel::ArenaTemp &scratch);
+[[nodiscard]] keel::ArrayRef<keel::f32> viewSingle(const Value &v, keel::ArenaTemp &scratch);
+[[nodiscard]] keel::ArrayRef<keel::c64> viewComplex(const Value &v, keel::ArenaTemp &scratch);
+[[nodiscard]] keel::ArrayRef<keel::c32> viewComplexSingle(const Value &v, keel::ArenaTemp &scratch);
+[[nodiscard]] keel::ArrayRef<keel::u8>  viewLogicalBytes(const Value &v, keel::ArenaTemp &scratch);
+[[nodiscard]] keel::ArrayRef<keel::i32> viewInt32(const Value &v, keel::ArenaTemp &scratch);
+
+[[nodiscard]] keel::Array<keel::f64> toDoubleArray(const Value &v, keel::Allocator *alloc = nullptr);
+[[nodiscard]] keel::Array<keel::f32> toSingleArray(const Value &v, keel::Allocator *alloc = nullptr);
+[[nodiscard]] keel::Array<keel::c64> toComplexArray(const Value &v, keel::Allocator *alloc = nullptr);
+[[nodiscard]] keel::Array<keel::u8>  toLogicalArray(const Value &v, keel::Allocator *alloc = nullptr);
+[[nodiscard]] keel::Array<keel::i32> toInt32Array(const Value &v, keel::Allocator *alloc = nullptr);
+
+[[nodiscard]] inline keel::MatRef<keel::f64> viewMatDouble(const Value &v, keel::ArenaTemp &scratch)
+{
+    return keel::MatRef<keel::f64>(viewDouble(v, scratch), v.dims().rows(), v.dims().cols());
+}
+
+[[nodiscard]] inline keel::MatRef<keel::c64> viewMatComplex(const Value &v, keel::ArenaTemp &scratch)
+{
+    return keel::MatRef<keel::c64>(viewComplex(v, scratch), v.dims().rows(), v.dims().cols());
+}
+
+} // namespace coerce
+
 /// Widen a SINGLE / COMPLEX_SINGLE Value to DOUBLE / COMPLEX (1D..32D shape-preserving).
 [[nodiscard]] inline Value widenSingleToDouble(const Value &v, keel::Allocator *mr = nullptr)
 {
@@ -25,7 +76,7 @@ namespace numkit {
         if (n == 0u)
             return Value::forDims(v.dims(), ValueType::COMPLEX, mr);
         Value out = Value::forDimsUninit(v.dims(), ValueType::COMPLEX, mr);
-        keel::vmath::widen_c32_to_c64(v.complexSingleData(), out.complexDataMut(), n);
+        keel::vmath::widen_c32_to_c64(v.data<keel::c32>(), out.dataMut<keel::c64>(), n);
         return out;
     }
     if (v.type() != ValueType::SINGLE)
@@ -34,7 +85,7 @@ namespace numkit {
     if (n == 0u)
         return Value::forDims(v.dims(), ValueType::DOUBLE, mr);
     Value out = Value::forDimsUninit(v.dims(), ValueType::DOUBLE, mr);
-    keel::vmath::convert<keel::f32, keel::f64>(v.singleData(), out.doubleDataMut(), n);
+    keel::vmath::convert<keel::f32, keel::f64>(v.data<keel::f32>(), out.dataMut<keel::f64>(), n);
     return out;
 }
 
@@ -48,7 +99,7 @@ namespace numkit {
         if (n == 0u)
             return Value::forDims(v.dims(), ValueType::COMPLEX_SINGLE, mr);
         Value out = Value::forDimsUninit(v.dims(), ValueType::COMPLEX_SINGLE, mr);
-        keel::vmath::narrow_c64_to_c32(v.complexData(), out.complexSingleDataMut(), n);
+        keel::vmath::narrow_c64_to_c32(v.data<keel::c64>(), out.dataMut<keel::c32>(), n);
         return out;
     }
     if (v.type() != ValueType::DOUBLE)
@@ -57,7 +108,7 @@ namespace numkit {
     if (n == 0u)
         return Value::forDims(v.dims(), ValueType::SINGLE, mr);
     Value out = Value::forDimsUninit(v.dims(), ValueType::SINGLE, mr);
-    keel::vmath::convert<keel::f64, keel::f32>(v.doubleData(), out.singleDataMut(), n);
+    keel::vmath::convert<keel::f64, keel::f32>(v.data<keel::f64>(), out.dataMut<keel::f32>(), n);
     return out;
 }
 
@@ -73,11 +124,11 @@ namespace numkit {
         const keel::usize n = v.numel();
         if (n == 0u)
             return Value::forDims(v.dims(), ValueType::SINGLE, mr);
-        const keel::c32 *cs = v.complexSingleData();
+        const keel::c32 *cs = v.data<keel::c32>();
         if (!keel::vmath::all_imag_zero(cs, n))
             return v;
         Value out = Value::forDimsUninit(v.dims(), ValueType::SINGLE, mr);
-        keel::vmath::real(cs, out.singleDataMut(), n);
+        keel::vmath::real(cs, out.dataMut<keel::f32>(), n);
         return out;
     }
     if (v.type() != ValueType::COMPLEX)
@@ -85,13 +136,13 @@ namespace numkit {
     const keel::usize n = v.numel();
     if (n == 0u)
         return Value::forDims(v.dims(), ValueType::DOUBLE, mr);
-    const keel::c64 *cd = v.complexData();
+    const keel::c64 *cd = v.data<keel::c64>();
     if (!keel::vmath::all_imag_zero(cd, n))
         return v;
     if (v.isScalar())
         return Value::scalar(cd[0].real(), mr);
     Value out = Value::forDimsUninit(v.dims(), ValueType::DOUBLE, mr);
-    keel::vmath::real(cd, out.doubleDataMut(), n);
+    keel::vmath::real(cd, out.dataMut<keel::f64>(), n);
     return out;
 }
 
@@ -106,27 +157,27 @@ namespace numkit {
     if (x.isScalar() && x.type() != ValueType::OBJECT)
         return Value::scalar(x.toScalar(), mr);
     Value out = Value::forDimsUninit(x.dims(), ValueType::DOUBLE, mr);
-    keel::f64 *dst = out.doubleDataMut();
+    keel::f64 *dst = out.dataMut<keel::f64>();
     switch (x.type()) {
-    case ValueType::SINGLE:  keel::vmath::convert<keel::f32, keel::f64>(x.singleData(),  dst, n); break;
-    case ValueType::INT8:    keel::vmath::convert<keel::i8,  keel::f64>(x.int8Data(),    dst, n); break;
-    case ValueType::INT16:   keel::vmath::convert<keel::i16, keel::f64>(x.int16Data(),   dst, n); break;
-    case ValueType::INT32:   keel::vmath::convert<keel::i32, keel::f64>(x.int32Data(),   dst, n); break;
-    case ValueType::INT64:   keel::vmath::convert<keel::i64, keel::f64>(x.int64Data(),   dst, n); break;
-    case ValueType::UINT8:   keel::vmath::convert<keel::u8,  keel::f64>(x.uint8Data(),   dst, n); break;
-    case ValueType::UINT16:  keel::vmath::convert<keel::u16, keel::f64>(x.uint16Data(),  dst, n); break;
-    case ValueType::UINT32:  keel::vmath::convert<keel::u32, keel::f64>(x.uint32Data(),  dst, n); break;
-    case ValueType::UINT64:  keel::vmath::convert<keel::u64, keel::f64>(x.uint64Data(),  dst, n); break;
-    case ValueType::LOGICAL:        keel::vmath::logical_to_float<keel::f64>(x.logicalData(), dst, n); break;
-    case ValueType::COMPLEX:        keel::vmath::real(x.complexData(), dst, n); break;
+    case ValueType::SINGLE:         keel::vmath::convert<keel::f32, keel::f64>(x.data<keel::f32>(),  dst, n); break;
+    case ValueType::INT8:           keel::vmath::convert<keel::i8,  keel::f64>(x.data<keel::i8>(),   dst, n); break;
+    case ValueType::INT16:          keel::vmath::convert<keel::i16, keel::f64>(x.data<keel::i16>(),  dst, n); break;
+    case ValueType::INT32:          keel::vmath::convert<keel::i32, keel::f64>(x.data<keel::i32>(),  dst, n); break;
+    case ValueType::INT64:          keel::vmath::convert<keel::i64, keel::f64>(x.data<keel::i64>(),  dst, n); break;
+    case ValueType::UINT8:          keel::vmath::convert<keel::u8,  keel::f64>(x.data<keel::u8>(),   dst, n); break;
+    case ValueType::UINT16:         keel::vmath::convert<keel::u16, keel::f64>(x.data<keel::u16>(),  dst, n); break;
+    case ValueType::UINT32:         keel::vmath::convert<keel::u32, keel::f64>(x.data<keel::u32>(),  dst, n); break;
+    case ValueType::UINT64:         keel::vmath::convert<keel::u64, keel::f64>(x.data<keel::u64>(),  dst, n); break;
+    case ValueType::LOGICAL:        keel::vmath::logical_to_float<keel::f64>(x.logicalSpan().data(), dst, n); break;
+    case ValueType::COMPLEX:        keel::vmath::real(x.data<keel::c64>(), dst, n); break;
     case ValueType::COMPLEX_SINGLE: {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         auto re32 = scratch.alloc_slice<keel::f32>(n);
-        keel::vmath::real(x.complexSingleData(), re32.data(), n);
+        keel::vmath::real(x.data<keel::c32>(), re32.data(), n);
         keel::vmath::convert<keel::f32, keel::f64>(re32.data(), dst, n);
         break;
     }
-    default:                 x.copyAsDouble(dst);                                                 break;
+    default:                        coerce::copyAsDouble(x, dst); break;
     }
     return out;
 }
@@ -168,7 +219,7 @@ namespace numkit {
         Value out = Value::matrixUninit(1u, sv.size(), ValueType::DOUBLE, mr);
         if (!sv.empty()) {
             keel::vmath::convert<keel::u8, keel::f64>(
-                reinterpret_cast<const keel::u8 *>(sv.data()), out.doubleDataMut(), sv.size());
+                reinterpret_cast<const keel::u8 *>(sv.data()), out.dataMut<keel::f64>(), sv.size());
         }
         return out;
     }
@@ -184,16 +235,16 @@ namespace numkit {
         Value out = Value::matrixUninit(1u, n, ValueType::COMPLEX, mr);
         if (n > 0u) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto src = v.viewComplex(scratch);
-            keel::vmath::scale<keel::c64>(src.data(), factor, out.complexDataMut(), n);
+            const auto src = coerce::viewComplex(v, scratch);
+            keel::vmath::scale<keel::c64>(src.data(), factor, out.dataMut<keel::c64>(), n);
         }
         return out;
     }
     Value out = Value::matrixUninit(1u, n, ValueType::DOUBLE, mr);
     if (n > 0u) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto src = v.viewDouble(scratch);
-        keel::vmath::scale<keel::f64>(src.data(), factor, out.doubleDataMut(), n);
+        const auto src = coerce::viewDouble(v, scratch);
+        keel::vmath::scale<keel::f64>(src.data(), factor, out.dataMut<keel::f64>(), n);
     }
     return out;
 }
@@ -226,19 +277,19 @@ void promoteToComplex(Value &v, keel::Allocator *alloc = nullptr);
             return Value::logicalScalar(d.toScalar() != 0.0, mr);
         Value r = Value::forDimsUninit(d.dims(), ValueType::LOGICAL, mr);
         if (d.type() == ValueType::DOUBLE) {
-            keel::vmath::nonzero_to_u8<keel::f64>(d.doubleData(), r.logicalDataMut(), n);
+            keel::vmath::nonzero_to_u8<keel::f64>(d.data<keel::f64>(), r.logicalSpanMut().data(), n);
         } else {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto dv = d.viewDouble(scratch);
-            keel::vmath::nonzero_to_u8<keel::f64>(dv.data(), r.logicalDataMut(), n);
+            const auto dv = coerce::viewDouble(d, scratch);
+            keel::vmath::nonzero_to_u8<keel::f64>(dv.data(), r.logicalSpanMut().data(), n);
         }
         return r;
     }
     if (targetType == ValueType::CHAR) {
         Value r = Value::forDimsUninit(d.dims(), ValueType::CHAR, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto dv = d.viewDouble(scratch);
-        keel::vmath::convert_f64_to_char_trunc(dv.data(), r.charDataMut(), n);
+        const auto dv = coerce::viewDouble(d, scratch);
+        keel::vmath::convert_f64_to_char_trunc(dv.data(), r.dataMut<char>(), n);
         return r;
     }
     return convertSaturateRound(d, targetType, mr);
@@ -270,22 +321,22 @@ void promoteToComplex(Value &v, keel::Allocator *alloc = nullptr);
     if (t == ValueType::DOUBLE) return src;
     Value dst = Value::forDimsUninit(src.dims(), t, mr);
     const keel::usize n = src.numel();
-    const keel::f64 *sp = src.doubleData();
+    const keel::f64 *sp = src.data<keel::f64>();
     auto castLoop = [&](auto *dp) {
         using T = keel::RemovePointer<decltype(dp)>;
         for (keel::usize i = 0u; i < n; ++i)
             dp[i] = keel::as<T>(sp[i]);
     };
     switch (t) {
-    case ValueType::SINGLE: castLoop(dst.singleDataMut()); break;
-    case ValueType::INT8:   castLoop(dst.int8DataMut());   break;
-    case ValueType::INT16:  castLoop(dst.int16DataMut());  break;
-    case ValueType::INT32:  castLoop(dst.int32DataMut());  break;
-    case ValueType::INT64:  castLoop(dst.int64DataMut());  break;
-    case ValueType::UINT8:  castLoop(dst.uint8DataMut());  break;
-    case ValueType::UINT16: castLoop(dst.uint16DataMut()); break;
-    case ValueType::UINT32: castLoop(dst.uint32DataMut()); break;
-    case ValueType::UINT64: castLoop(dst.uint64DataMut()); break;
+    case ValueType::SINGLE: castLoop(dst.dataMut<keel::f32>()); break;
+    case ValueType::INT8:   castLoop(dst.dataMut<keel::i8>());  break;
+    case ValueType::INT16:  castLoop(dst.dataMut<keel::i16>()); break;
+    case ValueType::INT32:  castLoop(dst.dataMut<keel::i32>()); break;
+    case ValueType::INT64:  castLoop(dst.dataMut<keel::i64>()); break;
+    case ValueType::UINT8:  castLoop(dst.dataMut<keel::u8>());  break;
+    case ValueType::UINT16: castLoop(dst.dataMut<keel::u16>()); break;
+    case ValueType::UINT32: castLoop(dst.dataMut<keel::u32>()); break;
+    case ValueType::UINT64: castLoop(dst.dataMut<keel::u64>()); break;
     default:
         throw Error("castDoubleToValueType: unsupported type",
                     0, 0, "castDoubleToValueType", "", "numkit:castDoubleToValueType:badType");

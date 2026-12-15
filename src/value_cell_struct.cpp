@@ -21,6 +21,7 @@
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 namespace {
@@ -130,7 +131,7 @@ Value num2cellDim(const Value &x, keel::ArrayRef<keel::i32> dims, keel::Allocato
     const ValueType elemType = cplxSingle ? ValueType::COMPLEX_SINGLE : (cplx ? ValueType::COMPLEX : ValueType::DOUBLE);
     for (keel::usize ci = 0u; ci < cellTotal; ++ci) cells::atMut(out, ci) = Value::matrixND(elemShape, elemNd, elemType, mr);
 
-    const auto xv = cplx ? keel::ArrayRef<keel::f64>{} : x.viewDouble(scratch);
+    const auto xv = cplx ? keel::ArrayRef<keel::f64>{} : coerce::viewDouble(x, scratch);
     for (keel::usize lin = 0u; lin < inTotal; ++lin) {
         keel::usize rem = lin, ci = 0u, ei = 0u;
         for (keel::i32 k = 0; k < nd; ++k) {
@@ -138,9 +139,9 @@ Value num2cellDim(const Value &x, keel::ArrayRef<keel::i32> dims, keel::Allocato
             if (collapse[keel::as<keel::usize>(k)]) ei += ik * elemStrides[k]; else ci += ik * cellStrides[k];
         }
         Value &cv = cells::atMut(out, ci);
-        if (cplxSingle) cv.complexSingleDataMut()[ei] = x.complexSingleData()[lin];
-        else if (cplx)  cv.complexDataMut()[ei] = x.complexData()[lin];
-        else            cv.doubleDataMut()[ei] = xv[lin];
+        if (cplxSingle) cv.dataMut<keel::c32>()[ei] = x.data<keel::c32>()[lin];
+        else if (cplx)  cv.dataMut<keel::c64>()[ei] = x.data<keel::c64>()[lin];
+        else            cv.dataMut<keel::f64>()[ei] = xv[lin];
     }
     return out;
 }
@@ -164,7 +165,7 @@ keel::Array<keel::String> extractFieldNames(const Value &fields, const char *fn,
     if (fields.isChar()) {
         const keel::usize nr = fields.dims().rows(), nc = fields.dims().cols();
         if (nr <= 1u) { out.push_back(keel::String(fields.asStringRef(), alloc)); return out; }
-        const char *src = fields.charData();
+        const char *src = fields.data<char>();
         out.reserve(nr);
         for (keel::usize r = 0u; r < nr; ++r) {
             keel::String row(alloc); row.reserve(nc);
@@ -179,7 +180,7 @@ keel::Array<keel::String> extractFieldNames(const Value &fields, const char *fn,
 
 void parsePartitionSizes(const Value &v, keel::Array<keel::usize> &out, const char *fn, keel::ArenaTemp &scratch)
 {
-    const auto dv = v.viewDouble(scratch);
+    const auto dv = coerce::viewDouble(v, scratch);
     out.reserve(dv.size());
     for (keel::usize i = 0u; i < dv.size(); ++i) out.push_back(argcheck::arrayDim(dv[i], fn));
 }
@@ -235,7 +236,7 @@ Value num2cell(const Value &x, const Value &dims, keel::Allocator *mr)
 {
     if (!dims.isUnset() && !dims.isEmpty()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto dvals = dims.viewDouble(scratch);
+        const auto dvals = coerce::viewDouble(dims, scratch);
         keel::Array<keel::i32> dimList(scratch.allocator()); dimList.reserve(dvals.size());
         for (keel::usize i = 0u; i < dvals.size(); ++i) {
             if (!keel::is_finite(dvals[i]) || dvals[i] < 1.0 || dvals[i] != keel::floor(dvals[i]))
@@ -248,9 +249,9 @@ Value num2cell(const Value &x, const Value &dims, keel::Allocator *mr)
     fillDimsBuf(x.dims(), shape);
     Value c = cells::createND(shape, x.dims().ndim(), mr);
     const keel::usize n = x.numel();
-    if (x.type() == ValueType::COMPLEX_SINGLE) for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = Value::complexSingleScalar(x.complexSingleData()[i], mr);
-    else if (x.isComplex())                   for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = Value::complexScalar(x.complexData()[i], mr);
-    else if (x.type() == ValueType::DOUBLE)   for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = Value::scalar(x.doubleData()[i], mr);
+    if (x.type() == ValueType::COMPLEX_SINGLE) for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = Value::complexSingleScalar(x.data<keel::c32>()[i], mr);
+    else if (x.isComplex())                   for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = Value::complexScalar(x.data<keel::c64>()[i], mr);
+    else if (x.type() == ValueType::DOUBLE)   for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = Value::scalar(x.data<keel::f64>()[i], mr);
     else                                      for (keel::usize i = 0u; i < n; ++i) cells::atMut(c, i) = elemAt(x, i, mr);
     return c;
 }
@@ -271,7 +272,7 @@ Value cell2mat(const Value &c, keel::Allocator *mr)
         keel::usize shape[Dims::kMaxRank];
         fillDimsBuf(cd, shape);
         Value m = Value::matrixND(shape, cd.ndim(), ValueType::DOUBLE, mr);
-        for (keel::usize i = 0u; i < c.numel(); ++i) m.doubleDataMut()[i] = cells::at(c, i).toScalar();
+        for (keel::usize i = 0u; i < c.numel(); ++i) m.dataMut<keel::f64>()[i] = cells::at(c, i).toScalar();
         return m;
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -360,7 +361,7 @@ Value cellstr(const Value &x, keel::Allocator *mr)
             cells::atMut(c, 0u) = x.isEmpty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : x;
             return c;
         }
-        const char *src = x.charData();
+        const char *src = x.data<char>();
         Value out = cells::create(nr, 1u, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::String row(scratch.allocator()); row.reserve(nc);
@@ -505,7 +506,7 @@ void orderfields(const Value &s, const Value &orderArg, keel::MutArrayRef<Value>
         for (keel::usize j = 0u; j < nFields; ++j) if (!used[j]) permIdx.push_back(j);
     } else if (orderArg.isNumeric()) {
         if (orderArg.numel() != nFields) throw Error("orderfields: permutation length mismatch", 0, 0, "orderfields", "", "numkit:orderfields:badPerm");
-        const auto pv = orderArg.viewDouble(scratch);
+        const auto pv = coerce::viewDouble(orderArg, scratch);
         keel::Array<keel::u8> seen(nFields, keel::u8{0u}, scratch.allocator());
         for (keel::usize i = 0u; i < nFields; ++i) {
             const keel::usize idx0 = checkedScalarIndex(pv[i]);
@@ -526,7 +527,7 @@ void orderfields(const Value &s, const Value &orderArg, keel::MutArrayRef<Value>
     }
     if (outs.size() >= 2u) {
         Value perm = Value::matrix(nFields, 1u, ValueType::DOUBLE, mr);
-        for (keel::usize i = 0u; i < permIdx.size(); ++i) perm.doubleDataMut()[i] = keel::as<keel::f64>(permIdx[i] + 1u);
+        for (keel::usize i = 0u; i < permIdx.size(); ++i) perm.dataMut<keel::f64>()[i] = keel::as<keel::f64>(permIdx[i] + 1u);
         outs[1] = keel::move(perm);
     }
 }

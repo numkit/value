@@ -128,31 +128,31 @@ Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen,
     case ValueType::DOUBLE: {
         auto result = Value::matrixUninit(rr, cc, ValueType::DOUBLE, mr);
         if (selected > 0)
-            gatherMaskedRange(self.doubleData(), mask, result.doubleDataMut(), 0, n);
+            gatherMaskedRange(self.data<keel::f64>(), mask, result.dataMut<keel::f64>(), 0, n);
         return result;
     }
     case ValueType::COMPLEX: {
         auto result = createComplexMatrixUninit(rr, cc, mr);
         if (selected > 0)
-            gatherMaskedRange(self.complexData(), mask, result.complexDataMut(), 0, n);
+            gatherMaskedRange(self.data<keel::c64>(), mask, result.dataMut<keel::c64>(), 0, n);
         return result;
     }
     case ValueType::COMPLEX_SINGLE: {
         auto result = createComplexSingleMatrixUninit(rr, cc, mr);
         if (selected > 0)
-            gatherMaskedRange(self.complexSingleData(), mask, result.complexSingleDataMut(), 0, n);
+            gatherMaskedRange(self.data<keel::c32>(), mask, result.dataMut<keel::c32>(), 0, n);
         return result;
     }
     case ValueType::LOGICAL: {
         auto result = Value::matrixUninit(rr, cc, ValueType::LOGICAL, mr);
         if (selected > 0)
-            gatherMaskedRange(self.logicalData(), mask, result.logicalDataMut(), 0, n);
+            gatherMaskedRange(self.logicalSpan().data(), mask, result.logicalSpanMut().data(), 0, n);
         return result;
     }
     case ValueType::CHAR: {
         auto result = Value::matrixUninit(rr, cc, ValueType::CHAR, mr);
         if (selected > 0)
-            gatherMaskedRange(self.charData(), mask, result.charDataMut(), 0, n);
+            gatherMaskedRange(self.data<char>(), mask, result.dataMut<char>(), 0, n);
         return result;
     }
     case ValueType::CELL: {
@@ -230,12 +230,12 @@ keel::Array<keel::usize> resolveIndices(const Value &idx, keel::usize dimSize,
                                                keel::Allocator *alloc)
 {
     keel::Array<keel::usize> out(alloc);
-    if (idx.isChar() && idx.numel() == 1 && idx.charData()[0] == ':') {
+    if (idx.isChar() && idx.numel() == 1 && idx.data<char>()[0] == ':') {
         out.resize(dimSize);
         for (keel::usize i = 0; i < dimSize; ++i)
             out[i] = i;
     } else if (idx.isLogical()) {
-        const keel::u8 *m = idx.logicalData();
+        const keel::u8 *m = idx.logicalSpan().data();
         for (keel::usize i = dimSize; i < idx.numel(); ++i)
             if (m[i])
                 throw numkit::Error("Index exceeds the number of array elements");
@@ -250,7 +250,7 @@ keel::Array<keel::usize> resolveIndices(const Value &idx, keel::usize dimSize,
         out.push_back(ii);
     } else if (idx.type() == ValueType::DOUBLE) {
         const keel::usize n = idx.numel();
-        const keel::f64 *ixd = idx.doubleData();
+        const keel::f64 *ixd = idx.data<keel::f64>();
         const keel::f64 limit_d = keel::as<keel::f64>(dimSize);
         out.resize(n);
         keel::usize *dst = out.data();
@@ -288,12 +288,12 @@ keel::Array<keel::usize> resolveIndicesUnchecked(const Value &idx,
                                                         keel::Allocator *alloc)
 {
     keel::Array<keel::usize> out(alloc);
-    if (idx.isChar() && idx.numel() == 1 && idx.charData()[0] == ':') {
+    if (idx.isChar() && idx.numel() == 1 && idx.data<char>()[0] == ':') {
         // Colon in unchecked context — caller must handle this separately
         return out;
     }
     if (idx.isLogical()) {
-        const keel::u8 *m = idx.logicalData();
+        const keel::u8 *m = idx.logicalSpan().data();
         for (keel::usize i = 0; i < idx.numel(); ++i)
             if (m[i])
                 out.push_back(i);
@@ -301,7 +301,7 @@ keel::Array<keel::usize> resolveIndicesUnchecked(const Value &idx,
         out.push_back(checkedScalarIndex(idx.toScalar()));
     } else if (idx.type() == ValueType::DOUBLE) {
         const keel::usize n = idx.numel();
-        const keel::f64 *ixd = idx.doubleData();
+        const keel::f64 *ixd = idx.data<keel::f64>();
         out.resize(n);
         keel::usize *dst = out.data();
         for (keel::usize i = 0; i < n; ++i) {

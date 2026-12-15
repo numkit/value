@@ -19,6 +19,7 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit {
 
@@ -190,7 +191,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
     keel::ArrayRef<keel::f64> valD;
     auto getValD = [&]() -> keel::ArrayRef<keel::f64> {
         if (!haveValD) {
-            valD = val.viewDouble(scratch);
+            valD = coerce::viewDouble(val, scratch);
             haveValD = true;
         }
         return valD;
@@ -253,7 +254,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
                 throw Error("validateattributes: 'size' argument must be numeric",
                             0, 0, "validateattributes", "", "numkit:validateattributes:badAttributes");
             }
-            const keel::ArrayRef<keel::f64> szD = szVal.viewDouble(scratch);
+            const keel::ArrayRef<keel::f64> szD = coerce::viewDouble(szVal, scratch);
             const keel::usize k = szD.size();
             if (keel::as<keel::usize>(val.dims().ndims()) > k)
                 throwValidateAttrError(prefix, "to have the expected size.", "incorrectSize");
@@ -319,7 +320,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
         } else if (a.equals_ignore_ascii_case("finite")) {
             if (isNumericOrLogical(val)) {
                 if (val.isComplex()) {
-                    const keel::ArrayRef<keel::c64> cd = val.viewComplex(scratch);
+                    const keel::ArrayRef<keel::c64> cd = coerce::viewComplex(val, scratch);
                     for (keel::usize k = 0u; k < cd.size(); ++k) {
                         if (!keel::is_finite(cd[k].real()) || !keel::is_finite(cd[k].imag()))
                             throwValidateAttrError(prefix, "to be finite.", "expectedFinite");
@@ -335,7 +336,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
         } else if (a.equals_ignore_ascii_case("nonnan")) {
             if (isNumericOrLogical(val)) {
                 if (val.isComplex()) {
-                    const keel::ArrayRef<keel::c64> cd = val.viewComplex(scratch);
+                    const keel::ArrayRef<keel::c64> cd = coerce::viewComplex(val, scratch);
                     for (keel::usize k = 0u; k < cd.size(); ++k) {
                         if (keel::is_nan(cd[k].real()) || keel::is_nan(cd[k].imag()))
                             throwValidateAttrError(prefix, "to be non-NaN.", "expectedNonNaN");
@@ -351,7 +352,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
         } else if (a.equals_ignore_ascii_case("nonzero")) {
             if (isNumericOrLogical(val)) {
                 if (val.isComplex()) {
-                    const keel::ArrayRef<keel::c64> cd = val.viewComplex(scratch);
+                    const keel::ArrayRef<keel::c64> cd = coerce::viewComplex(val, scratch);
                     for (keel::usize k = 0u; k < cd.size(); ++k) {
                         if (cd[k].real() == 0.0 && cd[k].imag() == 0.0)
                             throwValidateAttrError(prefix, "to be nonzero.", "expectedNonZero");
@@ -367,7 +368,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
         } else if (a.equals_ignore_ascii_case("zero")) {
             if (isNumericOrLogical(val)) {
                 if (val.isComplex()) {
-                    const keel::ArrayRef<keel::c64> cd = val.viewComplex(scratch);
+                    const keel::ArrayRef<keel::c64> cd = coerce::viewComplex(val, scratch);
                     for (keel::usize k = 0u; k < cd.size(); ++k) {
                         if (cd[k].real() != 0.0 || cd[k].imag() != 0.0)
                             throwValidateAttrError(prefix, "to be zero.", "expectedZero");
@@ -498,7 +499,7 @@ void validateattributes(const Value &val, const Value &classes, const Value &att
                 const keel::usize nr = val.dims().rows();
                 const keel::usize nc = val.dims().cols();
                 if (val.isComplex()) {
-                    const keel::ArrayRef<keel::c64> cd = val.viewComplex(scratch);
+                    const keel::ArrayRef<keel::c64> cd = coerce::viewComplex(val, scratch);
                     for (keel::usize c = 0u; c < nc; ++c) {
                         for (keel::usize r = 0u; r < nr; ++r) {
                             if (r == c) continue;
