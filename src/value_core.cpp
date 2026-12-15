@@ -88,15 +88,15 @@ void Value::detach()
 {
     if (!isHeap())
         return;
-    if (heap_->buffer && heap_->buffer->hasActiveSlices()
-        && heap_->loadRefCount() == 1 && heap_->buffer->owns() && heap_->buffer->refCount() == 1) {
-        heap_->buffer->detachActiveSlices();
+    DataBuffer *buf = heap_->denseBufferOrNull();
+    if (buf && buf->hasActiveSlices()
+        && heap_->loadRefCount() == 1 && buf->owns() && buf->refCount() == 1) {
+        buf->detachActiveSlices();
     }
     // Views (non-owning buffers wrapped via Value::view / COW slice) and reshaped values
     // sharing a DataBuffer (buffer->refCount() > 1) must clone unconditionally.
     const bool isSharedOrView =
-        heap_->buffer && (!heap_->buffer->owns() || heap_->buffer->refCount() > 1
-                          || heap_->buffer->hasActiveSlices());
+        buf && (!buf->owns() || buf->refCount() > 1 || buf->hasActiveSlices());
     if (!isSharedOrView && heap_->loadRefCount() <= 1)
         return;
     HeapObject *c = heap_->clone();
@@ -142,11 +142,10 @@ Value::Value(std::initializer_list<keel::f64> il, keel::Allocator *mr)
 Value Value::view(const void *data, ValueType type, Dims dims)
 {
     Value v;
-    HeapGuard h(HeapObject::create(keel::default_allocator()));
-    h->type = type;
+    HeapGuard h(HeapObject::createDense(type, keel::default_allocator()));
     h->dims = keel::move(dims);
     const keel::usize bytes = h->dims.numel() * elementSize(type);
-    h->buffer = DataBuffer::createView(const_cast<void *>(data), bytes);
+    h->dense().buffer = DataBuffer::createView(const_cast<void *>(data), bytes);
     v.heap_ = h.release();
     return v;
 }
@@ -185,12 +184,12 @@ Value Value::matrix(keel::usize rows, keel::usize cols, ValueType t, keel::Alloc
     const keel::usize total = checkedMulSize(rows, cols);
     const keel::usize bytes = checkedMulSize(total, elementSize(t));
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = t;
+    HeapGuard h(HeapObject::createDense(t, mr));
     h->dims = {rows, cols};
     if (bytes > 0) {
-        h->buffer = DataBuffer::create(bytes, h->alloc);
-        zeroBufferFast(h->buffer->data(), bytes);
+        DataBuffer *buf = DataBuffer::create(bytes, h->alloc);
+        h->dense().buffer = buf;
+        zeroBufferFast(buf->data(), bytes);
     }
     m.heap_ = h.release();
     return m;
@@ -202,11 +201,10 @@ Value Value::matrixUninit(keel::usize rows, keel::usize cols, ValueType t, keel:
     const keel::usize total = checkedMulSize(rows, cols);
     const keel::usize bytes = checkedMulSize(total, elementSize(t));
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = t;
+    HeapGuard h(HeapObject::createDense(t, mr));
     h->dims = {rows, cols};
     if (bytes > 0)
-        h->buffer = DataBuffer::create(bytes, h->alloc);
+        h->dense().buffer = DataBuffer::create(bytes, h->alloc);
     m.heap_ = h.release();
     return m;
 }
@@ -215,12 +213,12 @@ Value Value::matrix3d(keel::usize rows, keel::usize cols, keel::usize pages, Val
     const keel::usize total = checkedMulSize(checkedMulSize(rows, cols), pages);
     const keel::usize bytes = checkedMulSize(total, elementSize(t));
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = t;
+    HeapGuard h(HeapObject::createDense(t, mr));
     h->dims = {rows, cols, pages};
     if (bytes > 0) {
-        h->buffer = DataBuffer::create(bytes, h->alloc);
-        zeroBufferFast(h->buffer->data(), bytes);
+        DataBuffer *buf = DataBuffer::create(bytes, h->alloc);
+        h->dense().buffer = buf;
+        zeroBufferFast(buf->data(), bytes);
     }
     m.heap_ = h.release();
     return m;
@@ -230,11 +228,10 @@ Value Value::matrix3dUninit(keel::usize rows, keel::usize cols, keel::usize page
     const keel::usize total = checkedMulSize(checkedMulSize(rows, cols), pages);
     const keel::usize bytes = checkedMulSize(total, elementSize(t));
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = t;
+    HeapGuard h(HeapObject::createDense(t, mr));
     h->dims = {rows, cols, pages};
     if (bytes > 0)
-        h->buffer = DataBuffer::create(bytes, h->alloc);
+        h->dense().buffer = DataBuffer::create(bytes, h->alloc);
     m.heap_ = h.release();
     return m;
 }
@@ -253,12 +250,12 @@ Value Value::matrixND(const keel::usize *dims, keel::i32 nd, ValueType t, keel::
     const keel::usize total = checkedMulDims(dims, nd);
     const keel::usize bytes = checkedMulSize(total, elementSize(t));
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = t;
+    HeapGuard h(HeapObject::createDense(t, mr));
     h->dims = keel::move(newDims);
     if (bytes > 0) {
-        h->buffer = DataBuffer::create(bytes, h->alloc);
-        zeroBufferFast(h->buffer->data(), bytes);
+        DataBuffer *buf = DataBuffer::create(bytes, h->alloc);
+        h->dense().buffer = buf;
+        zeroBufferFast(buf->data(), bytes);
     }
     m.heap_ = h.release();
     return m;
@@ -276,23 +273,22 @@ Value Value::matrixNDUninit(const keel::usize *dims, keel::i32 nd, ValueType t, 
     const keel::usize total = checkedMulDims(dims, nd);
     const keel::usize bytes = checkedMulSize(total, elementSize(t));
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = t;
+    HeapGuard h(HeapObject::createDense(t, mr));
     h->dims = keel::move(newDims);
     if (bytes > 0)
-        h->buffer = DataBuffer::create(bytes, h->alloc);
+        h->dense().buffer = DataBuffer::create(bytes, h->alloc);
     m.heap_ = h.release();
     return m;
 }
 Value Value::fromString(keel::StringRef s, keel::Allocator *mr)
 {
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::CHAR;
+    HeapGuard h(HeapObject::createDense(ValueType::CHAR, mr));
     h->dims = {1, s.size()};
     if (!s.empty()) {
-        h->buffer = DataBuffer::create(s.size(), h->alloc);
-        keel::mem_copy(h->buffer->data(), s.data(), s.size());
+        DataBuffer *buf = DataBuffer::create(s.size(), h->alloc);
+        h->dense().buffer = buf;
+        keel::mem_copy(buf->data(), s.data(), s.size());
     }
     m.heap_ = h.release();
     return m;
@@ -301,10 +297,9 @@ Value Value::cell(keel::usize rows, keel::usize cols, keel::Allocator *mr)
 {
     const keel::usize total = checkedMulSize(rows, cols);
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::CELL;
+    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::CELL, mr));
     h->dims = {rows, cols};
-    h->cellData = h->allocNew<keel::Array<Value>>(total, h->alloc);
+    h->cells().items.resize(total);
     m.heap_ = h.release();
     return m;
 }
@@ -312,10 +307,9 @@ Value Value::cell3D(keel::usize rows, keel::usize cols, keel::usize pages, keel:
 {
     const keel::usize total = checkedMulSize(checkedMulSize(rows, cols), pages);
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::CELL;
+    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::CELL, mr));
     h->dims = {rows, cols, pages};
-    h->cellData = h->allocNew<keel::Array<Value>>(total, h->alloc);
+    h->cells().items.resize(total);
     m.heap_ = h.release();
     return m;
 }
@@ -328,23 +322,18 @@ Value Value::cellND(const keel::usize *dims, keel::i32 nd, keel::Allocator *mr)
     Dims newDims(dims, nd);
     const keel::usize total = checkedMulDims(dims, nd);
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::CELL;
+    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::CELL, mr));
     h->dims = keel::move(newDims);
-    h->cellData = h->allocNew<keel::Array<Value>>(total, h->alloc);
+    h->cells().items.resize(total);
     m.heap_ = h.release();
     return m;
 }
 Value Value::csl(keel::usize n, keel::Allocator *mr)
 {
-    // A comma-separated list is stored exactly like a 1xn cell (shared cellData
-    // backing); only the type tag distinguishes it. Producers fill the slots via
-    // cslAt()/cellAt(); splicing contexts read cslCount() + cslAt().
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::CSL;
+    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::CSL, mr));
     h->dims = {1, n};
-    h->cellData = h->allocNew<keel::Array<Value>>(n, h->alloc);
+    h->cells().items.resize(n);
     m.heap_ = h.release();
     return m;
 }
@@ -369,20 +358,18 @@ Value collapseCsl(Value v)
 Value Value::stringScalar(keel::StringRef s, keel::Allocator *mr)
 {
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::STRING;
+    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::STRING, mr));
     h->dims = {1, 1};
-    h->cellData = h->allocNew<keel::Array<Value>>(1, Value::fromString(s, h->alloc), h->alloc);
+    h->cells().items.push_back(Value::fromString(s, h->alloc));
     m.heap_ = h.release();
     return m;
 }
 Value Value::stringMissing(keel::Allocator *mr)
 {
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::STRING;
+    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::STRING, mr));
     h->dims = {1, 1};
-    h->cellData = h->allocNew<keel::Array<Value>>(1, Value(), h->alloc);
+    h->cells().items.push_back(Value());
     m.heap_ = h.release();
     return m;
 }
@@ -390,11 +377,9 @@ Value Value::stringArray(keel::usize rows, keel::usize cols, keel::Allocator *mr
 {
     const keel::usize total = checkedMulSize(rows, cols);
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::STRING;
+    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::STRING, mr));
     h->dims = {rows, cols};
-    // Initialize with empty strings
-    h->cellData = h->allocNew<keel::Array<Value>>(total, Value::fromString("", h->alloc), h->alloc);
+    h->cells().items.assign(total, Value::fromString("", h->alloc));
     m.heap_ = h.release();
     return m;
 }
@@ -402,10 +387,9 @@ Value Value::stringArray3D(keel::usize rows, keel::usize cols, keel::usize pages
 {
     const keel::usize total = checkedMulSize(checkedMulSize(rows, cols), pages);
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::STRING;
+    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::STRING, mr));
     h->dims = {rows, cols, pages};
-    h->cellData = h->allocNew<keel::Array<Value>>(total, Value::fromString("", h->alloc), h->alloc);
+    h->cells().items.assign(total, Value::fromString("", h->alloc));
     m.heap_ = h.release();
     return m;
 }
@@ -418,10 +402,9 @@ Value Value::stringArrayND(const keel::usize *dims, keel::i32 nd, keel::Allocato
     Dims newDims(dims, nd);
     const keel::usize total = checkedMulDims(dims, nd);
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::STRING;
+    HeapGuard h(HeapObject::create(StorageKind::Cell, ValueType::STRING, mr));
     h->dims = keel::move(newDims);
-    h->cellData = h->allocNew<keel::Array<Value>>(total, Value::fromString("", h->alloc), h->alloc);
+    h->cells().items.assign(total, Value::fromString("", h->alloc));
     m.heap_ = h.release();
     return m;
 }
@@ -435,24 +418,21 @@ Value Value::structArray(keel::usize rows, keel::usize cols, keel::Allocator *mr
 {
     const keel::usize n = checkedMulSize(rows, cols);
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::STRUCT;
+    HeapGuard h(HeapObject::create(StorageKind::Struct, ValueType::STRUCT, mr));
     h->dims = {rows, cols};
-    h->structArray = h->allocNew<keel::Array<keel::HashMap<keel::String, Value>>>(h->alloc);
-    h->structArray->reserve(n);
+    auto &elems = h->structs().elems;
+    elems.reserve(n);
     for (keel::usize i = 0; i < n; ++i)
-        h->structArray->push_back(keel::HashMap<keel::String, Value>(h->alloc));
-    h->fieldOrder = h->allocNew<keel::Array<keel::String>>(h->alloc);
+        elems.push_back(keel::HashMap<keel::String, Value>(h->alloc));
     m.heap_ = h.release();
     return m;
 }
 Value Value::funcHandle(keel::StringRef name, keel::Allocator *mr)
 {
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::FUNC_HANDLE;
+    HeapGuard h(HeapObject::create(StorageKind::FuncHandle, ValueType::FUNC_HANDLE, mr));
     h->dims = {1, 1};
-    h->funcName = h->allocNew<keel::String>(name, h->alloc);
+    h->funcHandle().name = keel::String(name, h->alloc);
     m.heap_ = h.release();
     return m;
 }
@@ -461,14 +441,13 @@ Value Value::object(keel::StringRef className,
                     keel::Allocator *mr)
 {
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::OBJECT;
+    HeapGuard h(HeapObject::create(StorageKind::Object, ValueType::OBJECT, mr));
     h->dims = {1, 1}; // scalar object = 1×1 array of one state
-    h->objClass = h->allocNew<keel::String>(className, h->alloc);
+    h->object().className = keel::String(className, h->alloc);
     if (state && state->className.empty())
         state->className = keel::String::from(className, h->alloc);
-    h->objStates.push_back(keel::move(state));
-    h->objIsHandle = isHandle;
+    h->object().states.push_back(keel::move(state));
+    h->object().isHandle = isHandle;
     m.heap_ = h.release();
     return m;
 }
@@ -477,22 +456,21 @@ Value Value::objectArray(keel::StringRef className, const Dims &dims,
                          keel::Allocator *mr)
 {
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::OBJECT;
+    HeapGuard h(HeapObject::create(StorageKind::Object, ValueType::OBJECT, mr));
     h->dims = dims;
-    h->objClass = h->allocNew<keel::String>(className, h->alloc);
+    h->object().className = keel::String(className, h->alloc);
     for (auto &s : states) {
         if (s && s->className.empty())
             s->className = keel::String::from(className, h->alloc);
     }
     if (states.allocator() == h->alloc) {
-        h->objStates = keel::move(states);
+        h->object().states = keel::move(states);
     } else {
-        h->objStates.reserve(states.size());
+        h->object().states.reserve(states.size());
         for (auto &s : states)
-            h->objStates.push_back(keel::move(s));
+            h->object().states.push_back(keel::move(s));
     }
-    h->objIsHandle = isHandle;
+    h->object().isHandle = isHandle;
     m.heap_ = h.release();
     return m;
 }
@@ -500,11 +478,11 @@ Value Value::objectArray(keel::StringRef className, const Dims &dims,
 Value Value::complexScalar(keel::c64 v, keel::Allocator *mr)
 {
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::COMPLEX;
+    HeapGuard h(HeapObject::createDense(ValueType::COMPLEX, mr));
     h->dims = {1, 1};
-    h->buffer = DataBuffer::create(sizeof(keel::c64), h->alloc);
-    *h->buffer->as<keel::c64>() = v;
+    DataBuffer *buf = DataBuffer::create(sizeof(keel::c64), h->alloc);
+    *buf->as<keel::c64>() = v;
+    h->dense().buffer = buf;
     m.heap_ = h.release();
     return m;
 }
@@ -523,11 +501,11 @@ Value Value::complexMatrixUninit(keel::usize rows, keel::usize cols, keel::Alloc
 Value Value::complexSingleScalar(keel::c32 v, keel::Allocator *mr)
 {
     Value m;
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::COMPLEX_SINGLE;
+    HeapGuard h(HeapObject::createDense(ValueType::COMPLEX_SINGLE, mr));
     h->dims = {1, 1};
-    h->buffer = DataBuffer::create(sizeof(keel::c32), h->alloc);
-    *h->buffer->as<keel::c32>() = v;
+    DataBuffer *buf = DataBuffer::create(sizeof(keel::c32), h->alloc);
+    *buf->as<keel::c32>() = v;
+    h->dense().buffer = buf;
     m.heap_ = h.release();
     return m;
 }
@@ -614,7 +592,7 @@ bool Value::isCsl() const
 }
 keel::usize Value::cslCount() const
 {
-    return (isHeap() && heap_->cellData) ? heap_->cellData->size() : 0;
+    return (isHeap() && heap_->kind == StorageKind::Cell) ? heap_->cells().items.size() : 0u;
 }
 bool Value::isStruct() const
 {
@@ -634,16 +612,16 @@ bool Value::isObject() const
 }
 bool Value::isSparse() const noexcept
 {
-    return isHeap() && heap_->sparseData != nullptr;
+    return isHeap() && heap_->isSparseStorage();
 }
 bool Value::isUniquelyOwnedDense() const noexcept
 {
-    return isHeap() && heap_->sparseData == nullptr
+    DataBuffer *buf = isHeap() ? heap_->denseBufferOrNull() : nullptr;
+    return buf != nullptr
         && heap_->loadRefCount() == 1
-        && heap_->buffer != nullptr
-        && heap_->buffer->owns()
-        && heap_->buffer->refCount() == 1
-        && !heap_->buffer->hasActiveSlices();
+        && buf->owns()
+        && buf->refCount() == 1
+        && !buf->hasActiveSlices();
 }
 bool Value::isUniquelyOwnedDense(ValueType expectedType) const noexcept
 {
@@ -664,7 +642,8 @@ const void *Value::rawData() const
     }
     if (isTag())
         return nullptr;
-    return heap_->buffer ? heap_->buffer->data() : nullptr;
+    DataBuffer *buf = heap_->denseBufferOrNull();
+    return buf ? buf->data() : nullptr;
 }
 keel::usize Value::rawBytes() const
 {
@@ -674,12 +653,13 @@ keel::usize Value::rawBytes() const
         return sizeof(keel::u8);
     if (isTag())
         return 0;
-    if (!heap_->buffer)
+    DataBuffer *buf = heap_->denseBufferOrNull();
+    if (!buf)
         return 0;
     const keel::usize es = elementSize(heap_->type);
     if (es > 0)
-        return keel::min(heap_->dims.numel() * es, heap_->buffer->bytes());
-    return heap_->buffer->bytes();
+        return keel::min(heap_->dims.numel() * es, buf->bytes());
+    return buf->bytes();
 }
 
 namespace {
@@ -697,11 +677,11 @@ keel::usize deepBytesDepth(const Value &val, keel::i32 depth)
                    mat.row_idx.size() * sizeof(keel::i64) +
                    mat.values.size() * elemSz;
         };
-        if (sp->isLogical)
-            return cscBytes(sp->l, sizeof(keel::u8));
-        if (sp->isComplex)
-            return cscBytes(sp->c, sizeof(keel::c64));
-        return cscBytes(sp->d, sp->isSingle ? sizeof(keel::f32) : sizeof(keel::f64));
+        if (sp->isLogical())
+            return cscBytes(sp->logicalMat(), sizeof(keel::u8));
+        if (sp->isComplex())
+            return cscBytes(sp->complexMat(), sizeof(keel::c64));
+        return cscBytes(sp->doubleMat(), sp->isSingle ? sizeof(keel::f32) : sizeof(keel::f64));
     }
     if (val.isString()) {
         keel::usize total = 0u;
@@ -773,7 +753,8 @@ void *Value::rawDataMut()
     if (!isHeap())
         return nullptr;
     detach();
-    return heap_->buffer ? heap_->buffer->data() : nullptr;
+    DataBuffer *buf = heap_->denseBufferOrNull();
+    return buf ? buf->data() : nullptr;
 }
 
 } // namespace numkit

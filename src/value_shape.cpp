@@ -20,10 +20,9 @@ Value Value::reshape(keel::usize rows, keel::usize cols, keel::Allocator *mr) co
     }
     if (type() == ValueType::STRUCT) {
         Value r = Value::structArray(rows, cols, mr);
-        if (heap_->fieldOrder && r.heap_->fieldOrder)
-            *r.heap_->fieldOrder = heap_->fieldOrder->clone(r.heap_->alloc);
-        const auto &src = *heap_->structArray;
-        auto &dst = *r.heap_->structArray;
+        r.heap_->structs().fieldOrder = heap_->structs().fieldOrder.clone(r.heap_->alloc);
+        const auto &src = heap_->structs().elems;
+        auto &dst = r.heap_->structs().elems;
         for (keel::usize i = 0; i < src.size() && i < dst.size(); ++i)
             dst[i] = src[i].clone(r.heap_->alloc);
         return r;
@@ -37,23 +36,23 @@ Value Value::reshape(keel::usize rows, keel::usize cols, keel::Allocator *mr) co
             dst[i] = src[i];
         return r;
     }
-    if (isHeap() && heap_->buffer && (!mr || heap_->buffer->allocator() == mr)) {
-        if (heap_->buffer->owns()) {
+    if (isHeap() && heap_->isDense() && heap_->dense().buffer
+        && (!mr || heap_->dense().buffer->allocator() == mr)) {
+        DataBuffer *srcBuf = heap_->dense().buffer;
+        if (srcBuf->owns()) {
             Value r;
-            HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
-            h->type = type();
+            HeapGuard h(HeapObject::createDense(type(), mr ? mr : heap_->alloc));
             h->dims = {rows, cols};
-            h->buffer = heap_->buffer;
-            h->buffer->addRef();
+            h->dense().buffer = srcBuf;
+            srcBuf->addRef();
             r.heap_ = h.release();
             return r;
         }
-        if (heap_->buffer->isSlice()) {
+        if (srcBuf->isSlice()) {
             Value r;
-            HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
-            h->type = type();
+            HeapGuard h(HeapObject::createDense(type(), mr ? mr : heap_->alloc));
             h->dims = {rows, cols};
-            h->buffer = DataBuffer::createSlice(heap_->buffer, 0u, rawBytes(), h->alloc);
+            h->dense().buffer = DataBuffer::createSlice(srcBuf, 0u, rawBytes(), h->alloc);
             r.heap_ = h.release();
             return r;
         }
@@ -108,23 +107,23 @@ Value Value::reshapeDims(const Dims &newDims, keel::Allocator *mr) const
         r.heap_->dims = newDims;
         return r;
     }
-    if (isHeap() && heap_->buffer && (!mr || heap_->buffer->allocator() == mr)) {
-        if (heap_->buffer->owns()) {
+    if (isHeap() && heap_->isDense() && heap_->dense().buffer
+        && (!mr || heap_->dense().buffer->allocator() == mr)) {
+        DataBuffer *srcBuf = heap_->dense().buffer;
+        if (srcBuf->owns()) {
             Value r;
-            HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
-            h->type = type();
+            HeapGuard h(HeapObject::createDense(type(), mr ? mr : heap_->alloc));
             h->dims = newDims;
-            h->buffer = heap_->buffer;
-            h->buffer->addRef();
+            h->dense().buffer = srcBuf;
+            srcBuf->addRef();
             r.heap_ = h.release();
             return r;
         }
-        if (heap_->buffer->isSlice()) {
+        if (srcBuf->isSlice()) {
             Value r;
-            HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
-            h->type = type();
+            HeapGuard h(HeapObject::createDense(type(), mr ? mr : heap_->alloc));
             h->dims = newDims;
-            h->buffer = DataBuffer::createSlice(heap_->buffer, 0u, rawBytes(), h->alloc);
+            h->dense().buffer = DataBuffer::createSlice(srcBuf, 0u, rawBytes(), h->alloc);
             r.heap_ = h.release();
             return r;
         }
@@ -173,13 +172,12 @@ Value Value::makeSliceView(const Dims &sliceDims, keel::usize elemOffset, keel::
 
     const keel::usize byteOffset = elemOffset * es;
     const keel::usize sliceBytes = total * es;
-    if (total >= 32u && isHeap() && heap_->buffer
-        && (heap_->buffer->owns() || heap_->buffer->isSlice())) {
+    DataBuffer *srcBuf = isHeap() ? heap_->denseBufferOrNull() : nullptr;
+    if (total >= 32u && srcBuf && (srcBuf->owns() || srcBuf->isSlice())) {
         Value v;
-        HeapGuard h(HeapObject::create(mr ? mr : heap_->alloc));
-        h->type = t;
+        HeapGuard h(HeapObject::createDense(t, mr ? mr : heap_->alloc));
         h->dims = sliceDims;
-        h->buffer = DataBuffer::createSlice(heap_->buffer, byteOffset, sliceBytes, h->alloc);
+        h->dense().buffer = DataBuffer::createSlice(srcBuf, byteOffset, sliceBytes, h->alloc);
         v.heap_ = h.release();
         return v;
     }
@@ -194,11 +192,10 @@ void Value::resize(keel::usize newRows, keel::usize newCols, keel::Allocator *mr
 {
     if (heap_ == nullptr) {
         keel::f64 v = scalar_;
-        HeapGuard h(HeapObject::create(mr));
-        h->type = ValueType::DOUBLE;
+        HeapGuard h(HeapObject::createDense(ValueType::DOUBLE, mr));
         h->dims = {1, 1};
-        h->buffer = DataBuffer::create(sizeof(keel::f64), h->alloc);
-        *h->buffer->as<keel::f64>() = v;
+        h->dense().buffer = DataBuffer::create(sizeof(keel::f64), h->alloc);
+        *h->dense().buffer->as<keel::f64>() = v;
         heap_ = h.release();
     }
     if (heap_ == emptyTag() || heap_ == deletedTag()) {
@@ -233,11 +230,11 @@ void Value::resize(keel::usize newRows, keel::usize newCols, keel::Allocator *mr
         Value grown = (heap_->type == ValueType::CELL)
                           ? Value::cell(newRows, newCols, mr)
                           : Value::stringArray(newRows, newCols, mr);
-        if (heap_->type == ValueType::STRING && grown.heap_->cellData)
-            keel::fill(grown.heap_->cellData->begin(), grown.heap_->cellData->end(), Value());
-        if (heap_->cellData) {
-            auto &dst = *grown.heap_->cellData;
-            const auto &src = *heap_->cellData;
+        if (heap_->type == ValueType::STRING)
+            keel::fill(grown.heap_->cells().items.begin(), grown.heap_->cells().items.end(), Value());
+        {
+            auto &dst = grown.heap_->cells().items;
+            const auto &src = heap_->cells().items;
             for (keel::usize c = 0; c < cc; ++c)
                 for (keel::usize r = 0; r < cr; ++r)
                     dst[c * newRows + r] = src[c * oldR + r];
@@ -247,21 +244,18 @@ void Value::resize(keel::usize newRows, keel::usize newCols, keel::Allocator *mr
     }
     if (heap_->type == ValueType::STRUCT) {
         Value grown = Value::structArray(newRows, newCols, mr);
-        if (heap_->fieldOrder && grown.heap_->fieldOrder)
-            *grown.heap_->fieldOrder = heap_->fieldOrder->clone(grown.heap_->alloc);
-        if (heap_->structArray) {
-            auto &dst = *grown.heap_->structArray;
-            const auto &src = *heap_->structArray;
+        grown.heap_->structs().fieldOrder = heap_->structs().fieldOrder.clone(grown.heap_->alloc);
+        {
+            auto &dst = grown.heap_->structs().elems;
+            const auto &src = heap_->structs().elems;
             auto *cmr = grown.heap_->alloc;
             for (keel::usize c = 0; c < cc; ++c)
                 for (keel::usize r = 0; r < cr; ++r)
                     dst[c * newRows + r] = src[c * oldR + r].clone(cmr);
-            if (heap_->fieldOrder) {
-                for (keel::usize i = 0; i < dst.size(); ++i)
-                    for (const auto &fn : *heap_->fieldOrder)
-                        if (!dst[i].contains(fn))
-                            dst[i].put(fn.clone(cmr), Value::matrix(0, 0, ValueType::DOUBLE, cmr));
-            }
+            for (keel::usize i = 0; i < dst.size(); ++i)
+                for (const auto &fn : heap_->structs().fieldOrder)
+                    if (!dst[i].contains(fn))
+                        dst[i].put(fn.clone(cmr), Value::matrix(0, 0, ValueType::DOUBLE, cmr));
         }
         *this = keel::move(grown);
         return;
@@ -274,17 +268,18 @@ void Value::resize(keel::usize newRows, keel::usize newCols, keel::Allocator *mr
     auto *nb2 = (nb > 0) ? DataBuffer::create(nb, mr) : nullptr;
     if (nb > 0)
         keel::mem_set(nb2->data(), keel::u8{0}, nb);
-    if (heap_->buffer && nb2 && cr > 0 && cc > 0) {
-        const char *s = heap_->buffer->as<char>();
+    DataBuffer *oldBuf = heap_->dense().buffer;
+    if (oldBuf && nb2 && cr > 0 && cc > 0) {
+        const char *s = oldBuf->as<char>();
         char *d = nb2->as<char>();
         for (keel::usize c = 0; c < cc; ++c)
             keel::mem_copy(d + c * newRows * es, s + c * oldR * es, cr * es);
     }
-    if (heap_->buffer && heap_->buffer->release())
-        DataBuffer::destroy(heap_->buffer);
-    heap_->buffer = nb2;
+    if (oldBuf && oldBuf->release())
+        DataBuffer::destroy(oldBuf);
+    heap_->dense().buffer = nb2;
     heap_->dims = {newRows, newCols};
-    heap_->appendCapacity = 0;
+    heap_->dense().appendCapacity = 0;
 }
 
 void Value::resize3d(keel::usize nr, keel::usize nc, keel::usize np, keel::Allocator *mr)
@@ -295,11 +290,10 @@ void Value::resize3d(keel::usize nr, keel::usize nc, keel::usize np, keel::Alloc
     }
     if (heap_ == nullptr) {
         keel::f64 v = scalar_;
-        HeapGuard h(HeapObject::create(mr));
-        h->type = ValueType::DOUBLE;
+        HeapGuard h(HeapObject::createDense(ValueType::DOUBLE, mr));
         h->dims = {1, 1};
-        h->buffer = DataBuffer::create(sizeof(keel::f64), h->alloc);
-        *h->buffer->as<keel::f64>() = v;
+        h->dense().buffer = DataBuffer::create(sizeof(keel::f64), h->alloc);
+        *h->dense().buffer->as<keel::f64>() = v;
         heap_ = h.release();
     }
     if (heap_ == emptyTag() || heap_ == deletedTag()) {
@@ -321,11 +315,11 @@ void Value::resize3d(keel::usize nr, keel::usize nc, keel::usize np, keel::Alloc
         Value grown = (heap_->type == ValueType::CELL)
                           ? Value::cell3D(nr, nc, np, mr)
                           : Value::stringArray3D(nr, nc, np, mr);
-        if (heap_->type == ValueType::STRING && grown.heap_->cellData)
-            keel::fill(grown.heap_->cellData->begin(), grown.heap_->cellData->end(), Value());
-        if (heap_->cellData) {
-            auto &dst = *grown.heap_->cellData;
-            const auto &src = *heap_->cellData;
+        if (heap_->type == ValueType::STRING)
+            keel::fill(grown.heap_->cells().items.begin(), grown.heap_->cells().items.end(), Value());
+        {
+            auto &dst = grown.heap_->cells().items;
+            const auto &src = heap_->cells().items;
             for (keel::usize p = 0; p < cp; ++p)
                 for (keel::usize c = 0; c < cc; ++c)
                     for (keel::usize r = 0; r < cr; ++r)
@@ -342,8 +336,9 @@ void Value::resize3d(keel::usize nr, keel::usize nc, keel::usize np, keel::Alloc
     auto *nb2 = (nb > 0) ? DataBuffer::create(nb, mr) : nullptr;
     if (nb > 0)
         keel::mem_set(nb2->data(), keel::u8{0}, nb);
-    if (heap_->buffer && nb2 && cr > 0 && cc > 0 && cp > 0) {
-        const char *s = heap_->buffer->as<char>();
+    DataBuffer *oldBuf = heap_->dense().buffer;
+    if (oldBuf && nb2 && cr > 0 && cc > 0 && cp > 0) {
+        const char *s = oldBuf->as<char>();
         char *d = nb2->as<char>();
         for (keel::usize p = 0; p < cp; ++p)
             for (keel::usize c = 0; c < cc; ++c)
@@ -351,11 +346,11 @@ void Value::resize3d(keel::usize nr, keel::usize nc, keel::usize np, keel::Alloc
                                s + (p * oR * oC + c * oR) * es,
                                cr * es);
     }
-    if (heap_->buffer && heap_->buffer->release())
-        DataBuffer::destroy(heap_->buffer);
-    heap_->buffer = nb2;
+    if (oldBuf && oldBuf->release())
+        DataBuffer::destroy(oldBuf);
+    heap_->dense().buffer = nb2;
     heap_->dims = (np <= 1) ? Dims{nr, nc} : Dims{nr, nc, np};
-    heap_->appendCapacity = 0;
+    heap_->dense().appendCapacity = 0;
 }
 
 void Value::resizeND(const keel::usize *newDims, keel::i32 nd, keel::Allocator *mr)
@@ -371,11 +366,10 @@ void Value::resizeND(const keel::usize *newDims, keel::i32 nd, keel::Allocator *
     // assume heap_ is set and detach() is meaningful.
     if (heap_ == nullptr) {
         keel::f64 v = scalar_;
-        HeapGuard h(HeapObject::create(mr));
-        h->type = ValueType::DOUBLE;
+        HeapGuard h(HeapObject::createDense(ValueType::DOUBLE, mr));
         h->dims = {1, 1};
-        h->buffer = DataBuffer::create(sizeof(keel::f64), h->alloc);
-        *h->buffer->as<keel::f64>() = v;
+        h->dense().buffer = DataBuffer::create(sizeof(keel::f64), h->alloc);
+        *h->dense().buffer->as<keel::f64>() = v;
         heap_ = h.release();
     }
     // Empty (tag) → fresh DOUBLE heap with the requested shape; no
@@ -416,11 +410,11 @@ void Value::resizeND(const keel::usize *newDims, keel::i32 nd, keel::Allocator *
         auto newArr = (t == ValueType::CELL)
                           ? Value::cellND(newDims, nd, mr)
                           : Value::stringArrayND(newDims, nd, mr);
-        if (t == ValueType::STRING && newArr.heap_->cellData)
-            keel::fill(newArr.heap_->cellData->begin(), newArr.heap_->cellData->end(), Value());
-        if (commonTotal > 0 && heap_->cellData) {
-            auto &dst = *newArr.heap_->cellData;
-            const auto &src = *heap_->cellData;
+        if (t == ValueType::STRING)
+            keel::fill(newArr.heap_->cells().items.begin(), newArr.heap_->cells().items.end(), Value());
+        if (commonTotal > 0) {
+            auto &dst = newArr.heap_->cells().items;
+            const auto &src = heap_->cells().items;
             Dims commonD(commonDims, commonNd);
             keel::usize coords[kMaxNd] = {0};
             do {
@@ -445,8 +439,9 @@ void Value::resizeND(const keel::usize *newDims, keel::i32 nd, keel::Allocator *
     auto *nb2 = (nb > 0) ? DataBuffer::create(nb, mr) : nullptr;
     if (nb > 0)
         keel::mem_set(nb2->data(), keel::u8{0}, nb);
-    if (heap_->buffer && nb2 && commonTotal > 0) {
-        const char *src = heap_->buffer->as<char>();
+    DataBuffer *oldBuf = heap_->dense().buffer;
+    if (oldBuf && nb2 && commonTotal > 0) {
+        const char *src = oldBuf->as<char>();
         char *dst = nb2->as<char>();
         Dims commonD(commonDims, commonNd);
         keel::usize coords[kMaxNd] = {0};
@@ -459,11 +454,11 @@ void Value::resizeND(const keel::usize *newDims, keel::i32 nd, keel::Allocator *
             keel::mem_copy(dst + newOff * es, src + oldOff * es, es);
         } while (incrementCoords(coords, commonD));
     }
-    if (heap_->buffer && heap_->buffer->release())
-        DataBuffer::destroy(heap_->buffer);
-    heap_->buffer = nb2;
+    if (oldBuf && oldBuf->release())
+        DataBuffer::destroy(oldBuf);
+    heap_->dense().buffer = nb2;
     heap_->dims = newD;
-    heap_->appendCapacity = 0;
+    heap_->dense().appendCapacity = 0;
 }
 
 void Value::ensureSize(keel::usize idx, keel::Allocator *mr)
@@ -472,14 +467,14 @@ void Value::ensureSize(keel::usize idx, keel::Allocator *mr)
         keel::f64 old = (heap_ == nullptr) ? scalar_ : 0.0;
         *this = matrix(1, idx + 1, ValueType::DOUBLE, mr);
         if (old != 0.0)
-            heap_->buffer->as<keel::f64>()[0] = old;
+            heap_->dense().buffer->as<keel::f64>()[0] = old;
         return;
     }
     if (vm::isLogicalScalar(*this) && idx > 0) {
         const bool old = vm::isLogicalTrue(*this);
         *this = matrix(1, idx + 1, ValueType::LOGICAL, mr);
         if (old)
-            heap_->buffer->as<keel::u8>()[0] = 1;
+            heap_->dense().buffer->as<keel::u8>()[0] = 1;
         return;
     }
     keel::usize need = idx + 1;
@@ -504,12 +499,11 @@ void Value::appendScalar(keel::f64 v, keel::Allocator *mr)
             mr = heap_->alloc;
         releaseHeap();
         keel::usize cap = 8;
-        HeapGuard h(HeapObject::create(mr));
-        h->type = ValueType::DOUBLE;
+        HeapGuard h(HeapObject::createDense(ValueType::DOUBLE, mr));
         h->dims = {1, 1};
-        h->buffer = DataBuffer::create(cap * sizeof(keel::f64), h->alloc);
-        h->appendCapacity = cap;
-        keel::f64 *d = h->buffer->as<keel::f64>();
+        h->dense().buffer = DataBuffer::create(cap * sizeof(keel::f64), h->alloc);
+        h->dense().appendCapacity = cap;
+        keel::f64 *d = h->dense().buffer->as<keel::f64>();
         keel::mem_zero(d, cap * sizeof(keel::f64));
         d[0] = v;
         heap_ = h.release();
@@ -520,28 +514,28 @@ void Value::appendScalar(keel::f64 v, keel::Allocator *mr)
     if (heap_ == nullptr) {
         keel::f64 old = scalar_;
         keel::usize cap = keel::max(keel::usize(8), newN * 2);
-        HeapGuard h(HeapObject::create(mr));
-        h->type = ValueType::DOUBLE;
+        HeapGuard h(HeapObject::createDense(ValueType::DOUBLE, mr));
         h->dims = {1, newN};
-        h->buffer = DataBuffer::create(cap * sizeof(keel::f64), h->alloc);
-        h->appendCapacity = cap;
-        keel::f64 *d = h->buffer->as<keel::f64>();
+        h->dense().buffer = DataBuffer::create(cap * sizeof(keel::f64), h->alloc);
+        h->dense().appendCapacity = cap;
+        keel::f64 *d = h->dense().buffer->as<keel::f64>();
         keel::mem_zero(d, cap * sizeof(keel::f64));
         d[0] = old;
         d[1] = v;
         heap_ = h.release();
         return;
     }
-    if (!isHeap())
+    if (!isHeap() || !heap_->isDense())
         throw numkit::Error("Cannot append");
     detach();
     if (!mr)
         mr = heap_->alloc;
-    keel::usize cap = heap_->appendCapacity;
-    if (!cap && heap_->buffer)
-        cap = heap_->buffer->bytes() / sizeof(keel::f64);
-    if (newN <= cap && heap_->buffer) {
-        heap_->buffer->as<keel::f64>()[oldN] = v;
+    keel::usize cap = heap_->dense().appendCapacity;
+    DataBuffer *oldBuf = heap_->dense().buffer;
+    if (!cap && oldBuf)
+        cap = oldBuf->bytes() / sizeof(keel::f64);
+    if (newN <= cap && oldBuf) {
+        oldBuf->as<keel::f64>()[oldN] = v;
         heap_->dims = {1, newN};
         return;
     }
@@ -551,14 +545,14 @@ void Value::appendScalar(keel::f64 v, keel::Allocator *mr)
     auto *nb = DataBuffer::create(nc * sizeof(keel::f64), mr);
     keel::f64 *d = nb->as<keel::f64>();
     keel::zero_n(d, nc);
-    if (oldN > 0 && heap_->buffer)
-        keel::copy_n(heap_->buffer->as<keel::f64>(), oldN, d);
+    if (oldN > 0 && oldBuf)
+        keel::copy_n(oldBuf->as<keel::f64>(), oldN, d);
     d[oldN] = v;
-    if (heap_->buffer && heap_->buffer->release())
-        DataBuffer::destroy(heap_->buffer);
-    heap_->buffer = nb;
+    if (oldBuf && oldBuf->release())
+        DataBuffer::destroy(oldBuf);
+    heap_->dense().buffer = nb;
     heap_->dims = {1, newN};
-    heap_->appendCapacity = nc;
+    heap_->dense().appendCapacity = nc;
 }
 
 void Value::appendScalarCol(keel::f64 v, keel::Allocator *mr)
@@ -572,12 +566,11 @@ void Value::appendScalarCol(keel::f64 v, keel::Allocator *mr)
             mr = heap_->alloc;
         releaseHeap();
         keel::usize cap = 8;
-        HeapGuard h(HeapObject::create(mr));
-        h->type = ValueType::DOUBLE;
+        HeapGuard h(HeapObject::createDense(ValueType::DOUBLE, mr));
         h->dims = {newN, 1};
-        h->buffer = DataBuffer::create(cap * sizeof(keel::f64), h->alloc);
-        h->appendCapacity = cap;
-        keel::f64 *d = h->buffer->as<keel::f64>();
+        h->dense().buffer = DataBuffer::create(cap * sizeof(keel::f64), h->alloc);
+        h->dense().appendCapacity = cap;
+        keel::f64 *d = h->dense().buffer->as<keel::f64>();
         keel::mem_zero(d, cap * sizeof(keel::f64));
         d[0] = v;
         heap_ = h.release();
@@ -586,28 +579,28 @@ void Value::appendScalarCol(keel::f64 v, keel::Allocator *mr)
     if (heap_ == nullptr) {
         keel::f64 old = scalar_;
         keel::usize cap = keel::max(keel::usize(8), newN * 2);
-        HeapGuard h(HeapObject::create(mr));
-        h->type = ValueType::DOUBLE;
+        HeapGuard h(HeapObject::createDense(ValueType::DOUBLE, mr));
         h->dims = {newN, 1};
-        h->buffer = DataBuffer::create(cap * sizeof(keel::f64), h->alloc);
-        h->appendCapacity = cap;
-        keel::f64 *d = h->buffer->as<keel::f64>();
+        h->dense().buffer = DataBuffer::create(cap * sizeof(keel::f64), h->alloc);
+        h->dense().appendCapacity = cap;
+        keel::f64 *d = h->dense().buffer->as<keel::f64>();
         keel::mem_zero(d, cap * sizeof(keel::f64));
         d[0] = old;
         d[1] = v;
         heap_ = h.release();
         return;
     }
-    if (!isHeap())
+    if (!isHeap() || !heap_->isDense())
         throw numkit::Error("Cannot append");
     detach();
     if (!mr)
         mr = heap_->alloc;
-    keel::usize cap = heap_->appendCapacity;
-    if (!cap && heap_->buffer)
-        cap = heap_->buffer->bytes() / sizeof(keel::f64);
-    if (newN <= cap && heap_->buffer) {
-        heap_->buffer->as<keel::f64>()[oldN] = v;
+    keel::usize cap = heap_->dense().appendCapacity;
+    DataBuffer *oldBuf = heap_->dense().buffer;
+    if (!cap && oldBuf)
+        cap = oldBuf->bytes() / sizeof(keel::f64);
+    if (newN <= cap && oldBuf) {
+        oldBuf->as<keel::f64>()[oldN] = v;
         heap_->dims = {newN, 1};
         return;
     }
@@ -617,13 +610,13 @@ void Value::appendScalarCol(keel::f64 v, keel::Allocator *mr)
     auto *nb = DataBuffer::create(nc * sizeof(keel::f64), mr);
     keel::f64 *d = nb->as<keel::f64>();
     keel::zero_n(d, nc);
-    if (oldN > 0 && heap_->buffer)
-        keel::copy_n(heap_->buffer->as<keel::f64>(), oldN, d);
+    if (oldN > 0 && oldBuf)
+        keel::copy_n(oldBuf->as<keel::f64>(), oldN, d);
     d[oldN] = v;
-    if (heap_->buffer && heap_->buffer->release())
-        DataBuffer::destroy(heap_->buffer);
-    heap_->buffer = nb;
-    heap_->appendCapacity = nc;
+    if (oldBuf && oldBuf->release())
+        DataBuffer::destroy(oldBuf);
+    heap_->dense().buffer = nb;
+    heap_->dense().appendCapacity = nc;
     heap_->dims = {newN, 1};
 }
 

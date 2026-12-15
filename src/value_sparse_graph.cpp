@@ -32,9 +32,9 @@ auto withSparsePattern(const Value &a, const char *fn, keel::Allocator *mr, Fn &
         throw Error("Sparse operation supports only 2-D inputs.", 0, 0, fn, "", "numkit:not2D");
     if (a.isSparse()) {
         const SparseData *sd = SparseValueAccess::constData(a);
-        if (sd->isLogical) return cb(sd->l);
-        if (sd->isComplex) return cb(sd->c);
-        return cb(sd->d);
+        if (sd->isLogical()) return cb(sd->logicalMat());
+        if (sd->isComplex()) return cb(sd->complexMat());
+        return cb(sd->doubleMat());
     }
     if (a.isComplex()) return cb(SparseValueAccess::asComplex(a, mr));
     return cb(SparseValueAccess::asDouble(a, mr));
@@ -330,16 +330,16 @@ Value SparseValueAccess::toSingle(const Value &v, keel::Allocator *alloc)
         return v;
     const keel::usize m = v.dims().rows();
     const keel::usize n = v.dims().cols();
-    if (sd->isComplex) {
+    if (sd->isComplex()) {
         keel::sparse::SparseMatrix<keel::c64> out(m, n, a);
         for (keel::usize j = 0u; j < n; ++j) {
-            for (keel::i64 p = sd->c.col_ptr[j]; p < sd->c.col_ptr[j + 1u]; ++p) {
+            for (keel::i64 p = sd->complexMat().col_ptr[j]; p < sd->complexMat().col_ptr[j + 1u]; ++p) {
                 const keel::usize pu = keel::as<keel::usize>(p);
-                const keel::c64 z = sd->c.values[pu];
+                const keel::c64 z = sd->complexMat().values[pu];
                 const keel::f64 zr = keel::as<keel::f64>(keel::as<keel::f32>(z.real()));
                 const keel::f64 zi = keel::as<keel::f64>(keel::as<keel::f32>(z.imag()));
                 if (zr != 0.0 || zi != 0.0) {
-                    out.row_idx.push_back(sd->c.row_idx[pu]);
+                    out.row_idx.push_back(sd->complexMat().row_idx[pu]);
                     out.values.push_back(keel::c64(zr, zi));
                 }
             }
@@ -375,9 +375,9 @@ Value SparseValueAccess::toDouble(const Value &v, keel::Allocator *alloc)
     if (!v.isSparse())
         return fromDense(v, a);
     const SparseData *sd = constData(v);
-    if (!sd->isLogical && !sd->isSingle)
+    if (!sd->isLogical() && !sd->isSingle)
         return v;
-    if (sd->isComplex)
+    if (sd->isComplex())
         return makeComplex(asComplex(v, a), sd->nzmax, a);
     return makeDouble(asDouble(v, a), sd->nzmax, a);
 }
@@ -386,11 +386,11 @@ Value SparseValueAccess::toLogical(const Value &v, keel::Allocator *alloc)
 {
     keel::Allocator *a = pickAlloc(alloc);
     const SparseData *sd = constData(v);
-    if (sd->isLogical)
+    if (sd->isLogical())
         return v;
-    if (sd->isComplex) {
-        for (keel::usize k = 0u; k < sd->c.values.size(); ++k) {
-            const keel::c64 z = sd->c.values[k];
+    if (sd->isComplex()) {
+        for (keel::usize k = 0u; k < sd->complexMat().values.size(); ++k) {
+            const keel::c64 z = sd->complexMat().values[k];
             if (z.imag() != 0.0)
                 throw Error("Complex values cannot be converted to logicals",
                             0, 0, "logical", "", "numkit:logical:complex");
@@ -400,8 +400,8 @@ Value SparseValueAccess::toLogical(const Value &v, keel::Allocator *alloc)
         }
         return makeLogical(asLogical(v, a), sd->nzmax, a);
     }
-    for (keel::usize k = 0u; k < sd->d.values.size(); ++k) {
-        if (keel::is_nan(sd->d.values[k]))
+    for (keel::usize k = 0u; k < sd->doubleMat().values.size(); ++k) {
+        if (keel::is_nan(sd->doubleMat().values[k]))
             throw Error("NaN values cannot be converted to logical values",
                         0, 0, "logical", "", "numkit:logical:nan");
     }

@@ -8,13 +8,40 @@
 
 namespace numkit {
 
-HeapObject *HeapObject::create(keel::Allocator *alloc)
+HeapObject::HeapObject(StorageKind k, ValueType t, keel::Allocator *a) noexcept
+    : type(t)
+    , kind(k)
+    , alloc(a ? a : keel::default_allocator())
+{
+    switch (kind) {
+    case StorageKind::Dense:
+        ::new (&dense_) DensePayload{};
+        break;
+    case StorageKind::Sparse:
+        ::new (&sparse_) SparsePayload{};
+        break;
+    case StorageKind::Cell:
+        ::new (&cells_) CellPayload(alloc);
+        break;
+    case StorageKind::Struct:
+        ::new (&structs_) StructPayload(alloc);
+        break;
+    case StorageKind::Object:
+        ::new (&object_) ObjectPayload(alloc);
+        break;
+    case StorageKind::FuncHandle:
+        ::new (&func_) FuncHandlePayload(alloc);
+        break;
+    }
+}
+
+HeapObject *HeapObject::create(StorageKind k, ValueType t, keel::Allocator *alloc)
 {
     keel::Allocator *a = alloc ? alloc : keel::default_allocator();
     void *mem = a->try_alloc_bytes(sizeof(HeapObject), alignof(HeapObject));
     if (!mem)
         throwOutOfMemory(sizeof(HeapObject));
-    return ::new (mem) HeapObject(a);
+    return ::new (mem) HeapObject(k, t, a);
 }
 
 void HeapObject::destroy(HeapObject *h) noexcept
@@ -28,61 +55,85 @@ void HeapObject::destroy(HeapObject *h) noexcept
 
 HeapObject::~HeapObject() noexcept
 {
-    if (buffer) {
-        if (buffer->release())
-            DataBuffer::destroy(buffer);
-    }
-    allocDelete(cellData);
-    allocDelete(structArray);
-    allocDelete(fieldOrder);
-    allocDelete(funcName);
-    allocDelete(funcSource);
-    allocDelete(objClass);
-    if (sparseData) {
-        destroySparseData(sparseData, alloc);
-        sparseData = nullptr;
+    switch (kind) {
+    case StorageKind::Dense:
+        if (dense_.buffer) {
+            if (dense_.buffer->release())
+                DataBuffer::destroy(dense_.buffer);
+            dense_.buffer = nullptr;
+        }
+        dense_.~DensePayload();
+        break;
+    case StorageKind::Sparse:
+        if (sparse_.data) {
+            destroySparseData(sparse_.data, alloc);
+            sparse_.data = nullptr;
+        }
+        sparse_.~SparsePayload();
+        break;
+    case StorageKind::Cell:
+        cells_.~CellPayload();
+        break;
+    case StorageKind::Struct:
+        structs_.~StructPayload();
+        break;
+    case StorageKind::Object:
+        object_.~ObjectPayload();
+        break;
+    case StorageKind::FuncHandle:
+        func_.~FuncHandlePayload();
+        break;
     }
 }
 
 HeapObject *HeapObject::clone() const
 {
     keel::Allocator *ca = alloc ? alloc : keel::default_allocator();
-    HeapGuard h(HeapObject::create(ca));
-    h->type = type;
+    HeapGuard h(HeapObject::create(kind, type, ca));
     h->dims = dims;
-    if (buffer) {
-        const keel::usize es = elementSize(type);
-        const keel::usize copyBytes =
-            (es > 0) ? keel::min(dims.numel() * es, buffer->bytes()) : buffer->bytes();
-        if (copyBytes > 0) {
-            h->buffer = DataBuffer::create(copyBytes, ca);
-            keel::mem_copy(h->buffer->data(), buffer->data(), copyBytes);
+    switch (kind) {
+    case StorageKind::Dense:
+        if (dense_.buffer) {
+            const keel::usize es = elementSize(type);
+            const keel::usize copyBytes =
+                (es > 0) ? keel::min(dims.numel() * es, dense_.buffer->bytes()) : dense_.buffer->bytes();
+            if (copyBytes > 0) {
+                h->dense_.buffer = DataBuffer::create(copyBytes, ca);
+                keel::mem_copy(h->dense_.buffer->data(), dense_.buffer->data(), copyBytes);
+            }
         }
-    }
-    if (cellData)
-        h->cellData = h->allocNew<keel::Array<Value>>(cellData->clone(ca));
-    if (structArray)
-        h->structArray = h->allocNew<keel::Array<keel::HashMap<keel::String, Value>>>(structArray->clone(ca));
-    if (fieldOrder)
-        h->fieldOrder = h->allocNew<keel::Array<keel::String>>(fieldOrder->clone(ca));
-    if (funcName)
-        h->funcName = h->allocNew<keel::String>(funcName->clone(ca));
-    if (funcSource)
-        h->funcSource = h->allocNew<keel::String>(funcSource->clone(ca));
-    if (objClass) {
-        h->objClass = h->allocNew<keel::String>(objClass->clone(ca));
-        h->objIsHandle = objIsHandle;
-        h->objMeta = (objIsHandle || !objMeta) ? objMeta : objMeta->clone(ca);
-        h->objStates.reserve(objStates.size());
-        for (const auto &st : objStates) {
-            if (objIsHandle || !st)
-                h->objStates.push_back(st);
+        break;
+    case StorageKind::Sparse:
+        if (sparse_.data)
+            h->sparse_.data = cloneSparseData(sparse_.data, ca);
+        break;
+    case StorageKind::Cell:
+        h->cells_.items = cells_.items.clone(ca);
+        break;
+    case StorageKind::Struct:
+        h->structs_.elems = structs_.elems.clone(ca);
+        h->structs_.fieldOrder = structs_.fieldOrder.clone(ca);
+        break;
+    case StorageKind::Object:
+        h->object_.className = object_.className.clone(ca);
+        h->object_.isHandle = object_.isHandle;
+        h->object_.meta = (object_.isHandle || !object_.meta)
+                              ? object_.meta
+                              : object_.meta->clone(ca);
+        h->object_.states.reserve(object_.states.size());
+        for (const auto &st : object_.states) {
+            if (object_.isHandle || !st)
+                h->object_.states.push_back(st);
             else
-                h->objStates.push_back(st->deepCopy(ca));
+                h->object_.states.push_back(st->deepCopy(ca));
         }
+        break;
+    case StorageKind::FuncHandle:
+        h->func_.name = func_.name.clone(ca);
+        h->func_.source = func_.source.clone(ca);
+        h->func_.captures = func_.captures.clone(ca);
+        break;
     }
-    if (sparseData)
-        h->sparseData = cloneSparseData(sparseData, ca);
     return h.release();
 }
 
@@ -129,8 +180,8 @@ void findUnreachableHandleCycles(ObjectState *liveHead,
         if (!vp || !vp->isHeap())
             continue;
         const HeapObject *h = vp->heap_;
-        if (h->type != ValueType::CELL && h->type != ValueType::CSL
-            && h->type != ValueType::STRUCT && h->type != ValueType::OBJECT) {
+        if (h->kind != StorageKind::Cell && h->kind != StorageKind::Struct
+            && h->kind != StorageKind::Object && h->kind != StorageKind::FuncHandle) {
             continue;
         }
         keel::i32 *hRef = heapTrialRef.get(h);
@@ -140,16 +191,23 @@ void findUnreachableHandleCycles(ObjectState *liveHead,
         if (--(*hRef) != 0)
             continue;
 
-        if ((h->type == ValueType::CELL || h->type == ValueType::CSL) && h->cellData) {
-            for (const Value &elem : *h->cellData)
+        switch (h->kind) {
+        case StorageKind::Cell:
+            for (const Value &elem : h->cells().items)
                 workValues.push_back(&elem);
-        } else if (h->type == ValueType::STRUCT && h->structArray) {
-            for (const auto &fmap : *h->structArray) {
+            break;
+        case StorageKind::Struct:
+            for (const auto &fmap : h->structs().elems) {
                 for (auto entry : fmap)
                     workValues.push_back(&entry.value);
             }
-        } else if (h->type == ValueType::OBJECT) {
-            for (const auto &arc : h->objStates) {
+            break;
+        case StorageKind::FuncHandle:
+            for (const Value &cap : h->funcHandle().captures)
+                workValues.push_back(&cap);
+            break;
+        case StorageKind::Object:
+            for (const auto &arc : h->object().states) {
                 if (!arc)
                     continue;
                 ObjectState *st = arc.get();
@@ -161,10 +219,13 @@ void findUnreachableHandleCycles(ObjectState *liveHead,
                     stateArc.put(st, arc);
                 }
                 const keel::i32 rem = --(*sRef);
-                if (rem == 0 && !h->objIsHandle && !st->deleted) {
+                if (rem == 0 && !h->object().isHandle && !st->deleted) {
                     pushProps(st);
                 }
             }
+            break;
+        default:
+            break;
         }
     }
 
@@ -204,25 +265,35 @@ void findUnreachableHandleCycles(ObjectState *liveHead,
             if (!vp || !vp->isHeap())
                 continue;
             const HeapObject *h = vp->heap_;
-            if (h->type != ValueType::CELL && h->type != ValueType::CSL
-                && h->type != ValueType::STRUCT && h->type != ValueType::OBJECT) {
+            if (h->kind != StorageKind::Cell && h->kind != StorageKind::Struct
+                && h->kind != StorageKind::Object && h->kind != StorageKind::FuncHandle) {
                 continue;
             }
             if (!visitedHeaps.insert(h))
                 continue;
-            if ((h->type == ValueType::CELL || h->type == ValueType::CSL) && h->cellData) {
-                for (const Value &elem : *h->cellData)
+            switch (h->kind) {
+            case StorageKind::Cell:
+                for (const Value &elem : h->cells().items)
                     workValues.push_back(&elem);
-            } else if (h->type == ValueType::STRUCT && h->structArray) {
-                for (const auto &fmap : *h->structArray) {
+                break;
+            case StorageKind::Struct:
+                for (const auto &fmap : h->structs().elems) {
                     for (auto entry : fmap)
                         workValues.push_back(&entry.value);
                 }
-            } else if (h->type == ValueType::OBJECT) {
-                for (const auto &arc : h->objStates) {
+                break;
+            case StorageKind::FuncHandle:
+                for (const Value &cap : h->funcHandle().captures)
+                    workValues.push_back(&cap);
+                break;
+            case StorageKind::Object:
+                for (const auto &arc : h->object().states) {
                     if (arc && rescuedStates.insert(arc.get()))
                         rescueStack.push_back(arc.get());
                 }
+                break;
+            default:
+                break;
             }
         }
     }

@@ -32,8 +32,8 @@ auto withSparseDouble(const Value &v, keel::Allocator *scratchAlloc, Fn &&fn)
 {
     if (v.isSparse()) {
         const SparseData *sd = SparseValueAccess::constData(v);
-        if (!sd->isLogical && !sd->isComplex)
-            return fn(sd->d);
+        if (!sd->isLogical() && !sd->isComplex())
+            return fn(sd->doubleMat());
     }
     return fn(SparseValueAccess::asDouble(v, scratchAlloc));
 }
@@ -43,8 +43,8 @@ auto withSparseComplex(const Value &v, keel::Allocator *scratchAlloc, Fn &&fn)
 {
     if (v.isSparse()) {
         const SparseData *sd = SparseValueAccess::constData(v);
-        if (sd->isComplex)
-            return fn(sd->c);
+        if (sd->isComplex())
+            return fn(sd->complexMat());
     }
     return fn(SparseValueAccess::asComplex(v, scratchAlloc));
 }
@@ -53,9 +53,9 @@ template <typename Fn>
 auto withSparseAny(const Value &v, Fn &&fn)
 {
     const SparseData *sd = SparseValueAccess::constData(v);
-    if (sd->isLogical) return fn(sd->l);
-    if (sd->isComplex) return fn(sd->c);
-    return fn(sd->d);
+    if (sd->isLogical()) return fn(sd->logicalMat());
+    if (sd->isComplex()) return fn(sd->complexMat());
+    return fn(sd->doubleMat());
 }
 
 Value wrapKeelSparse(keel::sparse::SparseMatrix<keel::u8> m, keel::Allocator *a)
@@ -302,7 +302,7 @@ Value sparseIchol(const Value &A, const Value &opts, keel::Allocator *alloc)
         return wrapKeelSparse(keel::move(*res), a);
     };
     if (A.isComplex())
-        return runIchol(SparseValueAccess::constData(A)->c);
+        return runIchol(SparseValueAccess::constData(A)->complexMat());
     keel::ArenaTemp scratch = keel::get_scratch(a);
     return withSparseDouble(A, scratch.allocator(), runIchol);
 }

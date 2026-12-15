@@ -4,16 +4,131 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 
+#include <new>
+
 namespace numkit {
 
+enum class SparseKind : keel::u8 { Double = 0, Complex, Logical };
+
 struct SparseData {
-    bool isLogical = false;
-    bool isComplex = false;
-    bool isSingle  = false;
-    keel::usize nzmax = 0;
-    keel::sparse::SparseMatrix<keel::f64> d;
-    keel::sparse::SparseMatrix<keel::c64> c;
-    keel::sparse::SparseMatrix<keel::u8> l;
+    bool isSingle = false;
+    keel::usize nzmax = 0u;
+
+    explicit SparseData(keel::sparse::SparseMatrix<keel::f64> mat,
+                        keel::usize cap = 0u, bool single = false) noexcept
+        : isSingle(single)
+        , nzmax(cap)
+        , kind_(SparseKind::Double)
+        , d_(keel::move(mat))
+    {}
+
+    explicit SparseData(keel::sparse::SparseMatrix<keel::c64> mat,
+                        keel::usize cap = 0u, bool single = false) noexcept
+        : isSingle(single)
+        , nzmax(cap)
+        , kind_(SparseKind::Complex)
+        , c_(keel::move(mat))
+    {}
+
+    explicit SparseData(keel::sparse::SparseMatrix<keel::u8> mat,
+                        keel::usize cap = 0u) noexcept
+        : isSingle(false)
+        , nzmax(cap)
+        , kind_(SparseKind::Logical)
+        , l_(keel::move(mat))
+    {}
+
+    SparseData(const SparseData &) = delete;
+    SparseData &operator=(const SparseData &) = delete;
+
+    SparseData(SparseData &&o) noexcept
+        : isSingle(o.isSingle)
+        , nzmax(o.nzmax)
+        , kind_(o.kind_)
+    {
+        switch (kind_) {
+        case SparseKind::Double:  ::new (&d_) keel::sparse::SparseMatrix<keel::f64>(keel::move(o.d_)); break;
+        case SparseKind::Complex: ::new (&c_) keel::sparse::SparseMatrix<keel::c64>(keel::move(o.c_)); break;
+        case SparseKind::Logical: ::new (&l_) keel::sparse::SparseMatrix<keel::u8>(keel::move(o.l_));  break;
+        }
+    }
+
+    SparseData &operator=(SparseData &&o) noexcept
+    {
+        if (this != &o) {
+            destroyActive();
+            isSingle = o.isSingle;
+            nzmax = o.nzmax;
+            kind_ = o.kind_;
+            switch (kind_) {
+            case SparseKind::Double:  ::new (&d_) keel::sparse::SparseMatrix<keel::f64>(keel::move(o.d_)); break;
+            case SparseKind::Complex: ::new (&c_) keel::sparse::SparseMatrix<keel::c64>(keel::move(o.c_)); break;
+            case SparseKind::Logical: ::new (&l_) keel::sparse::SparseMatrix<keel::u8>(keel::move(o.l_));  break;
+            }
+        }
+        return *this;
+    }
+
+    ~SparseData() noexcept { destroyActive(); }
+
+    [[nodiscard]] SparseKind kind() const noexcept { return kind_; }
+    [[nodiscard]] bool isDouble() const noexcept { return kind_ == SparseKind::Double; }
+    [[nodiscard]] bool isComplex() const noexcept { return kind_ == SparseKind::Complex; }
+    [[nodiscard]] bool isLogical() const noexcept { return kind_ == SparseKind::Logical; }
+
+    [[nodiscard]] keel::usize rows() const noexcept
+    {
+        switch (kind_) {
+        case SparseKind::Double:  return d_.rows;
+        case SparseKind::Complex: return c_.rows;
+        case SparseKind::Logical: return l_.rows;
+        }
+        return 0u;
+    }
+
+    [[nodiscard]] keel::usize cols() const noexcept
+    {
+        switch (kind_) {
+        case SparseKind::Double:  return d_.cols;
+        case SparseKind::Complex: return c_.cols;
+        case SparseKind::Logical: return l_.cols;
+        }
+        return 0u;
+    }
+
+    [[nodiscard]] keel::usize nnz() const noexcept
+    {
+        switch (kind_) {
+        case SparseKind::Double:  return d_.nnz();
+        case SparseKind::Complex: return c_.nnz();
+        case SparseKind::Logical: return l_.nnz();
+        }
+        return 0u;
+    }
+
+    [[nodiscard]] const keel::sparse::SparseMatrix<keel::f64> &doubleMat() const noexcept { return d_; }
+    [[nodiscard]] keel::sparse::SparseMatrix<keel::f64> &doubleMatMut() noexcept { return d_; }
+    [[nodiscard]] const keel::sparse::SparseMatrix<keel::c64> &complexMat() const noexcept { return c_; }
+    [[nodiscard]] keel::sparse::SparseMatrix<keel::c64> &complexMatMut() noexcept { return c_; }
+    [[nodiscard]] const keel::sparse::SparseMatrix<keel::u8> &logicalMat() const noexcept { return l_; }
+    [[nodiscard]] keel::sparse::SparseMatrix<keel::u8> &logicalMatMut() noexcept { return l_; }
+
+private:
+    void destroyActive() noexcept
+    {
+        switch (kind_) {
+        case SparseKind::Double:  d_.~SparseMatrix(); break;
+        case SparseKind::Complex: c_.~SparseMatrix(); break;
+        case SparseKind::Logical: l_.~SparseMatrix(); break;
+        }
+    }
+
+    SparseKind kind_ = SparseKind::Double;
+    union {
+        keel::sparse::SparseMatrix<keel::f64> d_;
+        keel::sparse::SparseMatrix<keel::c64> c_;
+        keel::sparse::SparseMatrix<keel::u8> l_;
+    };
 };
 
 struct SparseValueAccess {

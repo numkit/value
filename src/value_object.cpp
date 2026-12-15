@@ -64,12 +64,11 @@ Value Value::concatObjects(const Value *elems, keel::usize count, bool vertical,
             }
         }
     }
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::OBJECT;
-    h->objClass = h->allocNew<keel::String>(clsName, h->alloc);
-    h->objIsHandle = handle;
+    HeapGuard h(HeapObject::create(StorageKind::Object, ValueType::OBJECT, mr));
+    h->object().className = keel::String(clsName, h->alloc);
+    h->object().isHandle = handle;
     auto pushState = [&](const keel::Arc<ObjectState> &st) {
-        h->objStates.push_back((handle || !st) ? st : st->deepCopy(mr));
+        h->object().states.push_back((handle || !st) ? st : st->deepCopy(mr));
     };
     // Gather the non-empty object operands (column-major storage + dims).
     keel::usize promIdx = 0;
@@ -92,7 +91,7 @@ Value Value::concatObjects(const Value *elems, keel::usize count, bool vertical,
                 throw numkit::Error(
                     "Dimensions of arrays being concatenated are not consistent");
             cols += o->heap_->dims.cols();
-            for (const auto &st : o->heap_->objStates)
+            for (const auto &st : o->heap_->object().states)
                 pushState(st);
         }
         h->dims = Dims(rows, cols);
@@ -111,7 +110,7 @@ Value Value::concatObjects(const Value *elems, keel::usize count, bool vertical,
             for (const Value *o : ops) {
                 keel::usize orow = o->heap_->dims.rows();
                 for (keel::usize r = 0; r < orow; ++r)
-                    pushState(o->heap_->objStates[j * orow + r]);
+                    pushState(o->heap_->object().states[j * orow + r]);
             }
         h->dims = Dims(rows, cols);
     }
@@ -123,8 +122,8 @@ Value Value::concatObjects(const Value *elems, keel::usize count, bool vertical,
 
 keel::StringRef Value::objectClassNameRef() const
 {
-    if (isObject() && heap_->objClass)
-        return heap_->objClass->as_ref();
+    if (isObject())
+        return heap_->object().className.as_ref();
     return {};
 }
 keel::String Value::objectClassName(keel::Allocator *alloc) const
@@ -133,51 +132,54 @@ keel::String Value::objectClassName(keel::Allocator *alloc) const
 }
 bool Value::objectIsHandle() const
 {
-    return isObject() && heap_->objIsHandle;
+    return isObject() && heap_->object().isHandle;
 }
 keel::usize Value::objectCount() const
 {
-    return isObject() ? heap_->objStates.size() : 0;
+    return isObject() ? heap_->object().states.size() : 0;
 }
 const ObjectState *Value::objectStateConst() const
 {
-    return (isObject() && !heap_->objStates.empty()) ? heap_->objStates.front().get()
-                                                     : nullptr;
+    return (isObject() && !heap_->object().states.empty())
+        ? heap_->object().states.front().get()
+        : nullptr;
 }
 ObjectState *Value::objectStateMut()
 {
-    if (!isObject() || heap_->objStates.empty())
+    if (!isObject() || heap_->object().states.empty())
         return nullptr;
     detach(); // COW: applies the value/handle clone rule before mutation
-    return heap_->objStates.front().get();
+    return heap_->object().states.front().get();
 }
 const ObjectState *Value::objectStateAt(keel::usize i) const
 {
-    return (isObject() && i < heap_->objStates.size()) ? heap_->objStates[i].get()
-                                                       : nullptr;
+    return (isObject() && i < heap_->object().states.size())
+        ? heap_->object().states[i].get()
+        : nullptr;
 }
 ObjectState *Value::objectStateMutAt(keel::usize i)
 {
-    if (!isObject() || i >= heap_->objStates.size())
+    if (!isObject() || i >= heap_->object().states.size())
         return nullptr;
     detach(); // COW before mutation (value/handle rule applies per element)
-    return heap_->objStates[i].get();
+    return heap_->object().states[i].get();
 }
 keel::Arc<ObjectState> Value::objectStateArcAt(keel::usize i) const
 {
-    return (isObject() && i < heap_->objStates.size()) ? heap_->objStates[i]
-                                                       : keel::Arc<ObjectState>{};
+    return (isObject() && i < heap_->object().states.size())
+        ? heap_->object().states[i]
+        : keel::Arc<ObjectState>{};
 }
 void Value::setObjectMeta(keel::Arc<NativePayload> meta)
 {
     if (!isObject())
         return;
     detach();
-    heap_->objMeta = keel::move(meta);
+    heap_->object().meta = keel::move(meta);
 }
 const NativePayload *Value::objectMetaConst() const noexcept
 {
-    return (isObject() && heap_->objMeta) ? heap_->objMeta.get() : nullptr;
+    return (isObject() && heap_->object().meta) ? heap_->object().meta.get() : nullptr;
 }
 
 Value Value::objectGather(const keel::usize *srcLinear, const Dims &resultDims,
@@ -187,24 +189,25 @@ Value Value::objectGather(const keel::usize *srcLinear, const Dims &resultDims,
         return Value();
     if (!mr)
         mr = heap_->alloc ? heap_->alloc : keel::default_allocator();
-    const bool handle = heap_->objIsHandle;
+    const bool handle = heap_->object().isHandle;
     const keel::usize n = resultDims.numel();
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::OBJECT;
-    h->objClass = h->allocNew<keel::String>(heap_->objClass ? heap_->objClass->as_ref() : keel::StringRef{}, h->alloc);
-    h->objIsHandle = handle;
-    h->objMeta = (handle || !heap_->objMeta) ? heap_->objMeta : heap_->objMeta->clone(mr);
+    HeapGuard h(HeapObject::create(StorageKind::Object, ValueType::OBJECT, mr));
+    h->object().className = keel::String(heap_->object().className.as_ref(), h->alloc);
+    h->object().isHandle = handle;
+    h->object().meta = (handle || !heap_->object().meta)
+        ? heap_->object().meta
+        : heap_->object().meta->clone(mr);
     h->dims = resultDims;
-    h->objStates.reserve(n);
+    h->object().states.reserve(n);
     keel::StringRef gatheredConcrete;
     bool allConcrete = (n > 0);
     for (keel::usize k = 0; k < n; ++k) {
         keel::usize s = srcLinear[k];
-        if (s >= heap_->objStates.size())
+        if (s >= heap_->object().states.size())
             throw numkit::Error("Index exceeds the number of array elements.");
-        const auto &src = heap_->objStates[s];
+        const auto &src = heap_->object().states[s];
         // value class → independent copy (safe to mutate); handle → alias.
-        h->objStates.push_back((handle || !src) ? src : src->deepCopy(mr));
+        h->object().states.push_back((handle || !src) ? src : src->deepCopy(mr));
         if (allConcrete) {
             const keel::StringRef cc = (src && src->native) ? src->native->concreteClassName() : keel::StringRef{};
             if (cc.empty()) {
@@ -217,7 +220,7 @@ Value Value::objectGather(const keel::usize *srcLinear, const Dims &resultDims,
         }
     }
     if (allConcrete && !gatheredConcrete.empty())
-        *h->objClass = keel::String(gatheredConcrete, h->alloc);
+        h->object().className = keel::String(gatheredConcrete, h->alloc);
     Value out;
     out.heap_ = h.release();
     return out;
@@ -239,7 +242,7 @@ Value Value::objectReshape(const Dims &newDims, keel::Allocator *mr) const
     if (!isObject())
         return Value();
     // Identity gather (column-major order preserved) into the new shape.
-    const keel::usize n = heap_->objStates.size();
+    const keel::usize n = heap_->object().states.size();
     keel::SmallArray<keel::usize, 32> idx(n, mr ? mr : keel::default_allocator());
     for (keel::usize i = 0; i < n; ++i)
         idx[i] = i;
@@ -276,13 +279,14 @@ Value Value::objectConcatN(const Value *parts, keel::usize count, const Dims &ou
             }
         }
     }
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::OBJECT;
-    h->objClass = h->allocNew<keel::String>(clsName, h->alloc);
-    h->objIsHandle = handle;
+    HeapGuard h(HeapObject::create(StorageKind::Object, ValueType::OBJECT, mr));
+    h->object().className = keel::String(clsName, h->alloc);
+    h->object().isHandle = handle;
     for (keel::usize i = 0; i < count; ++i) {
-        if (parts[i].isObject() && parts[i].heap_->objMeta) {
-            h->objMeta = (handle) ? parts[i].heap_->objMeta : parts[i].heap_->objMeta->clone(mr);
+        if (parts[i].isObject() && parts[i].heap_->object().meta) {
+            h->object().meta = (handle)
+                ? parts[i].heap_->object().meta
+                : parts[i].heap_->object().meta->clone(mr);
             break;
         }
     }
@@ -290,8 +294,8 @@ Value Value::objectConcatN(const Value *parts, keel::usize count, const Dims &ou
     for (keel::usize i = 0; i < count; ++i) {
         if (!parts[i].isObject())
             continue;
-        for (const auto &st : parts[i].heap_->objStates)
-            h->objStates.push_back((handle || !st) ? st : st->deepCopy(mr));
+        for (const auto &st : parts[i].heap_->object().states)
+            h->object().states.push_back((handle || !st) ? st : st->deepCopy(mr));
     }
     Value out;
     out.heap_ = h.release();
@@ -318,13 +322,12 @@ void Value::objectEnsureArrayLike(const Value &proto, keel::Allocator *mr)
     if (isObject())
         return;
     const keel::StringRef protoCls = proto.objectClassNameRef();
-    HeapGuard h(HeapObject::create(mr));
-    h->type = ValueType::OBJECT;
-    h->objClass = h->allocNew<keel::String>(protoCls, h->alloc);
-    h->objIsHandle = proto.objectIsHandle();
-    h->objMeta = (h->objIsHandle || !proto.heap_->objMeta)
-        ? proto.heap_->objMeta
-        : proto.heap_->objMeta->clone(mr);
+    HeapGuard h(HeapObject::create(StorageKind::Object, ValueType::OBJECT, mr));
+    h->object().className = keel::String(protoCls, h->alloc);
+    h->object().isHandle = proto.objectIsHandle();
+    h->object().meta = (h->object().isHandle || !proto.heap_->object().meta)
+        ? proto.heap_->object().meta
+        : proto.heap_->object().meta->clone(mr);
     h->dims = Dims(keel::usize{0}, keel::usize{0}); // 0×0; `{0,0}` would pick the ptr ctor
     Value fresh;
     fresh.heap_ = h.release();
@@ -341,10 +344,11 @@ void Value::objectAssignLinear(keel::ArrayRef<keel::usize> pos, const Value &rhs
                                                : keel::default_allocator());
     objectEnsureArrayLike(rhs, mr);
     detach(); // HeapObject-level COW before in-place growth/store
-    const bool handle = heap_->objIsHandle;
+    const bool handle = heap_->object().isHandle;
     auto sharedOf = [](const Value &v) -> keel::Arc<ObjectState> {
-        return (v.isObject() && !v.heap_->objStates.empty()) ? v.heap_->objStates.front()
-                                                             : keel::Arc<ObjectState>{};
+        return (v.isObject() && !v.heap_->object().states.empty())
+            ? v.heap_->object().states.front()
+            : keel::Arc<ObjectState>{};
     };
     auto indep = [&](const keel::Arc<ObjectState> &s) {
         return s ? s->deepCopy(mr) : s; // independent default for gaps
@@ -357,14 +361,14 @@ void Value::objectAssignLinear(keel::ArrayRef<keel::usize> pos, const Value &rhs
             "Unable to perform assignment because the left and right sides have a "
             "different number of elements.");
     auto rhsSlot = [&](keel::usize k) -> keel::Arc<ObjectState> {
-        const auto &sp = rhs.heap_->objStates[broadcast ? 0 : k];
+        const auto &sp = rhs.heap_->object().states[broadcast ? 0 : k];
         return handle ? sp : (sp ? sp->deepCopy(mr) : sp); // alias vs deep copy
     };
 
     keel::usize maxPos = 0;
     for (keel::usize p : pos)
         maxPos = keel::max(maxPos, p + 1);
-    auto &states = heap_->objStates;
+    auto &states = heap_->object().states;
     if (maxPos > states.size()) {
         // Out-of-bounds linear growth is only defined for a vector (or empty);
         // growing a proper matrix via a single linear index is ambiguous.
@@ -392,10 +396,11 @@ void Value::objectAssignND(keel::ArrayRef<keel::Array<keel::usize>> perDim,
                                                : keel::default_allocator());
     objectEnsureArrayLike(rhs, mr);
     detach();
-    const bool handle = heap_->objIsHandle;
+    const bool handle = heap_->object().isHandle;
     auto sharedOf = [](const Value &v) -> keel::Arc<ObjectState> {
-        return (v.isObject() && !v.heap_->objStates.empty()) ? v.heap_->objStates.front()
-                                                             : keel::Arc<ObjectState>{};
+        return (v.isObject() && !v.heap_->object().states.empty())
+            ? v.heap_->object().states.front()
+            : keel::Arc<ObjectState>{};
     };
     auto indep = [&](const keel::Arc<ObjectState> &s) {
         return s ? s->deepCopy(mr) : s;
@@ -424,7 +429,7 @@ void Value::objectAssignND(keel::ArrayRef<keel::Array<keel::usize>> perDim,
             "Unable to perform assignment because the left and right sides have a "
             "different number of elements.");
     auto rhsSlot = [&](keel::usize k) -> keel::Arc<ObjectState> {
-        const auto &sp = rhs.heap_->objStates[broadcast ? 0 : k];
+        const auto &sp = rhs.heap_->object().states[broadcast ? 0 : k];
         return handle ? sp : (sp ? sp->deepCopy(mr) : sp);
     };
 
@@ -439,14 +444,14 @@ void Value::objectAssignND(keel::ArrayRef<keel::Array<keel::usize>> perDim,
         keel::usize newStr[Dims::kMaxRank];
         computeStridesColMajor(heap_->dims, oldStr);
         computeStridesColMajor(newDims, newStr);
-        const keel::usize oldN = heap_->objStates.size();
+        const keel::usize oldN = heap_->object().states.size();
         for (keel::usize k = 0; k < oldN; ++k) {
             keel::usize newLin = 0;
             for (keel::i32 d = 0; d < curNd; ++d)
                 newLin += ((k / oldStr[d]) % heap_->dims.dim(d)) * newStr[d];
-            neu[newLin] = keel::move(heap_->objStates[k]);
+            neu[newLin] = keel::move(heap_->object().states[k]);
         }
-        heap_->objStates = keel::move(neu);
+        heap_->object().states = keel::move(neu);
         heap_->dims = newDims;
     }
 
@@ -465,7 +470,7 @@ void Value::objectAssignND(keel::ArrayRef<keel::Array<keel::usize>> perDim,
         keel::usize lin = 0;
         for (keel::i32 d = 0; d < pnd; ++d)
             lin += perDim[keel::as<keel::usize>(d)][coords[keel::as<keel::usize>(d)]] * str[d];
-        heap_->objStates[lin] = rhsSlot(k++);
+        heap_->object().states[lin] = rhsSlot(k++);
     } while (incrementCoords(coords.data(), iter));
 }
 

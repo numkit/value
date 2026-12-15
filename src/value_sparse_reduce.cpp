@@ -18,8 +18,8 @@ auto withSparseDouble(const Value &v, keel::Allocator *scratchAlloc, Fn &&fn)
 {
     if (v.isSparse()) {
         const SparseData *sd = SparseValueAccess::constData(v);
-        if (!sd->isLogical && !sd->isComplex)
-            return fn(sd->d);
+        if (!sd->isLogical() && !sd->isComplex())
+            return fn(sd->doubleMat());
     }
     return fn(SparseValueAccess::asDouble(v, scratchAlloc));
 }
@@ -29,8 +29,8 @@ auto withSparseComplex(const Value &v, keel::Allocator *scratchAlloc, Fn &&fn)
 {
     if (v.isSparse()) {
         const SparseData *sd = SparseValueAccess::constData(v);
-        if (sd->isComplex)
-            return fn(sd->c);
+        if (sd->isComplex())
+            return fn(sd->complexMat());
     }
     return fn(SparseValueAccess::asComplex(v, scratchAlloc));
 }
@@ -40,8 +40,8 @@ auto withSparseLogical(const Value &v, keel::Allocator *scratchAlloc, Fn &&fn)
 {
     if (v.isSparse()) {
         const SparseData *sd = SparseValueAccess::constData(v);
-        if (sd->isLogical)
-            return fn(sd->l);
+        if (sd->isLogical())
+            return fn(sd->logicalMat());
     }
     return fn(SparseValueAccess::asLogical(v, scratchAlloc));
 }
@@ -51,9 +51,9 @@ auto withSparseAny(const Value &v, keel::Allocator *scratchAlloc, Fn &&fn)
 {
     if (v.isSparse()) {
         const SparseData *sd = SparseValueAccess::constData(v);
-        if (sd->isLogical) return fn(sd->l);
-        if (sd->isComplex) return fn(sd->c);
-        return fn(sd->d);
+        if (sd->isLogical()) return fn(sd->logicalMat());
+        if (sd->isComplex()) return fn(sd->complexMat());
+        return fn(sd->doubleMat());
     }
     if (v.isComplex()) return fn(SparseValueAccess::asComplex(v, scratchAlloc));
     return fn(SparseValueAccess::asDouble(v, scratchAlloc));
@@ -357,17 +357,17 @@ Value sparseUnary(const Value &v, SparseUnaryOp op, keel::Allocator *alloc)
         keel::fill_n(dst, v.numel(), keel::u8{1});
         const keel::usize m = v.dims().rows(), cols = v.dims().cols();
         const SparseData *sd = SparseValueAccess::constData(v);
-        if (sd->isLogical) {
+        if (sd->isLogical()) {
             for (keel::usize j = 0; j < cols; ++j)
-                for (keel::i64 p = sd->l.col_ptr[j]; p < sd->l.col_ptr[j + 1u]; ++p)
-                    if (sd->l.values[keel::as<keel::usize>(p)] != 0)
-                        dst[j * m + keel::as<keel::usize>(sd->l.row_idx[keel::as<keel::usize>(p)])] = 0;
+                for (keel::i64 p = sd->logicalMat().col_ptr[j]; p < sd->logicalMat().col_ptr[j + 1u]; ++p)
+                    if (sd->logicalMat().values[keel::as<keel::usize>(p)] != 0)
+                        dst[j * m + keel::as<keel::usize>(sd->logicalMat().row_idx[keel::as<keel::usize>(p)])] = 0;
         } else {
             for (keel::usize j = 0; j < cols; ++j)
-                for (keel::i64 p = sd->d.col_ptr[j]; p < sd->d.col_ptr[j + 1u]; ++p) {
-                    keel::f64 d = sd->d.values[keel::as<keel::usize>(p)];
+                for (keel::i64 p = sd->doubleMat().col_ptr[j]; p < sd->doubleMat().col_ptr[j + 1u]; ++p) {
+                    keel::f64 d = sd->doubleMat().values[keel::as<keel::usize>(p)];
                     if (keel::is_nan(d)) throw Error("NaN values cannot be converted to logicals.");
-                    if (d != 0.0) dst[j * m + keel::as<keel::usize>(sd->d.row_idx[keel::as<keel::usize>(p)])] = 0;
+                    if (d != 0.0) dst[j * m + keel::as<keel::usize>(sd->doubleMat().row_idx[keel::as<keel::usize>(p)])] = 0;
                 }
         }
         return out;

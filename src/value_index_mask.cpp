@@ -173,19 +173,17 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
     }
     case ValueType::STRUCT: {
         auto result = Value::structArray(rr, cc, mr);
-        if (result.heap_->fieldOrder) {
-            if (heap_->fieldOrder && !heap_->fieldOrder->empty()) {
-                *result.heap_->fieldOrder = heap_->fieldOrder->clone(result.heap_->alloc);
-            } else {
-                auto fnms = fieldNamesInOrder();
-                *result.heap_->fieldOrder = fnms.clone(result.heap_->alloc);
-            }
+        if (!heap_->structs().fieldOrder.empty()) {
+            result.heap_->structs().fieldOrder = heap_->structs().fieldOrder.clone(result.heap_->alloc);
+        } else {
+            auto fnms = fieldNamesInOrder();
+            result.heap_->structs().fieldOrder = fnms.clone(result.heap_->alloc);
         }
         keel::usize k = 0;
         for (keel::usize i = 0; i < n; ++i) {
             if (mask[i]) {
-                const auto &src = (*heap_->structArray)[i];
-                (*result.heap_->structArray)[k++] = src.clone(result.heap_->alloc);
+                const auto &src = heap_->structs().elems[i];
+                result.heap_->structs().elems[k++] = src.clone(result.heap_->alloc);
             }
         }
         return result;

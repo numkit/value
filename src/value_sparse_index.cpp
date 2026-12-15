@@ -61,29 +61,29 @@ Value sparseReshape(const Value &v, keel::usize rows, keel::usize cols, keel::Al
                     0, 0, "reshape", "", "numkit:reshape:numelMismatch");
     const SparseData *sd = SparseValueAccess::constData(v);
     keel::Array<keel::i64> rIdx(a), cIdx(a);
-    if (sd->isLogical) {
+    if (sd->isLogical()) {
         keel::Array<keel::u8> vals(a);
         for (keel::usize j = 0; j < oldN; ++j) {
-            for (keel::i64 p = sd->l.col_ptr[j]; p < sd->l.col_ptr[j + 1u]; ++p) {
+            for (keel::i64 p = sd->logicalMat().col_ptr[j]; p < sd->logicalMat().col_ptr[j + 1u]; ++p) {
                 keel::usize pu = keel::as<keel::usize>(p);
-                keel::usize lin = j * oldM + keel::as<keel::usize>(sd->l.row_idx[pu]);
+                keel::usize lin = j * oldM + keel::as<keel::usize>(sd->logicalMat().row_idx[pu]);
                 rIdx.push_back(keel::as<keel::i64>(lin % rows));
                 cIdx.push_back(keel::as<keel::i64>(lin / rows));
-                vals.push_back(sd->l.values[pu]);
+                vals.push_back(sd->logicalMat().values[pu]);
             }
         }
         return SparseValueAccess::makeLogical(
             SparseValueAccess::triplets<keel::u8>(rows, cols, rIdx.as_ref(), cIdx.as_ref(), vals.as_ref(), a, "reshape"), 0u, a);
     }
-    if (sd->isComplex) {
+    if (sd->isComplex()) {
         keel::Array<keel::c64> vals(a);
         for (keel::usize j = 0; j < oldN; ++j) {
-            for (keel::i64 p = sd->c.col_ptr[j]; p < sd->c.col_ptr[j + 1u]; ++p) {
+            for (keel::i64 p = sd->complexMat().col_ptr[j]; p < sd->complexMat().col_ptr[j + 1u]; ++p) {
                 keel::usize pu = keel::as<keel::usize>(p);
-                keel::usize lin = j * oldM + keel::as<keel::usize>(sd->c.row_idx[pu]);
+                keel::usize lin = j * oldM + keel::as<keel::usize>(sd->complexMat().row_idx[pu]);
                 rIdx.push_back(keel::as<keel::i64>(lin % rows));
                 cIdx.push_back(keel::as<keel::i64>(lin / rows));
-                vals.push_back(sd->c.values[pu]);
+                vals.push_back(sd->complexMat().values[pu]);
             }
         }
         return SparseValueAccess::makeComplex(
@@ -91,12 +91,12 @@ Value sparseReshape(const Value &v, keel::usize rows, keel::usize cols, keel::Al
     }
     keel::Array<keel::f64> vals(a);
     for (keel::usize j = 0; j < oldN; ++j) {
-        for (keel::i64 p = sd->d.col_ptr[j]; p < sd->d.col_ptr[j + 1u]; ++p) {
+        for (keel::i64 p = sd->doubleMat().col_ptr[j]; p < sd->doubleMat().col_ptr[j + 1u]; ++p) {
             keel::usize pu = keel::as<keel::usize>(p);
-            keel::usize lin = j * oldM + keel::as<keel::usize>(sd->d.row_idx[pu]);
+            keel::usize lin = j * oldM + keel::as<keel::usize>(sd->doubleMat().row_idx[pu]);
             rIdx.push_back(keel::as<keel::i64>(lin % rows));
             cIdx.push_back(keel::as<keel::i64>(lin / rows));
-            vals.push_back(sd->d.values[pu]);
+            vals.push_back(sd->doubleMat().values[pu]);
         }
     }
     return SparseValueAccess::makeDouble(
@@ -178,7 +178,7 @@ Value sparseIndexGet1D(const Value &v, const keel::usize *indices, keel::usize c
             cv.push_back(val);
         }
     }
-    return SparseValueAccess::buildFromTripletArrays(outM, outN, sd->isLogical, sd->isComplex, ri, ci, cv, a);
+    return SparseValueAccess::buildFromTripletArrays(outM, outN, sd->isLogical(), sd->isComplex(), ri, ci, cv, a);
 }
 
 Value sparseIndexGet2D(const Value &v, const keel::usize *rowIdx, keel::usize nrows,
@@ -200,7 +200,7 @@ Value sparseIndexGet2D(const Value &v, const keel::usize *rowIdx, keel::usize nr
             }
         }
     }
-    return SparseValueAccess::buildFromTripletArrays(nrows, ncols, sd->isLogical, sd->isComplex, ri, ci, cv, a);
+    return SparseValueAccess::buildFromTripletArrays(nrows, ncols, sd->isLogical(), sd->isComplex(), ri, ci, cv, a);
 }
 
 void sparseIndexSet2D(Value &v, const keel::usize *rowIdx, keel::usize nrows,
@@ -210,8 +210,8 @@ void sparseIndexSet2D(Value &v, const keel::usize *rowIdx, keel::usize nrows,
     keel::Allocator *a = pickAlloc(alloc);
     const SparseData *sd = SparseValueAccess::constData(v);
     keel::usize m = v.dims().rows(), n = v.dims().cols();
-    bool hasComplex = sd->isComplex || rhs.isComplex();
-    bool allLogical = sd->isLogical && rhs.isLogical();
+    bool hasComplex = sd->isComplex() || rhs.isComplex();
+    bool allLogical = sd->isLogical() && rhs.isLogical();
     for (keel::usize i = 0; i < nrows; ++i) {
         keel::usize r = rowIdx ? rowIdx[i] : i;
         if (r >= m) m = r + 1u;
@@ -274,8 +274,8 @@ void sparseIndexSet1D(Value &v, const keel::usize *indices, keel::usize count, c
     keel::Allocator *a = pickAlloc(alloc);
     const SparseData *sd = SparseValueAccess::constData(v);
     keel::usize m = v.dims().rows(), n = v.dims().cols();
-    bool hasComplex = sd->isComplex || rhs.isComplex();
-    bool allLogical = sd->isLogical && rhs.isLogical();
+    bool hasComplex = sd->isComplex() || rhs.isComplex();
+    bool allLogical = sd->isLogical() && rhs.isLogical();
     const bool rhsScalar = rhs.isScalar();
     if (!rhsScalar && count != rhs.numel())
         throw Error("Unable to perform assignment because the left and right sides have a different number of elements.",

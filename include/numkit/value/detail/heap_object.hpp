@@ -4,6 +4,7 @@
 #include <numkit/value/detail/data_buffer.hpp>
 #include <numkit/value/dims.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
 
 #include <keel/array.h>
@@ -15,7 +16,6 @@
 
 namespace numkit {
 
-class Value;          // forward decl
 struct ObjectState;   // OBJECT instance state (see object.hpp); held by keel::Arc
 struct NativePayload; // Native builtin payload (see object.hpp); held by keel::Arc
 struct SparseData;    // CSC sparse storage (see sparse_ops.hpp); owned by HeapObject
@@ -23,82 +23,101 @@ struct SparseData;    // CSC sparse storage (see sparse_ops.hpp); owned by HeapO
 void destroySparseData(SparseData *sp, keel::Allocator *alloc) noexcept;
 SparseData *cloneSparseData(const SparseData *sp, keel::Allocator *alloc);
 
+/// Active storage representation held inside a `HeapObject` union.
+enum class StorageKind : keel::u8 {
+    Dense = 0,
+    Sparse,
+    Cell,       // ValueType::CELL, ValueType::STRING, ValueType::CSL
+    Struct,     // ValueType::STRUCT
+    Object,     // ValueType::OBJECT
+    FuncHandle, // ValueType::FUNC_HANDLE
+};
+
+struct DensePayload {
+    DataBuffer *buffer = nullptr;
+    keel::usize appendCapacity = 0u;
+};
+
+struct SparsePayload {
+    SparseData *data = nullptr;
+};
+
+struct CellPayload {
+    keel::Array<Value> items;
+    explicit CellPayload(keel::Allocator *a) noexcept : items(a) {}
+};
+
+struct StructPayload {
+    keel::Array<keel::HashMap<keel::String, Value>> elems;
+    keel::Array<keel::String> fieldOrder;
+    explicit StructPayload(keel::Allocator *a) noexcept : elems(a), fieldOrder(a) {}
+};
+
+struct ObjectPayload {
+    keel::String className;
+    keel::Array<keel::Arc<ObjectState>> states;
+    keel::Arc<NativePayload> meta;
+    bool isHandle = false;
+    explicit ObjectPayload(keel::Allocator *a) noexcept : className(a), states(a) {}
+};
+
+struct FuncHandlePayload {
+    keel::String name;
+    keel::String source;
+    keel::Array<Value> captures;
+    explicit FuncHandlePayload(keel::Allocator *a) noexcept
+        : name(a)
+        , source(a)
+        , captures(a)
+    {}
+};
+
 // ============================================================
-// HeapObject — ref-counted storage for non-scalar values
+// HeapObject — ref-counted discriminated union for non-scalar values
 //
-// Holds arrays, cells, structs, func handles, and class instances.
-// Shared via COW (copy-on-write) through refCount.
+// Holds dense buffers, sparse matrices, cells/strings/CSLs, structs,
+// class instances, or function handles with strict single-arm storage.
 // ============================================================
 struct HeapObject
 {
     detail::RefCount refCount{1};
     ValueType type = ValueType::EMPTY;
+    StorageKind kind = StorageKind::Dense;
     Dims dims;
-    keel::Allocator *alloc = nullptr;  // immutable after creation; outlives HeapObject
+    keel::Allocator *alloc = nullptr; // immutable after creation; outlives HeapObject
 
-    // Array data (DOUBLE, SINGLE, INT*, UINT*, LOGICAL, CHAR, COMPLEX)
-    DataBuffer *buffer = nullptr;
-
-    // Extended data — allocated only for CELL, STRING, CSL, STRUCT, FUNC_HANDLE.
-    // CELL / STRING / CSL element slots flow through `alloc` via `keel::Array<Value>`.
-    // STRUCT layout: array of structs (AoS). `structArray` holds `numel()` per-element
-    // field maps; a single struct has `structArray->size() == 1`.
-    keel::Array<Value> *cellData = nullptr;
-    keel::Array<keel::HashMap<keel::String, Value>> *structArray = nullptr;
-    // Insertion-order tracker for struct fields so fieldnames() preserves creation order.
-    keel::Array<keel::String> *fieldOrder = nullptr;
-    keel::String *funcName = nullptr;
-    // Reconstructed source text for anonymous-function handles (e.g. "@(x)x+1").
-    keel::String *funcSource = nullptr;
-
-    // OBJECT (class instance / array)
-    keel::String *objClass = nullptr;
-    keel::Array<keel::Arc<ObjectState>> objStates;
-    keel::Arc<NativePayload> objMeta;
-    bool objIsHandle = false;
-
-    // Capacity for appendScalar amortization
-    keel::usize appendCapacity = 0;
-
-    // Sparse matrix storage (populated when isSparse() is true)
-    SparseData *sparseData = nullptr;
-
-    explicit HeapObject(keel::Allocator *a = nullptr) noexcept
-        : alloc(a ? a : keel::default_allocator())
-        , objStates(alloc)
-    {}
+    HeapObject(StorageKind k, ValueType t, keel::Allocator *a = nullptr) noexcept;
     ~HeapObject() noexcept;
 
     HeapObject(const HeapObject &) = delete;
     HeapObject &operator=(const HeapObject &) = delete;
 
-    static HeapObject *create(keel::Allocator *alloc = nullptr);
+    static HeapObject *create(StorageKind k, ValueType t, keel::Allocator *alloc = nullptr);
+    static HeapObject *createDense(ValueType t, keel::Allocator *alloc = nullptr)
+    {
+        return create(StorageKind::Dense, t, alloc);
+    }
     static void destroy(HeapObject *h) noexcept;
 
-    template <typename T, typename... Args>
-    T *allocNew(Args &&...args)
+    [[nodiscard]] bool isDense() const noexcept { return kind == StorageKind::Dense; }
+    [[nodiscard]] bool isSparseStorage() const noexcept { return kind == StorageKind::Sparse; }
+    [[nodiscard]] DataBuffer *denseBufferOrNull() const noexcept
     {
-        keel::Allocator *a = alloc ? alloc : keel::default_allocator();
-        void *mem = a->try_alloc_bytes(sizeof(T), alignof(T));
-        if (!mem)
-            throwOutOfMemory(sizeof(T));
-        try {
-            return ::new (mem) T(keel::forward<Args>(args)...);
-        } catch (...) {
-            a->free_bytes(mem, sizeof(T), alignof(T));
-            throw;
-        }
+        return (kind == StorageKind::Dense) ? dense_.buffer : nullptr;
     }
 
-    template <typename T>
-    void allocDelete(T *p) noexcept
-    {
-        if (!p)
-            return;
-        keel::Allocator *a = alloc ? alloc : keel::default_allocator();
-        p->~T();
-        a->free_bytes(p, sizeof(T), alignof(T));
-    }
+    [[nodiscard]] DensePayload &dense() noexcept { return dense_; }
+    [[nodiscard]] const DensePayload &dense() const noexcept { return dense_; }
+    [[nodiscard]] SparsePayload &sparse() noexcept { return sparse_; }
+    [[nodiscard]] const SparsePayload &sparse() const noexcept { return sparse_; }
+    [[nodiscard]] CellPayload &cells() noexcept { return cells_; }
+    [[nodiscard]] const CellPayload &cells() const noexcept { return cells_; }
+    [[nodiscard]] StructPayload &structs() noexcept { return structs_; }
+    [[nodiscard]] const StructPayload &structs() const noexcept { return structs_; }
+    [[nodiscard]] ObjectPayload &object() noexcept { return object_; }
+    [[nodiscard]] const ObjectPayload &object() const noexcept { return object_; }
+    [[nodiscard]] FuncHandlePayload &funcHandle() noexcept { return func_; }
+    [[nodiscard]] const FuncHandlePayload &funcHandle() const noexcept { return func_; }
 
     void addRef() noexcept { detail::refInc(refCount); }
     bool release() noexcept { return detail::refDecIsZero(refCount); }
@@ -106,6 +125,16 @@ struct HeapObject
 
     // Deep clone for COW
     HeapObject *clone() const;
+
+private:
+    union {
+        DensePayload dense_;
+        SparsePayload sparse_;
+        CellPayload cells_;
+        StructPayload structs_;
+        ObjectPayload object_;
+        FuncHandlePayload func_;
+    };
 };
 
 class HeapGuard

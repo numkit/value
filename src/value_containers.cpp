@@ -4,10 +4,12 @@ namespace numkit {
 
 keel::StringRef Value::stringElemRef(keel::usize i) const
 {
-    if (!isHeap() || heap_->type != ValueType::STRING || !heap_->cellData
-        || i >= heap_->cellData->size() || !(*heap_->cellData)[i].isChar())
+    if (!isHeap() || heap_->type != ValueType::STRING || heap_->kind != StorageKind::Cell)
         return {};
-    return (*heap_->cellData)[i].asStringRef();
+    const auto &items = heap_->cells().items;
+    if (i >= items.size() || !items[i].isChar())
+        return {};
+    return items[i].asStringRef();
 }
 keel::String Value::stringElem(keel::usize i, keel::Allocator *alloc) const
 {
@@ -15,26 +17,30 @@ keel::String Value::stringElem(keel::usize i, keel::Allocator *alloc) const
 }
 void Value::stringElemSet(keel::usize i, keel::StringRef s)
 {
-    if (!isHeap() || heap_->type != ValueType::STRING || !heap_->cellData)
+    if (!isHeap() || heap_->type != ValueType::STRING || heap_->kind != StorageKind::Cell)
         throw numkit::Error("Not a string array");
     detach();
-    if (i >= heap_->cellData->size())
-        heap_->cellData->resize(i + 1, Value());
-    (*heap_->cellData)[i] = Value::fromString(s, heap_->alloc);
+    auto &items = heap_->cells().items;
+    if (i >= items.size())
+        items.resize(i + 1, Value());
+    items[i] = Value::fromString(s, heap_->alloc);
 }
 bool Value::stringIsMissing(keel::usize i) const noexcept
 {
-    return isHeap() && heap_->type == ValueType::STRING && heap_->cellData
-        && i < heap_->cellData->size() && !(*heap_->cellData)[i].isChar();
+    if (!isHeap() || heap_->type != ValueType::STRING || heap_->kind != StorageKind::Cell)
+        return false;
+    const auto &items = heap_->cells().items;
+    return i < items.size() && !items[i].isChar();
 }
 void Value::stringSetMissing(keel::usize i)
 {
-    if (!isHeap() || heap_->type != ValueType::STRING || !heap_->cellData)
+    if (!isHeap() || heap_->type != ValueType::STRING || heap_->kind != StorageKind::Cell)
         throw numkit::Error("Not a string array");
     detach();
-    if (i >= heap_->cellData->size())
-        heap_->cellData->resize(i + 1, Value());
-    (*heap_->cellData)[i] = Value();
+    auto &items = heap_->cells().items;
+    if (i >= items.size())
+        items.resize(i + 1, Value());
+    items[i] = Value();
 }
 void Value::copyStringSlot(keel::usize dstIdx, const Value &src, keel::usize srcIdx)
 {
@@ -46,103 +52,96 @@ void Value::copyStringSlot(keel::usize dstIdx, const Value &src, keel::usize src
 
 Value &Value::cellAt(keel::usize i)
 {
-    if (!isHeap() || !heap_->cellData)
+    if (!isHeap() || heap_->kind != StorageKind::Cell)
         throw numkit::Error("Not a cell");
-    if (i >= heap_->cellData->size())
+    if (i >= heap_->cells().items.size())
         throw numkit::Error("Cell index out of bounds");
     detach(); // COW: ensure we have our own copy before mutation
-    return (*heap_->cellData)[i];
+    return heap_->cells().items[i];
 }
 const Value &Value::cellAt(keel::usize i) const
 {
-    if (!isHeap() || !heap_->cellData)
+    if (!isHeap() || heap_->kind != StorageKind::Cell)
         throw numkit::Error("Not a cell");
-    if (i >= heap_->cellData->size())
+    if (i >= heap_->cells().items.size())
         throw numkit::Error("Cell index out of bounds");
-    return (*heap_->cellData)[i];
+    return heap_->cells().items[i];
 }
 keel::Array<Value> &Value::cellDataVec()
 {
-    if (!isHeap() || !heap_->cellData)
+    if (!isHeap() || heap_->kind != StorageKind::Cell)
         throw numkit::Error("Not a cell");
     detach(); // COW
-    return *heap_->cellData;
+    return heap_->cells().items;
 }
 const keel::Array<Value> &Value::cellDataVec() const
 {
-    if (!isHeap() || !heap_->cellData)
+    if (!isHeap() || heap_->kind != StorageKind::Cell)
         throw numkit::Error("Not a cell");
-    return *heap_->cellData;
+    return heap_->cells().items;
 }
 
 Value &Value::field(keel::StringRef n)
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray)
+    if (!isHeap() || heap_->kind != StorageKind::Struct)
         throw numkit::Error("Not a struct");
-    if (heap_->structArray->size() != 1)
+    if (heap_->structs().elems.size() != 1)
         throw numkit::Error(
             keel::format_small<192>(
                 "Cannot dot-index a non-scalar struct array directly; "
                 "use s(i).{} or arrayfun.", n).c_str());
     detach();
-    // BUG #15: append to insertion-order tracker BEFORE auto-create.
-    auto &m = (*heap_->structArray)[0];
+    auto &m = heap_->structs().elems[0];
     if (Value *vp = m.get(n))
         return *vp;
-    if (heap_->fieldOrder)
-        heap_->fieldOrder->push_back(keel::String(n, heap_->alloc));
+    heap_->structs().fieldOrder.push_back(keel::String(n, heap_->alloc));
     return *m.try_insert(keel::String(n, heap_->alloc), Value()).value;
 }
 const Value &Value::field(keel::StringRef n) const
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray)
+    if (!isHeap() || heap_->kind != StorageKind::Struct)
         throw numkit::Error("Not a struct");
-    if (heap_->structArray->size() != 1)
+    if (heap_->structs().elems.size() != 1)
         throw numkit::Error(
             keel::format_small<192>(
                 "Cannot dot-index a non-scalar struct array directly; "
                 "use s(i).{} or arrayfun.", n).c_str());
-    const auto &m = (*heap_->structArray)[0];
+    const auto &m = heap_->structs().elems[0];
     if (const Value *vp = m.get(n))
         return *vp;
     throw numkit::Error(keel::format_small<128>("Field not found: {}", n).c_str());
 }
 bool Value::hasField(keel::StringRef n) const
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray)
+    if (!isHeap() || heap_->kind != StorageKind::Struct)
         return false;
-    if (heap_->structArray->empty()) {
-        if (heap_->fieldOrder) {
-            for (const auto &f : *heap_->fieldOrder)
-                if (f == n) return true;
-        }
+    if (heap_->structs().elems.empty()) {
+        for (const auto &f : heap_->structs().fieldOrder)
+            if (f == n) return true;
         return false;
     }
-    return (*heap_->structArray)[0].contains(n);
+    return heap_->structs().elems[0].contains(n);
 }
 keel::HashMap<keel::String, Value> &Value::structFields()
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray
-        || heap_->structArray->size() != 1)
+    if (!isHeap() || heap_->kind != StorageKind::Struct
+        || heap_->structs().elems.size() != 1)
         throw numkit::Error("structFields() is only valid for a 1×1 struct");
     detach();
-    return (*heap_->structArray)[0];
+    return heap_->structs().elems[0];
 }
 const keel::HashMap<keel::String, Value> &Value::structFields() const
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray
-        || heap_->structArray->size() != 1)
+    if (!isHeap() || heap_->kind != StorageKind::Struct
+        || heap_->structs().elems.size() != 1)
         throw numkit::Error("structFields() is only valid for a 1×1 struct");
-    return (*heap_->structArray)[0];
+    return heap_->structs().elems[0];
 }
 
 bool Value::isStructArray() const
 {
-    // Multi-element struct array (numel > 1). Single struct (numel == 1)
-    // returns false to preserve existing call-site semantics that
-    // distinguish "scalar struct" from "array".
-    return isHeap() && heap_->type == ValueType::STRUCT && heap_->structArray
-           && heap_->structArray->size() > 1;
+    return isHeap() && heap_->kind == StorageKind::Struct
+           && heap_->structs().elems.size() > 1;
 }
 
 void Value::growStructArrayTo(keel::usize idx, keel::Allocator *mr)
@@ -151,8 +150,7 @@ void Value::growStructArrayTo(keel::usize idx, keel::Allocator *mr)
         mr = (isHeap() && heap_->alloc) ? heap_->alloc
                                         : keel::default_allocator();
     }
-    if (isEmpty() || !isHeap() || heap_->type != ValueType::STRUCT
-        || !heap_->structArray) {
+    if (isEmpty() || !isHeap() || heap_->kind != StorageKind::Struct) {
         *this = Value::structArray(0, 0, mr);
     }
     if (idx < numel())
@@ -164,16 +162,16 @@ void Value::growStructArrayTo(keel::usize idx, keel::Allocator *mr)
     const keel::usize newCols = isCol ? 1       : newSize;
 
     detach();
-    const keel::usize oldSize = heap_->structArray->size();
+    auto &elems = heap_->structs().elems;
+    const auto &order = heap_->structs().fieldOrder;
+    const keel::usize oldSize = elems.size();
     heap_->dims = Dims(newRows, newCols);
-    if (!heap_->fieldOrder)
-        heap_->fieldOrder = heap_->allocNew<keel::Array<keel::String>>(heap_->alloc);
-    if (newSize > heap_->structArray->capacity())
-        heap_->structArray->reserve(keel::max(newSize, heap_->structArray->capacity() * 2));
+    if (newSize > elems.capacity())
+        elems.reserve(keel::max(newSize, elems.capacity() * 2));
     for (keel::usize k = oldSize; k < newSize; ++k) {
-        heap_->structArray->push_back(keel::HashMap<keel::String, Value>(heap_->alloc));
-        auto &dst = heap_->structArray->back();
-        for (const auto &fn : *heap_->fieldOrder)
+        elems.push_back(keel::HashMap<keel::String, Value>(heap_->alloc));
+        auto &dst = elems.back();
+        for (const auto &fn : order)
             dst.try_insert(fn.clone(heap_->alloc), Value::Empty);
     }
 }
@@ -186,8 +184,7 @@ keel::usize Value::growStructArrayND(const keel::usize *coords, keel::i32 nd,
         mr = (isHeap() && heap_->alloc) ? heap_->alloc
                                         : keel::default_allocator();
     }
-    if (isEmpty() || !isHeap() || heap_->type != ValueType::STRUCT
-        || !heap_->structArray) {
+    if (isEmpty() || !isHeap() || heap_->kind != StorageKind::Struct) {
         *this = Value::structArray(0, 0, mr);
     }
 
@@ -224,14 +221,12 @@ keel::usize Value::growStructArrayND(const keel::usize *coords, keel::i32 nd,
 
     Value grown;
     {
-        HeapGuard h(HeapObject::create(mr));
-        h->type = ValueType::STRUCT;
+        HeapGuard h(HeapObject::create(StorageKind::Struct, ValueType::STRUCT, mr));
         h->dims = Dims(need, newNd);
-        h->structArray = h->allocNew<keel::Array<keel::HashMap<keel::String, Value>>>(h->alloc);
-        h->structArray->reserve(newTotal);
+        auto &ge = h->structs().elems;
+        ge.reserve(newTotal);
         for (keel::usize i = 0; i < newTotal; ++i)
-            h->structArray->push_back(keel::HashMap<keel::String, Value>(h->alloc));
-        h->fieldOrder = h->allocNew<keel::Array<keel::String>>(h->alloc);
+            ge.push_back(keel::HashMap<keel::String, Value>(h->alloc));
         grown.heap_ = h.release();
     }
     keel::usize oldStride[Dims::kMaxRank], newStride[Dims::kMaxRank];
@@ -249,11 +244,12 @@ keel::usize Value::growStructArrayND(const keel::usize *coords, keel::i32 nd,
         }
         grown.structArrayElem(newLin) = self.structArrayElem(lin).clone(grown.heap_->alloc);
     }
-    if (isHeap() && heap_->fieldOrder && grown.heap_ && grown.heap_->fieldOrder) {
-        *grown.heap_->fieldOrder = heap_->fieldOrder->clone(grown.heap_->alloc);
+    if (isHeap() && heap_->kind == StorageKind::Struct) {
+        grown.heap_->structs().fieldOrder = heap_->structs().fieldOrder.clone(grown.heap_->alloc);
+        auto &ge = grown.heap_->structs().elems;
         for (keel::usize k = 0; k < newTotal; ++k) {
-            auto &dst = (*grown.heap_->structArray)[k];
-            for (const auto &fn : *grown.heap_->fieldOrder)
+            auto &dst = ge[k];
+            for (const auto &fn : grown.heap_->structs().fieldOrder)
                 dst.try_insert(fn.clone(grown.heap_->alloc), Value::Empty);
         }
     }
@@ -291,9 +287,10 @@ keel::usize Value::growCellTo(const keel::usize *coords, keel::i32 nd, keel::All
             detach();
             const keel::usize newSize = i + 1;
             heap_->dims = isCol ? Dims(newSize, 1) : Dims(1, newSize);
-            if (newSize > heap_->cellData->capacity())
-                heap_->cellData->reserve(keel::max(newSize, heap_->cellData->capacity() * 2));
-            heap_->cellData->resize(newSize);
+            auto &items = heap_->cells().items;
+            if (newSize > items.capacity())
+                items.reserve(keel::max(newSize, items.capacity() * 2));
+            items.resize(newSize);
         }
         return i;
     }
@@ -337,64 +334,65 @@ keel::usize Value::growCellTo(const keel::usize *coords, keel::i32 nd, keel::All
 }
 keel::HashMap<keel::String, Value> &Value::structArrayElem(keel::usize i)
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray)
+    if (!isHeap() || heap_->kind != StorageKind::Struct)
         throw numkit::Error("Not a struct");
-    if (i >= heap_->structArray->size())
+    if (i >= heap_->structs().elems.size())
         throw numkit::Error("struct array index out of range");
     detach();
-    return (*heap_->structArray)[i];
+    return heap_->structs().elems[i];
 }
 const keel::HashMap<keel::String, Value> &Value::structArrayElem(keel::usize i) const
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray)
+    if (!isHeap() || heap_->kind != StorageKind::Struct)
         throw numkit::Error("Not a struct");
-    if (i >= heap_->structArray->size())
+    if (i >= heap_->structs().elems.size())
         throw numkit::Error("struct array index out of range");
-    return (*heap_->structArray)[i];
+    return heap_->structs().elems[i];
 }
 
 // ── BUG #15: insertion-order helpers ───────────────────────────
 namespace {
-inline void appendIfNew(keel::Array<keel::String> *order,
+inline void appendIfNew(keel::Array<keel::String> &order,
                         keel::StringRef name,
                         keel::Allocator *alloc)
 {
-    if (!order) return;
-    for (const auto &n : *order)
+    for (const auto &n : order)
         if (n == name) return;
-    order->push_back(keel::String(name, alloc));
+    order.push_back(keel::String(name, alloc));
 }
 
 } // namespace
 
 void Value::setField(keel::usize linearIdx, keel::StringRef name, const Value &v)
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray)
+    if (!isHeap() || heap_->kind != StorageKind::Struct)
         throw numkit::Error("Not a struct");
-    if (linearIdx >= heap_->structArray->size())
+    if (linearIdx >= heap_->structs().elems.size())
         throw numkit::Error("struct array index out of range");
     detach();
     // After detach heap_ may differ; re-fetch via heap_.
-    appendIfNew(heap_->fieldOrder, name, heap_->alloc);
-    if (heap_->structArray->size() > 1) {
-        for (keel::usize k = 0; k < heap_->structArray->size(); ++k) {
-            if (k != linearIdx && !(*heap_->structArray)[k].contains(name))
-                (*heap_->structArray)[k].put(keel::String(name, heap_->alloc), Value::Empty);
+    auto &st = heap_->structs();
+    appendIfNew(st.fieldOrder, name, heap_->alloc);
+    if (st.elems.size() > 1) {
+        for (keel::usize k = 0; k < st.elems.size(); ++k) {
+            if (k != linearIdx && !st.elems[k].contains(name))
+                st.elems[k].put(keel::String(name, heap_->alloc), Value::Empty);
         }
     }
-    if (Value *vp = (*heap_->structArray)[linearIdx].get(name))
+    if (Value *vp = st.elems[linearIdx].get(name))
         *vp = v;
     else
-        (*heap_->structArray)[linearIdx].put(keel::String(name, heap_->alloc), v);
+        st.elems[linearIdx].put(keel::String(name, heap_->alloc), v);
 }
 
 void Value::setFieldAll(keel::StringRef name, const Value &v)
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray)
+    if (!isHeap() || heap_->kind != StorageKind::Struct)
         throw numkit::Error("Not a struct");
     detach();
-    appendIfNew(heap_->fieldOrder, name, heap_->alloc);
-    for (auto &m : *heap_->structArray) {
+    auto &st = heap_->structs();
+    appendIfNew(st.fieldOrder, name, heap_->alloc);
+    for (auto &m : st.elems) {
         if (Value *vp = m.get(name))
             *vp = v;
         else
@@ -404,18 +402,16 @@ void Value::setFieldAll(keel::StringRef name, const Value &v)
 
 void Value::removeField(keel::StringRef name)
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray)
+    if (!isHeap() || heap_->kind != StorageKind::Struct)
         return;
     detach();
-    for (auto &m : *heap_->structArray)
+    auto &st = heap_->structs();
+    for (auto &m : st.elems)
         m.remove(name);
-    if (heap_->fieldOrder) {
-        auto &v = *heap_->fieldOrder;
-        for (keel::usize i = 0; i < v.size(); ++i) {
-            if (v[i] == name) {
-                v.erase(i);
-                break;
-            }
+    for (keel::usize i = 0; i < st.fieldOrder.size(); ++i) {
+        if (st.fieldOrder[i] == name) {
+            st.fieldOrder.erase(i);
+            break;
         }
     }
 }
@@ -424,13 +420,13 @@ keel::Array<keel::String> Value::fieldNamesInOrder(keel::Allocator *alloc) const
 {
     keel::Allocator *dstAlloc = alloc ? alloc : keel::default_allocator();
     keel::Array<keel::String> out(dstAlloc);
-    if (!isHeap() || heap_->type != ValueType::STRUCT) return out;
-    if (heap_->fieldOrder && !heap_->fieldOrder->empty()) {
-        out = heap_->fieldOrder->clone(dstAlloc);
-        if (heap_->structArray && !heap_->structArray->empty()
-            && (*heap_->structArray)[0].size() > out.size()) {
+    if (!isHeap() || heap_->kind != StorageKind::Struct) return out;
+    const auto &st = heap_->structs();
+    if (!st.fieldOrder.empty()) {
+        out = st.fieldOrder.clone(dstAlloc);
+        if (!st.elems.empty() && st.elems[0].size() > out.size()) {
             keel::Array<keel::String> extra(dstAlloc);
-            for (const auto &entry : (*heap_->structArray)[0]) {
+            for (const auto &entry : st.elems[0]) {
                 bool seen = false;
                 for (const auto &existing : out) {
                     if (existing == entry.key) {
@@ -447,11 +443,9 @@ keel::Array<keel::String> Value::fieldNamesInOrder(keel::Allocator *alloc) const
         }
         return out;
     }
-    // Fallback: derive from element-0 map (alphabetical) for legacy
-    // structs created via raw map insertion (no setField call).
-    if (heap_->structArray && !heap_->structArray->empty()) {
-        out.reserve((*heap_->structArray)[0].size());
-        for (const auto &entry : (*heap_->structArray)[0])
+    if (!st.elems.empty()) {
+        out.reserve(st.elems[0].size());
+        for (const auto &entry : st.elems[0])
             out.push_back(entry.key.clone(dstAlloc));
         keel::sort(out);
     }
@@ -460,11 +454,10 @@ keel::Array<keel::String> Value::fieldNamesInOrder(keel::Allocator *alloc) const
 
 const Value *Value::tryField(keel::StringRef name) const noexcept
 {
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray ||
-        heap_->structArray->size() != 1u) {
+    if (!isHeap() || heap_->kind != StorageKind::Struct || heap_->structs().elems.size() != 1u) {
         return nullptr;
     }
-    return (*heap_->structArray)[0].get(name);
+    return heap_->structs().elems[0].get(name);
 }
 
 const Value *Value::tryFieldIgnoreCase(keel::StringRef name) const noexcept
@@ -472,16 +465,14 @@ const Value *Value::tryFieldIgnoreCase(keel::StringRef name) const noexcept
     if (const Value *exact = tryField(name)) {
         return exact;
     }
-    if (!isHeap() || heap_->type != ValueType::STRUCT || !heap_->structArray ||
-        heap_->structArray->size() != 1u) {
+    if (!isHeap() || heap_->kind != StorageKind::Struct || heap_->structs().elems.size() != 1u) {
         return nullptr;
     }
-    const auto &m = (*heap_->structArray)[0];
-    if (heap_->fieldOrder) {
-        for (const auto &k : *heap_->fieldOrder) {
-            if (k.as_ref().equals_ignore_ascii_case(name)) {
-                return m.get(k);
-            }
+    const auto &st = heap_->structs();
+    const auto &m = st.elems[0];
+    for (const auto &k : st.fieldOrder) {
+        if (k.as_ref().equals_ignore_ascii_case(name)) {
+            return m.get(k);
         }
     }
     for (const auto &entry : m) {

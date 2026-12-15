@@ -272,14 +272,14 @@ Value anymissing(const Value &x, keel::Allocator *mr)
     }
     if (x.isSparse()) {
         const SparseData *sd = SparseValueAccess::constData(x);
-        if (!sd || sd->isLogical) return Value::logicalScalar(false, p);
-        if (sd->isComplex) {
-            for (keel::usize k = 0u; k < sd->c.values.size(); ++k)
-                if (keel::is_nan(sd->c.values[k].real()) || keel::is_nan(sd->c.values[k].imag()))
+        if (!sd || sd->isLogical()) return Value::logicalScalar(false, p);
+        if (sd->isComplex()) {
+            for (keel::usize k = 0u; k < sd->complexMat().values.size(); ++k)
+                if (keel::is_nan(sd->complexMat().values[k].real()) || keel::is_nan(sd->complexMat().values[k].imag()))
                     return Value::logicalScalar(true, p);
         } else {
-            for (keel::usize k = 0u; k < sd->d.values.size(); ++k)
-                if (keel::is_nan(sd->d.values[k]))
+            for (keel::usize k = 0u; k < sd->doubleMat().values.size(); ++k)
+                if (keel::is_nan(sd->doubleMat().values[k]))
                     return Value::logicalScalar(true, p);
         }
         return Value::logicalScalar(false, p);

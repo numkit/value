@@ -76,17 +76,15 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
     }
     case ValueType::STRUCT: {
         auto result = Value::structArray(rr, cc, mr);
-        if (result.heap_->fieldOrder) {
-            if (heap_->fieldOrder && !heap_->fieldOrder->empty()) {
-                *result.heap_->fieldOrder = heap_->fieldOrder->clone(result.heap_->alloc);
-            } else {
-                auto fnms = fieldNamesInOrder();
-                *result.heap_->fieldOrder = fnms.clone(result.heap_->alloc);
-            }
+        if (!heap_->structs().fieldOrder.empty()) {
+            result.heap_->structs().fieldOrder = heap_->structs().fieldOrder.clone(result.heap_->alloc);
+        } else {
+            auto fnms = fieldNamesInOrder();
+            result.heap_->structs().fieldOrder = fnms.clone(result.heap_->alloc);
         }
         for (keel::usize i = 0; i < count; ++i) {
-            const auto &src = (*heap_->structArray)[indices[i]];
-            (*result.heap_->structArray)[i] = src.clone(result.heap_->alloc);
+            const auto &src = heap_->structs().elems[indices[i]];
+            result.heap_->structs().elems[i] = src.clone(result.heap_->alloc);
         }
         return result;
     }
@@ -309,18 +307,16 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
     if (t == ValueType::STRUCT) {
         auto &d = dims();
         auto result = Value::structArray(nrows, ncols, mr);
-        if (result.heap_->fieldOrder) {
-            if (heap_->fieldOrder && !heap_->fieldOrder->empty()) {
-                *result.heap_->fieldOrder = heap_->fieldOrder->clone(result.heap_->alloc);
-            } else {
-                auto fnms = fieldNamesInOrder();
-                *result.heap_->fieldOrder = fnms.clone(result.heap_->alloc);
-            }
+        if (!heap_->structs().fieldOrder.empty()) {
+            result.heap_->structs().fieldOrder = heap_->structs().fieldOrder.clone(result.heap_->alloc);
+        } else {
+            auto fnms = fieldNamesInOrder();
+            result.heap_->structs().fieldOrder = fnms.clone(result.heap_->alloc);
         }
         for (keel::usize c = 0; c < ncols; ++c) {
             for (keel::usize r = 0; r < nrows; ++r) {
-                const auto &src = (*heap_->structArray)[d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c))];
-                (*result.heap_->structArray)[c * nrows + r] = src.clone(result.heap_->alloc);
+                const auto &src = heap_->structs().elems[d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c))];
+                result.heap_->structs().elems[c * nrows + r] = src.clone(result.heap_->alloc);
             }
         }
         return result;

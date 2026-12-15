@@ -96,7 +96,7 @@ inline void setLogicalFast(Value &v, bool val) noexcept
     if (!VmValueAccess::isHeap(v))
         return false;
     const HeapObject *h = VmValueAccess::heapPtr(v);
-    return h->type == ValueType::DOUBLE && h->sparseData == nullptr;
+    return h->type == ValueType::DOUBLE && h->isDense();
 }
 
 [[nodiscard]] inline bool isHeapType(const Value &v, ValueType vt) noexcept
@@ -104,7 +104,7 @@ inline void setLogicalFast(Value &v, bool val) noexcept
     if (!VmValueAccess::isHeap(v))
         return false;
     const HeapObject *h = VmValueAccess::heapPtr(v);
-    return h->type == vt && h->sparseData == nullptr;
+    return h->type == vt && h->isDense();
 }
 
 [[nodiscard]] inline const Dims &heapDims(const Value &v) noexcept
@@ -120,38 +120,39 @@ inline void setLogicalFast(Value &v, bool val) noexcept
     const keel::i32 rc = h->loadRefCount();
     if (rc > 1)
         return rc;
-    if (h->buffer && (!h->buffer->owns() || h->buffer->refCount() > 1))
+    if (h->isDense() && h->dense().buffer
+        && (!h->dense().buffer->owns() || h->dense().buffer->refCount() > 1))
         return 2;
     return 1;
 }
 
 [[nodiscard]] inline const keel::f64 *doubleDataFast(const Value &v) noexcept
 {
-    return VmValueAccess::heapPtr(v)->buffer->as<keel::f64>();
+    return VmValueAccess::heapPtr(v)->dense().buffer->as<keel::f64>();
 }
 
 [[nodiscard]] inline keel::f64 *doubleDataMutFast(Value &v)
 {
     HeapObject *h = VmValueAccess::heapRef(v);
     if (h->loadRefCount() == 1
-        && h->buffer && h->buffer->owns()
-        && h->buffer->refCount() == 1
-        && !h->buffer->hasActiveSlices())
-        return h->buffer->as<keel::f64>();
+        && h->dense().buffer && h->dense().buffer->owns()
+        && h->dense().buffer->refCount() == 1
+        && !h->dense().buffer->hasActiveSlices())
+        return h->dense().buffer->as<keel::f64>();
     VmValueAccess::detach(v);
-    return VmValueAccess::heapRef(v)->buffer->as<keel::f64>();
+    return VmValueAccess::heapRef(v)->dense().buffer->as<keel::f64>();
 }
 
 inline void swapHeapBufferUnchecked(Value &a, Value &b) noexcept
 {
     HeapObject *ha = VmValueAccess::heapRef(a);
     HeapObject *hb = VmValueAccess::heapRef(b);
-    DataBuffer *tmp = ha->buffer;
-    ha->buffer = hb->buffer;
-    hb->buffer = tmp;
-    const keel::usize capTmp = ha->appendCapacity;
-    ha->appendCapacity = hb->appendCapacity;
-    hb->appendCapacity = capTmp;
+    DataBuffer *tmp = ha->dense().buffer;
+    ha->dense().buffer = hb->dense().buffer;
+    hb->dense().buffer = tmp;
+    const keel::usize capTmp = ha->dense().appendCapacity;
+    ha->dense().appendCapacity = hb->dense().appendCapacity;
+    hb->dense().appendCapacity = capTmp;
 }
 
 } // namespace vm

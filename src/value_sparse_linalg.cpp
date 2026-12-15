@@ -17,8 +17,8 @@ auto withSparseDouble(const Value &v, keel::Allocator *scratchAlloc, Fn &&fn)
 {
     if (v.isSparse()) {
         const SparseData *sd = SparseValueAccess::constData(v);
-        if (!sd->isLogical && !sd->isComplex)
-            return fn(sd->d);
+        if (!sd->isLogical() && !sd->isComplex())
+            return fn(sd->doubleMat());
     }
     return fn(SparseValueAccess::asDouble(v, scratchAlloc));
 }
@@ -28,8 +28,8 @@ auto withSparseComplex(const Value &v, keel::Allocator *scratchAlloc, Fn &&fn)
 {
     if (v.isSparse()) {
         const SparseData *sd = SparseValueAccess::constData(v);
-        if (sd->isComplex)
-            return fn(sd->c);
+        if (sd->isComplex())
+            return fn(sd->complexMat());
     }
     return fn(SparseValueAccess::asComplex(v, scratchAlloc));
 }
@@ -431,8 +431,8 @@ Value sparseTril(const Value &a, keel::i64 k, keel::Allocator *alloc)
 {
     keel::Allocator *mr = pickAlloc(alloc);
     const SparseData *sd = SparseValueAccess::constData(a);
-    if (sd && sd->isLogical)
-        return SparseValueAccess::makeLogical(keel::sparse::tril(sd->l, k, mr), 0u, mr);
+    if (sd && sd->isLogical())
+        return SparseValueAccess::makeLogical(keel::sparse::tril(sd->logicalMat(), k, mr), 0u, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (a.isComplex())
         return withSparseComplex(a, scratch.allocator(), [&](const auto &ma) {
@@ -447,8 +447,8 @@ Value sparseTriu(const Value &a, keel::i64 k, keel::Allocator *alloc)
 {
     keel::Allocator *mr = pickAlloc(alloc);
     const SparseData *sd = SparseValueAccess::constData(a);
-    if (sd && sd->isLogical)
-        return SparseValueAccess::makeLogical(keel::sparse::triu(sd->l, k, mr), 0u, mr);
+    if (sd && sd->isLogical())
+        return SparseValueAccess::makeLogical(keel::sparse::triu(sd->logicalMat(), k, mr), 0u, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (a.isComplex())
         return withSparseComplex(a, scratch.allocator(), [&](const auto &ma) {
@@ -465,7 +465,7 @@ Value sparseDiag(const Value &a, keel::i64 k, keel::Allocator *alloc)
     const SparseData *sd = SparseValueAccess::constData(a);
     const keel::usize r = a.dims().rows(), c = a.dims().cols();
     if (r == 0u && c == 0u) {
-        if (sd && sd->isLogical)
+        if (sd && sd->isLogical())
             return SparseValueAccess::makeLogical(keel::sparse::SparseMatrix<keel::u8>(0u, 0u, mr), 0u, mr);
         if (a.isComplex()) {
             Value z = SparseValueAccess::makeComplex(keel::sparse::SparseMatrix<keel::c64>(0u, 0u, mr), 0u, mr);
@@ -480,9 +480,9 @@ Value sparseDiag(const Value &a, keel::i64 k, keel::Allocator *alloc)
                                     : keel::sparse::diag_extract(mat, k, mr), mr);
     };
     if (sd) {
-        if (sd->isLogical) return dispatchDiag(sd->l);
-        if (sd->isComplex) return dispatchDiag(sd->c);
-        return dispatchDiag(sd->d);
+        if (sd->isLogical()) return dispatchDiag(sd->logicalMat());
+        if (sd->isComplex()) return dispatchDiag(sd->complexMat());
+        return dispatchDiag(sd->doubleMat());
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (a.isComplex()) return dispatchDiag(SparseValueAccess::asComplex(a, scratch.allocator()));
@@ -521,9 +521,9 @@ keel::f64 sparseNorm(const Value &a, const Value &pArg)
                     0, 0, "norm", "", "numkit:norm:sparse2Norm");
 
     if (const SparseData *sd = SparseValueAccess::constData(a)) {
-        if (sd->isLogical) return keel::sparse::norm(sd->l, kind, pVal, nullptr);
-        if (sd->isComplex) return keel::sparse::norm(sd->c, kind, pVal, nullptr);
-        return keel::sparse::norm(sd->d, kind, pVal, nullptr);
+        if (sd->isLogical()) return keel::sparse::norm(sd->logicalMat(), kind, pVal, nullptr);
+        if (sd->isComplex()) return keel::sparse::norm(sd->complexMat(), kind, pVal, nullptr);
+        return keel::sparse::norm(sd->doubleMat(), kind, pVal, nullptr);
     }
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
     if (a.isComplex())
@@ -546,8 +546,8 @@ bool sparseIsSymmetric(const Value &a, bool skew)
             return keel::sparse::is_hermitian_or_symmetric(m, false);
         });
     }
-    if (sd && sd->isLogical)
-        return keel::sparse::is_skew_hermitian_or_symmetric(sd->l, false);
+    if (sd && sd->isLogical())
+        return keel::sparse::is_skew_hermitian_or_symmetric(sd->logicalMat(), false);
     if (a.isComplex())
         return withSparseComplex(a, scratch.allocator(), [](const auto &m) {
             return keel::sparse::is_skew_hermitian_or_symmetric(m, false);
@@ -572,8 +572,8 @@ bool sparseIsHermitian(const Value &a, bool skew)
             return keel::sparse::is_hermitian_or_symmetric(m, false);
         });
     }
-    if (sd && sd->isLogical)
-        return keel::sparse::is_skew_hermitian_or_symmetric(sd->l, true);
+    if (sd && sd->isLogical())
+        return keel::sparse::is_skew_hermitian_or_symmetric(sd->logicalMat(), true);
     if (a.isComplex())
         return withSparseComplex(a, scratch.allocator(), [](const auto &m) {
             return keel::sparse::is_skew_hermitian_or_symmetric(m, true);
@@ -586,17 +586,17 @@ bool sparseIsHermitian(const Value &a, bool skew)
 bool sparseIsTril(const Value &a)
 {
     const SparseData *sd = SparseValueAccess::constData(a);
-    if (sd->isLogical) return keel::sparse::is_tril(sd->l);
-    if (sd->isComplex) return keel::sparse::is_tril(sd->c);
-    return keel::sparse::is_tril(sd->d);
+    if (sd->isLogical()) return keel::sparse::is_tril(sd->logicalMat());
+    if (sd->isComplex()) return keel::sparse::is_tril(sd->complexMat());
+    return keel::sparse::is_tril(sd->doubleMat());
 }
 
 bool sparseIsTriu(const Value &a)
 {
     const SparseData *sd = SparseValueAccess::constData(a);
-    if (sd->isLogical) return keel::sparse::is_triu(sd->l);
-    if (sd->isComplex) return keel::sparse::is_triu(sd->c);
-    return keel::sparse::is_triu(sd->d);
+    if (sd->isLogical()) return keel::sparse::is_triu(sd->logicalMat());
+    if (sd->isComplex()) return keel::sparse::is_triu(sd->complexMat());
+    return keel::sparse::is_triu(sd->doubleMat());
 }
 
 bool sparseIsDiag(const Value &a)
