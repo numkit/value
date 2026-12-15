@@ -97,7 +97,13 @@ inline Value collapseDims(const Value &x, keel::ArrayRef<keel::i32> set,
             order.push_back(d);
         }
     }
-    Value p = x.permute(keel::ArrayRef<keel::i32>(order.data(), order.size()), mr);
+    bool isIdentity = true;
+    for (keel::usize i = 0u; i < order.size(); ++i) {
+        if (order[i] != keel::as<keel::i32>(i + 1u)) {
+            isIdentity = false;
+            break;
+        }
+    }
     keel::SmallArray<keel::usize, 8> shape;
     for (keel::i32 d = 1; d <= nd; ++d) {
         if (!listed[keel::as<keel::usize>(d)])
@@ -106,7 +112,49 @@ inline Value collapseDims(const Value &x, keel::ArrayRef<keel::i32> set,
     if (shape.empty())
         shape.push_back(1u);
     shape.push_back(red);
+    if (isIdentity)
+        return x.reshapeDims(Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
+    Value p = x.permute(keel::ArrayRef<keel::i32>(order.data(), order.size()), mr);
     return p.reshapeDims(Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
+}
+
+/// Zero-copy collapse when all active listed dims form one contiguous dim interval.
+/// Returns an unset Value when a physical transpose/permute is genuinely required.
+inline Value tryCollapseContiguous(const Value &x, keel::ArrayRef<keel::i32> set,
+                                  keel::i32 &outRedDim, keel::Allocator *mr)
+{
+    const keel::i32 nd = x.dims().ndim();
+    keel::i32 dLo = nd + 1;
+    keel::i32 dHi = 0;
+    keel::SmallArray<char, 16> listed(keel::as<keel::usize>(nd) + 1u, '\0');
+    for (keel::i32 d : set) {
+        if (d >= 1 && d <= nd) {
+            listed[keel::as<keel::usize>(d)] = 1;
+            if (d < dLo) dLo = d;
+            if (d > dHi) dHi = d;
+        }
+    }
+    if (dLo > dHi)
+        return Value();
+
+    for (keel::i32 d = dLo; d <= dHi; ++d) {
+        if (!listed[keel::as<keel::usize>(d)] && x.dims().dim(d - 1) != 1u)
+            return Value();
+    }
+
+    keel::usize red = 1u;
+    keel::SmallArray<keel::usize, 8> shape;
+    for (keel::i32 d = 1; d < dLo; ++d)
+        shape.push_back(x.dims().dim(d - 1));
+    for (keel::i32 d = dLo; d <= dHi; ++d)
+        red *= x.dims().dim(d - 1);
+    outRedDim = keel::as<keel::i32>(shape.size()) + 1;
+    shape.push_back(red);
+    for (keel::i32 d = dHi + 1; d <= nd; ++d)
+        shape.push_back(x.dims().dim(d - 1));
+    while (shape.size() < 2u)
+        shape.push_back(1u);
+    return x.reshapeDims(Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
 }
 
 /// Reshape a reduction result of the collapsed array back to the position-preserving output shape.
