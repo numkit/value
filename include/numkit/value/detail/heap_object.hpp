@@ -1,7 +1,7 @@
-// include/numkit/value/heap_object.hpp
+// include/numkit/value/detail/heap_object.hpp
 #pragma once
 
-#include <numkit/value/data_buffer.hpp>
+#include <numkit/value/detail/data_buffer.hpp>
 #include <numkit/value/dims.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value_type.hpp>
@@ -15,10 +15,10 @@
 
 namespace numkit {
 
-class Value;        // forward decl
-struct ObjectState; // OBJECT instance state (see object.hpp); held by keel::Arc
+class Value;          // forward decl
+struct ObjectState;   // OBJECT instance state (see object.hpp); held by keel::Arc
 struct NativePayload; // Native builtin payload (see object.hpp); held by keel::Arc
-struct SparseData;  // CSC sparse storage (see sparse_ops.hpp); owned by HeapObject
+struct SparseData;    // CSC sparse storage (see sparse_ops.hpp); owned by HeapObject
 
 void destroySparseData(SparseData *sp, keel::Allocator *alloc) noexcept;
 SparseData *cloneSparseData(const SparseData *sp, keel::Allocator *alloc);

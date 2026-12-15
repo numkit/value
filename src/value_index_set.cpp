@@ -127,7 +127,7 @@ void Value::indexSet(const keel::usize *indices, keel::usize count, const Value 
     if (count == 0)
         return;
 
-    if (isLogicalScalar()) {
+    if (vm::isLogicalScalar(*this)) {
         assignInlineLogicalScalar(*this, count, rhs);
         return;
     }
@@ -240,7 +240,7 @@ void Value::indexSetByDouble(const Value &idx, const Value &val, keel::Allocator
     if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
         promoteToComplex(mr);
 
-    if (isLogicalScalar()) {
+    if (vm::isLogicalScalar(*this)) {
         assignInlineLogicalScalar(*this, count, rhs);
         return;
     }
@@ -396,7 +396,7 @@ void Value::logicalIndexSet(const keel::u8 *mask, keel::usize maskLen,
     if (rhs.isScalar()) {
         if (n == 0)
             return;
-        if (isLogicalScalar()) {
+        if (vm::isLogicalScalar(*this)) {
             if (mask[0] != 0)
                 assignInlineLogicalScalar(*this, 1, rhs);
             return;
@@ -443,7 +443,7 @@ void Value::logicalIndexSet(const keel::u8 *mask, keel::usize maskLen,
     if (selected == 0)
         return;
 
-    if (isLogicalScalar()) {
+    if (vm::isLogicalScalar(*this)) {
         assignInlineLogicalScalar(*this, 1, rhs);
         return;
     }

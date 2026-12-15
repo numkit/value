@@ -1,4 +1,4 @@
-// include/numkit/value/data_buffer.hpp
+// include/numkit/value/detail/data_buffer.hpp
 #pragma once
 
 #include <keel/atomic.h>

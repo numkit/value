@@ -1,7 +1,8 @@
 // src/heap_object.cpp
-#include <numkit/value/heap_object.hpp>
+#include <numkit/value/detail/heap_object.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/vm_fast.hpp>
 
 #include <keel/hash_set.h>
 

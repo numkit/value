@@ -656,7 +656,7 @@ keel::String dispFormat(const Value &a)
             out.append("    ");
             out.append(entry.key);
             out.append(": ");
-            out.append(entry.value.debugString());
+            out.append(debugString(entry.value));
             out.push_back('\n');
         }
     } else if (a.isCell()) {
@@ -678,10 +678,10 @@ keel::String dispFormat(const Value &a)
                 out.push_back('i');
             }
         } else {
-            out.append(a.debugString());
+            out.append(debugString(a));
         }
     } else {
-        out.append(a.debugString());
+        out.append(debugString(a));
     }
     out.push_back('\n');
     return out;

@@ -3,6 +3,7 @@
 #include <keel/algo.h>
 #include <keel/math.h>
 #include <numkit/value/coercions.hpp>
+#include <numkit/value/detail/heap_object.hpp>
 #include <numkit/value/error.hpp>
 
 namespace numkit {

@@ -1,5 +1,5 @@
 // src/data_buffer.cpp
-#include <numkit/value/data_buffer.hpp>
+#include <numkit/value/detail/data_buffer.hpp>
 #include <numkit/value/error.hpp>
 
 #include <new>

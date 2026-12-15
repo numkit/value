@@ -27,8 +27,8 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
         if (val.isComplex()) // the reference engine errors; don't drop imag silently
             throw numkit::Error("Complex values cannot be converted to logicals.");
         keel::f64 dv = val.elemAsDouble(valIdx);
-        if (dst.isLogicalScalar() && idx == 0)
-            dst.setLogicalFast(dv != 0.0);
+        if (vm::isLogicalScalar(dst) && idx == 0)
+            vm::setLogicalFast(dst, dv != 0.0);
         else
             dst.logicalDataMut()[idx] = keel::as<keel::u8>(dv != 0.0);
         break;
@@ -81,8 +81,8 @@ inline void writeScalar(Value &dst, keel::usize idx, const Value &val)
     case ValueType::LOGICAL:
         if (val.isComplex()) // the reference engine errors; don't drop imag silently
             throw numkit::Error("Complex values cannot be converted to logicals.");
-        if (dst.isLogicalScalar() && idx == 0)
-            dst.setLogicalFast(val.toScalar() != 0.0);
+        if (vm::isLogicalScalar(dst) && idx == 0)
+            vm::setLogicalFast(dst, val.toScalar() != 0.0);
         else
             dst.logicalDataMut()[idx] = keel::as<keel::u8>(val.toScalar() != 0.0);
         break;
@@ -255,7 +255,7 @@ inline void assignInlineLogicalScalar(Value &dst, keel::usize total, const Value
     if (rhs.isComplex())
         throw numkit::Error("Complex values cannot be converted to logicals.");
     const keel::f64 dv = rhs.isScalar() ? rhs.toScalar() : rhs.elemAsDouble(total - 1);
-    dst.setLogicalFast(dv != 0.0);
+    vm::setLogicalFast(dst, dv != 0.0);
 }
 
 

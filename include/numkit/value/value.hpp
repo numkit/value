@@ -1,41 +1,28 @@
 #pragma once
 
-#include <numkit/value/heap_object.hpp>
+#include <numkit/value/dims.hpp>
+#include <numkit/value/value_type.hpp>
 
 #include <keel/arena.h>
+#include <keel/array.h>
 #include <keel/complex.h>
 #include <keel/function_ref.h>
+#include <keel/hash_map.h>
 #include <keel/math.h>
 #include <keel/md_ref.h>
+#include <keel/memory.h>
 #include <keel/ref.h>
+#include <keel/smart_ptr.h>
+#include <keel/string.h>
 #include <keel/tuple.h>
 
 #include <initializer_list>
 
 namespace numkit {
 
-enum class NumericDisplayStyle : keel::u8 {
-    Short = 0,
-    Long,
-    ShortE,
-    LongE,
-    ShortG,
-    LongG,
-    Hex,
-    Bank,
-    Plus,
-    Rat
-};
-
-enum class DisplayLineSpacing : keel::u8 {
-    Loose = 0,
-    Compact
-};
-
-struct DisplayFormat {
-    NumericDisplayStyle style = NumericDisplayStyle::Short;
-    DisplayLineSpacing spacing = DisplayLineSpacing::Loose;
-};
+struct HeapObject;
+struct ObjectState;
+struct NativePayload;
 
 namespace detail {
 /// Compile-time map from C++ element type -> `numkit::ValueType`.
@@ -462,7 +449,9 @@ public:
     bool isText() const noexcept { return isChar() || isString(); }
     bool isObject() const;
     bool isCsl() const;
-    bool isSparse() const noexcept { return isHeap() && heap_->sparseData != nullptr; }
+    bool isSparse() const noexcept;
+    [[nodiscard]] bool isUniquelyOwnedDense() const noexcept;
+    [[nodiscard]] bool isUniquelyOwnedDense(ValueType expectedType) const noexcept;
     keel::usize sparseNnz() const;
     keel::usize sparseNzmax() const;
     Value toFull(keel::Allocator *alloc = nullptr) const;
@@ -1004,97 +993,6 @@ public:
     const Value &funcHandleCapture(keel::usize i) const;
     void setFuncHandleCaptures(const Value *captures, keel::usize count);
 
-    // ── Debug ────────────────────────────────────────────────
-    keel::String debugString(keel::Allocator *alloc = nullptr) const;
-    keel::String formatDisplay(keel::StringRef name, DisplayFormat fmt,
-                               keel::Allocator *alloc = nullptr) const;
-    keel::String formatDisplay(keel::StringRef name, keel::Allocator *alloc = nullptr) const;
-
-    // ── Fast scalar access for VM ────────────────────────────
-    bool isDoubleScalar() const { return heap_ == nullptr; }
-    keel::f64 scalarVal() const { return scalar_; }
-    void setScalarVal(keel::f64 v)
-    {
-        releaseHeap();
-        scalar_ = v;
-        heap_ = nullptr;
-    }
-    void setScalarFast(keel::f64 v)
-    {
-        if (isHeap())
-            releaseHeap();
-        scalar_ = v;
-        heap_ = nullptr;
-    }
-
-    void setLogicalFast(bool v)
-    {
-        if (isHeap())
-            releaseHeap();
-        scalar_ = 0.0;
-        heap_ = v ? logicalTrueTag() : logicalFalseTag();
-    }
-
-    bool isLogicalScalar() const { return heap_ == logicalTrueTag() || heap_ == logicalFalseTag(); }
-    bool isLogicalTrue() const { return heap_ == logicalTrueTag(); }
-    bool isLogicalFalse() const { return heap_ == logicalFalseTag(); }
-
-    keel::f64 fastScalarVal() const
-    {
-        if (heap_ == nullptr)
-            return scalar_;
-        return heap_ == logicalTrueTag() ? 1.0 : 0.0;
-    }
-
-    // ── Ultra-fast VM hot-path accessors ─────────────────────
-    bool isHeapDouble() const { return isHeap() && heap_->type == ValueType::DOUBLE && heap_->sparseData == nullptr; }
-    bool isHeapType(ValueType vt) const { return isHeap() && heap_->type == vt && heap_->sparseData == nullptr; }
-
-    const Dims &heapDims() const { return heap_->dims; }
-
-    keel::i32 heapRefCount() const
-    {
-        if (!isHeap())
-            return 1;
-        keel::i32 rc = heap_->loadRefCount();
-        if (rc > 1)
-            return rc;
-        if (heap_->buffer && (!heap_->buffer->owns() || heap_->buffer->refCount() > 1))
-            return 2;
-        return 1;
-    }
-
-    bool hasHeap() const
-    {
-        return isHeap();
-    }
-
-    keel::f64 *doubleDataMutFast()
-    {
-        if (heap_->loadRefCount() == 1
-            && heap_->buffer && heap_->buffer->owns()
-            && heap_->buffer->refCount() == 1
-            && !heap_->buffer->hasActiveSlices())
-            return heap_->buffer->as<keel::f64>();
-        detach();
-        return heap_->buffer->as<keel::f64>();
-    }
-
-    const keel::f64 *doubleDataFast() const
-    {
-        return heap_->buffer->as<keel::f64>();
-    }
-
-    void swapHeapBufferUnchecked(Value &other) noexcept
-    {
-        DataBuffer *tmp = heap_->buffer;
-        heap_->buffer = other.heap_->buffer;
-        other.heap_->buffer = tmp;
-        keel::usize capTmp = heap_->appendCapacity;
-        heap_->appendCapacity = other.heap_->appendCapacity;
-        other.heap_->appendCapacity = capTmp;
-    }
-
 private:
     // ── 16-byte layout ───────────────────────────────────────
     keel::f64 scalar_ = 0.0;
@@ -1135,6 +1033,7 @@ private:
     template <class T> T *typedDataMutPtr();
 
     friend struct SparseValueAccess;
+    friend struct VmValueAccess;
     friend void findUnreachableHandleCycles(ObjectState *liveHead,
                                             keel::ArrayRef<keel::Arc<ObjectState>> finalizerRefs,
                                             keel::Array<keel::Arc<ObjectState>> &outGarbage,

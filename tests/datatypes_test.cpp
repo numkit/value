@@ -479,7 +479,7 @@ TEST(DatatypesTest, SelfChildCopyAndMoveAssignment)
     numkit::Value cUnique = numkit::Value::cell(1u, 1u, mr);
     cUnique.cellAt(0u) = numkit::Value::scalar(42.0, mr);
     cUnique = cUnique.cellAt(0u);
-    ASSERT_TRUE(cUnique.isDoubleScalar());
+    ASSERT_TRUE(cUnique.isScalar() && cUnique.type() == numkit::ValueType::DOUBLE);
     EXPECT_DOUBLE_EQ(cUnique.toScalar(), 42.0);
 
     // Shared ownership (refcount == 2 -> COW detach): non-const cellAt() detaches to refcount 1
@@ -497,7 +497,7 @@ TEST(DatatypesTest, SelfChildCopyAndMoveAssignment)
     numkit::Value cMove = numkit::Value::cell(1u, 1u, mr);
     cMove.cellAt(0u) = numkit::Value::scalar(99.0, mr);
     cMove = keel::move(cMove.cellAt(0u));
-    ASSERT_TRUE(cMove.isDoubleScalar());
+    ASSERT_TRUE(cMove.isScalar() && cMove.type() == numkit::ValueType::DOUBLE);
     EXPECT_DOUBLE_EQ(cMove.toScalar(), 99.0);
 }
 

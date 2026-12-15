@@ -26,7 +26,7 @@ void Value::indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
     if (total == 0)
         return;
 
-    if (isLogicalScalar()) {
+    if (vm::isLogicalScalar(*this)) {
         assignInlineLogicalScalar(*this, total, rhs);
         return;
     }
@@ -171,7 +171,7 @@ void Value::indexSet3D(const keel::usize *rowIdx, keel::usize nrows,
     if (total == 0)
         return;
 
-    if (isLogicalScalar()) {
+    if (vm::isLogicalScalar(*this)) {
         assignInlineLogicalScalar(*this, total, rhs);
         return;
     }
@@ -376,7 +376,7 @@ void Value::indexSetND(const keel::usize *const *perDimIdx,
     if (total == 0)
         return;
 
-    if (isLogicalScalar()) {
+    if (vm::isLogicalScalar(*this)) {
         assignInlineLogicalScalar(*this, total, rhs);
         return;
     }

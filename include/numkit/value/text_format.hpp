@@ -12,6 +12,46 @@
 
 namespace numkit {
 
+/// MATLAB numeric display format style (`format short`, `format long`, ...).
+enum class NumericDisplayStyle : keel::u8 {
+    Short = 0,
+    Long,
+    ShortE,
+    LongE,
+    ShortG,
+    LongG,
+    Hex,
+    Bank,
+    Plus,
+    Rat
+};
+
+/// MATLAB display line spacing (`format loose` / `format compact`).
+enum class DisplayLineSpacing : keel::u8 {
+    Loose = 0,
+    Compact
+};
+
+/// Display formatting options passed to `formatDisplay`.
+struct DisplayFormat {
+    NumericDisplayStyle style = NumericDisplayStyle::Short;
+    DisplayLineSpacing spacing = DisplayLineSpacing::Loose;
+};
+
+/// Compact diagnostic description of `v` (`<type> [shape] = ...`).
+[[nodiscard]] keel::String debugString(const Value &v, keel::Allocator *mr = nullptr);
+
+/// Render `v` in MATLAB `disp` / assignment format with the given `DisplayFormat`.
+[[nodiscard]] keel::String formatDisplay(const Value &v,
+                                         keel::StringRef name,
+                                         DisplayFormat fmt,
+                                         keel::Allocator *mr = nullptr);
+
+/// Render `v` using default display formatting (`NumericDisplayStyle::Short`, `Loose`).
+[[nodiscard]] keel::String formatDisplay(const Value &v,
+                                         keel::StringRef name,
+                                         keel::Allocator *mr = nullptr);
+
 // ── Formatted output (sprintf / disp) ───────────────────────────────────────
 
 /// Format a single pass of a C-style format specification over `args` starting at `argStart`.

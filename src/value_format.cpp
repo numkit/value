@@ -1,5 +1,6 @@
 #include "value_internal.hpp"
 #include <numkit/value/sparse_ops.hpp>
+#include <numkit/value/text_format.hpp>
 
 namespace numkit {
 
@@ -13,26 +14,26 @@ inline keel::FixedString<64> fmtGeneral(keel::f64 v) noexcept
 }
 } // namespace
 
-keel::String Value::debugString(keel::Allocator *alloc) const
+keel::String debugString(const Value &v, keel::Allocator *alloc)
 {
     keel::String os(alloc);
-    ValueType t = type();
-    if (isSparse()) {
-        keel::format_into(os, "sparse {} [{}x{}] (nnz={})", mtypeName(t), dims().rows(), dims().cols(), sparseNnz());
+    ValueType t = v.type();
+    if (v.isSparse()) {
+        keel::format_into(os, "sparse {} [{}x{}] (nnz={})", mtypeName(t), v.dims().rows(), v.dims().cols(), v.sparseNnz());
         return os;
     }
-    keel::format_into(os, "{} [{}x{}", mtypeName(t), dims().rows(), dims().cols());
-    if (dims().is3D())
-        keel::format_into(os, "x{}", dims().pages());
+    keel::format_into(os, "{} [{}x{}", mtypeName(t), v.dims().rows(), v.dims().cols());
+    if (v.dims().is3D())
+        keel::format_into(os, "x{}", v.dims().pages());
     os.push_back(']');
-    if (t == ValueType::DOUBLE && numel() <= 20 && numel() > 0) {
+    if (t == ValueType::DOUBLE && v.numel() <= 20 && v.numel() > 0) {
         os.append(" = ");
-        const keel::f64 *dd = doubleData();
-        if (isScalar()) {
+        const keel::f64 *dd = v.doubleData();
+        if (v.isScalar()) {
             os.append(fmtGeneral(dd[0]));
         } else {
             os.push_back('[');
-            for (keel::usize i = 0; i < numel(); ++i) {
+            for (keel::usize i = 0; i < v.numel(); ++i) {
                 if (i)
                     os.append(", ");
                 os.append(fmtGeneral(dd[i]));
@@ -41,10 +42,10 @@ keel::String Value::debugString(keel::Allocator *alloc) const
         }
     }
     if ((t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE)
-        && numel() <= 20 && numel() > 0 && isHeap() && heap_->buffer) {
+        && v.numel() <= 20 && v.numel() > 0 && v.rawData() != nullptr) {
         os.append(" = ");
-        if (isScalar()) {
-            const keel::c64 z = toComplex();
+        if (v.isScalar()) {
+            const keel::c64 z = v.toComplex();
             os.append(fmtGeneral(z.real()));
             if (z.imag() >= 0)
                 os.push_back('+');
@@ -52,10 +53,10 @@ keel::String Value::debugString(keel::Allocator *alloc) const
             os.push_back('i');
         } else {
             os.push_back('[');
-            for (keel::usize i = 0; i < numel(); ++i) {
+            for (keel::usize i = 0; i < v.numel(); ++i) {
                 if (i)
                     os.append(", ");
-                const keel::c64 z = elemAsComplex(i);
+                const keel::c64 z = v.elemAsComplex(i);
                 os.append(fmtGeneral(z.real()));
                 if (z.imag() >= 0)
                     os.push_back('+');
@@ -65,14 +66,14 @@ keel::String Value::debugString(keel::Allocator *alloc) const
             os.push_back(']');
         }
     }
-    if (t == ValueType::LOGICAL && numel() > 0) {
+    if (t == ValueType::LOGICAL && v.numel() > 0) {
         os.append(" = ");
-        if (isScalar())
-            os.append(toBool() ? "true" : "false");
-        else if (isHeap() && heap_->buffer) {
-            const keel::u8 *ld = logicalData();
+        if (v.isScalar())
+            os.append(v.toBool() ? "true" : "false");
+        else if (v.rawData() != nullptr) {
+            const keel::u8 *ld = v.logicalData();
             os.push_back('[');
-            for (keel::usize i = 0; i < numel(); ++i) {
+            for (keel::usize i = 0; i < v.numel(); ++i) {
                 if (i)
                     os.append(", ");
                 os.push_back(ld[i] ? '1' : '0');
@@ -80,31 +81,31 @@ keel::String Value::debugString(keel::Allocator *alloc) const
             os.push_back(']');
         }
     }
-    if (t == ValueType::CHAR && isHeap() && heap_->buffer)
-        keel::format_into(os, " = '{}'", asStringRef());
+    if (t == ValueType::CHAR && v.rawData() != nullptr)
+        keel::format_into(os, " = '{}'", v.asStringRef());
     if (t == ValueType::STRING) {
-        if (isScalar())
-            keel::format_into(os, " = \"{}\"", asStringRef());
-        else if (isHeap() && heap_->cellData) {
+        if (v.isScalar())
+            keel::format_into(os, " = \"{}\"", v.asStringRef());
+        else if (v.numel() > 0) {
             os.append(" [");
-            for (keel::usize i = 0; i < heap_->cellData->size() && i < 10; ++i) {
+            for (keel::usize i = 0; i < v.numel() && i < 10; ++i) {
                 if (i)
                     os.append(", ");
-                keel::format_into(os, "\"{}\"", (*heap_->cellData)[i].asStringRef());
+                keel::format_into(os, "\"{}\"", v.stringElemRef(i));
             }
             os.push_back(']');
         }
     }
     if (t == ValueType::FUNC_HANDLE)
-        keel::format_into(os, " = @{}", funcHandleNameRef());
-    if (t == ValueType::CELL && isHeap() && heap_->cellData) {
+        keel::format_into(os, " = @{}", v.funcHandleNameRef());
+    if (t == ValueType::CELL && v.numel() > 0) {
         os.append(" {");
-        for (keel::usize i = 0; i < heap_->cellData->size() && i < 10; ++i) {
+        for (keel::usize i = 0; i < v.numel() && i < 10; ++i) {
             if (i)
                 os.append(", ");
-            os.append((*heap_->cellData)[i].debugString());
+            os.append(debugString(v.cellAt(i)));
         }
-        if (heap_->cellData->size() > 10)
+        if (v.numel() > 10)
             os.append(", ...");
         os.push_back('}');
     }
@@ -252,13 +253,13 @@ static keel::String fmtComplex(const keel::c64 &c, NumericDisplayStyle style, bo
     return os;
 }
 
-keel::String Value::formatDisplay(keel::StringRef name, keel::Allocator *alloc) const
+keel::String formatDisplay(const Value &v, keel::StringRef name, keel::Allocator *alloc)
 {
-    return formatDisplay(name, DisplayFormat{}, alloc);
+    return formatDisplay(v, name, DisplayFormat{}, alloc);
 }
 
-keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
-                                  keel::Allocator *alloc) const
+keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat fmt,
+                           keel::Allocator *alloc)
 {
     keel::String os(alloc);
     const bool compact = (fmt.spacing == DisplayLineSpacing::Compact);
@@ -269,21 +270,21 @@ keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
             os.push_back('\n');
     }
 
-    ValueType t = type();
+    ValueType t = v.type();
 
-    if (isSparse()) {
-        sparseFormatDisplay(*this, os);
+    if (v.isSparse()) {
+        sparseFormatDisplay(v, os);
     } else switch (t) {
     case ValueType::DOUBLE: {
-        if (isScalar()) {
-            keel::format_into(os, "   {}\n", fmtDoubleWithStyle(toScalar(), fmt.style, false));
-        } else if (isEmpty()) {
+        if (v.isScalar()) {
+            keel::format_into(os, "   {}\n", fmtDoubleWithStyle(v.toScalar(), fmt.style, false));
+        } else if (v.isEmpty()) {
             os.append("     []\n");
         } else {
-            auto &d = dims();
+            auto &d = v.dims();
             const keel::usize R = d.rows(), C = d.cols();
             const keel::i32 nd = d.ndim();
-            const keel::f64 *base0 = doubleData();
+            const keel::f64 *base0 = v.doubleData();
             forEachOuterPage(d, [&](keel::usize plin, const keel::usize *outerCoords) {
                 if (nd >= 3) {
                     os.append("\n(:,:");
@@ -318,30 +319,30 @@ keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
         break;
     }
     case ValueType::CHAR: {
-        auto &d = dims();
+        auto &d = v.dims();
         if (d.rows() <= 1) {
-            keel::format_into(os, "   '{}'\n", asStringRef());
+            keel::format_into(os, "   '{}'\n", v.asStringRef());
         } else {
             for (keel::usize r = 0; r < d.rows(); ++r)
-                keel::format_into(os, "   '{}'\n", charRow(r));
+                keel::format_into(os, "   '{}'\n", v.charRow(r));
         }
         break;
     }
     case ValueType::STRING:
-        if (isScalar()) {
-            keel::format_into(os, "   \"{}\"\n", asStringRef());
+        if (v.isScalar()) {
+            keel::format_into(os, "   \"{}\"\n", v.asStringRef());
         } else {
-            auto &d = dims();
+            auto &d = v.dims();
             keel::format_into(os, "  {}x{} string array\n", d.rows(), d.cols());
-            for (keel::usize i = 0; i < numel() && i < 20; ++i)
-                keel::format_into(os, "    \"{}\"\n", stringElemRef(i));
+            for (keel::usize i = 0; i < v.numel() && i < 20; ++i)
+                keel::format_into(os, "    \"{}\"\n", v.stringElemRef(i));
         }
         break;
     case ValueType::LOGICAL: {
-        if (isScalar()) {
-            keel::format_into(os, "   {}\n", toBool() ? "1" : "0");
+        if (v.isScalar()) {
+            keel::format_into(os, "   {}\n", v.toBool() ? "1" : "0");
         } else {
-            auto &d = dims();
+            auto &d = v.dims();
             for (keel::usize p = 0; p < d.pages(); ++p) {
                 if (d.is3D())
                     keel::format_into(os, "\n(:,:,{}) =\n\n", p + 1);
@@ -350,7 +351,7 @@ keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
                     for (keel::usize c = 0; c < d.cols(); ++c) {
                         keel::usize idx = d.is3D() ? (p * d.rows() * d.cols() + c * d.rows() + r)
                                               : d.sub2ind(r, c);
-                        os.append(logicalData()[idx] ? " 1" : " 0");
+                        os.append(v.logicalData()[idx] ? " 1" : " 0");
                     }
                     os.push_back('\n');
                 }
@@ -361,18 +362,18 @@ keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
     case ValueType::COMPLEX:
     case ValueType::COMPLEX_SINGLE: {
         const bool isSgl = (t == ValueType::COMPLEX_SINGLE);
-        if (isScalar()) {
-            keel::format_into(os, "   {}\n", fmtComplex(toComplex(), fmt.style, isSgl));
+        if (v.isScalar()) {
+            keel::format_into(os, "   {}\n", fmtComplex(v.toComplex(), fmt.style, isSgl));
         } else {
-            auto &d = dims();
+            auto &d = v.dims();
             const keel::usize R = d.rows(), C = d.cols();
             keel::Array<keel::String> cells(R * C);
             keel::SmallArray<keel::usize, 32> colWidth(C, keel::usize{0});
             for (keel::usize r = 0; r < R; ++r) {
                 for (keel::usize c = 0; c < C; ++c) {
                     const keel::c64 z = !isSgl
-                        ? complexElem(r, c)
-                        : keel::c64(complexSingleElem(r, c).real(), complexSingleElem(r, c).imag());
+                        ? v.complexElem(r, c)
+                        : keel::c64(v.complexSingleElem(r, c).real(), v.complexSingleElem(r, c).imag());
                     keel::String cell = fmtComplex(z, fmt.style, isSgl);
                     colWidth[c] = keel::max(colWidth[c], cell.size());
                     cells[r * C + c] = keel::move(cell);
@@ -394,14 +395,14 @@ keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
         break;
     }
     case ValueType::SINGLE: {
-        if (isScalar()) {
+        if (v.isScalar()) {
             keel::format_into(os, "   {}\n",
-                              fmtDoubleWithStyle(keel::as<keel::f64>(*singleData()), fmt.style, true));
-        } else if (isEmpty()) {
+                              fmtDoubleWithStyle(keel::as<keel::f64>(*v.singleData()), fmt.style, true));
+        } else if (v.isEmpty()) {
             os.append("     []\n");
         } else {
-            auto &d = dims();
-            const keel::f32 *fd = singleData();
+            auto &d = v.dims();
+            const keel::f32 *fd = v.singleData();
             for (keel::usize p = 0; p < d.pages(); ++p) {
                 if (d.is3D())
                     keel::format_into(os, "\n(:,:,{}) =\n\n", p + 1);
@@ -427,12 +428,12 @@ keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
     case ValueType::UINT16:
     case ValueType::UINT32:
     case ValueType::UINT64: {
-        if (isScalar()) {
-            keel::format_into(os, "   {}\n", keel::as<keel::i64>(toScalar()));
-        } else if (isEmpty()) {
+        if (v.isScalar()) {
+            keel::format_into(os, "   {}\n", keel::as<keel::i64>(v.toScalar()));
+        } else if (v.isEmpty()) {
             os.append("     []\n");
         } else {
-            auto &d = dims();
+            auto &d = v.dims();
             for (keel::usize p = 0; p < d.pages(); ++p) {
                 if (d.is3D())
                     keel::format_into(os, "\n(:,:,{}) =\n\n", p + 1);
@@ -440,7 +441,7 @@ keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
                     os.append("   ");
                     for (keel::usize c = 0; c < d.cols(); ++c) {
                         keel::usize idx = d.is3D() ? d.sub2ind(r, c, p) : d.sub2ind(r, c);
-                        const void *raw = rawData();
+                        const void *raw = v.rawData();
                         keel::i64 val = 0;
                         switch (t) {
                         case ValueType::INT8:   val = static_cast<const keel::i8*>(raw)[idx]; break;
@@ -462,45 +463,45 @@ keel::String Value::formatDisplay(keel::StringRef name, DisplayFormat fmt,
         break;
     }
     case ValueType::STRUCT: {
-        const auto names = fieldNamesInOrder();
-        if (isStructArray()) {
-            const auto &d = dims();
+        const auto names = v.fieldNamesInOrder();
+        if (v.isStructArray()) {
+            const auto &d = v.dims();
             keel::format_into(os, "  {}x{} struct array with fields:\n\n", d.rows(), d.cols());
-            if (numel() > 0) {
+            if (v.numel() > 0) {
                 for (const auto &k : names)
                     keel::format_into(os, "    {}\n", k);
             }
         } else {
             os.append("  struct with fields:\n\n");
-            if (numel() > 0) {
-                const auto &m = structArrayElem(0);
+            if (v.numel() > 0) {
+                const auto &m = v.structArrayElem(0);
                 for (const auto &k : names) {
                     if (const Value *vp = m.get(k))
-                        keel::format_into(os, "    {}: {}\n", k, vp->debugString());
+                        keel::format_into(os, "    {}: {}\n", k, debugString(*vp));
                 }
             }
         }
         break;
     }
     case ValueType::FUNC_HANDLE:
-        keel::format_into(os, "   @{}\n", funcHandleNameRef());
+        keel::format_into(os, "   @{}\n", v.funcHandleNameRef());
         break;
     case ValueType::CELL: {
-        auto &d = dims();
+        auto &d = v.dims();
         keel::format_into(os, "  {{{}x{}", d.rows(), d.cols());
         if (d.is3D()) keel::format_into(os, "x{}", d.pages());
         os.append(" cell}\n");
-        for (keel::usize i = 0; i < numel() && i < 20; ++i)
-            keel::format_into(os, "    {{{}}}: {}\n", i + 1, cellAt(i).debugString());
-        if (numel() > 20)
-            keel::format_into(os, "    ... ({} more)\n", numel() - 20);
+        for (keel::usize i = 0; i < v.numel() && i < 20; ++i)
+            keel::format_into(os, "    {{{}}}: {}\n", i + 1, debugString(v.cellAt(i)));
+        if (v.numel() > 20)
+            keel::format_into(os, "    ... ({} more)\n", v.numel() - 20);
         break;
     }
     case ValueType::EMPTY:
         os.append("     []\n");
         break;
     default:
-        keel::format_into(os, "   {}\n", debugString());
+        keel::format_into(os, "   {}\n", debugString(v));
         break;
     }
 

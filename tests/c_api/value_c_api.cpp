@@ -10,6 +10,7 @@
 #include <numkit/value/index.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/shape_ops.hpp>
+#include <numkit/value/text_format.hpp>
 #include <numkit/value/value.hpp>
 
 #include <keel/arena.h>
@@ -402,13 +403,13 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
 
         // debugString & formatDisplay
         before = arena.used();
-        keel::String dbg = vChar.debugString(alloc);
+        keel::String dbg = numkit::debugString(vChar, alloc);
         EXPECT_EQ(dbg.allocator(), alloc);
         EXPECT_TRUE(dbg.as_ref().contains("hello world"));
         EXPECT_GT(arena.used(), before);
 
         before = arena.used();
-        keel::String disp = vChar.formatDisplay("msg", alloc);
+        keel::String disp = numkit::formatDisplay(vChar, "msg", alloc);
         EXPECT_EQ(disp.allocator(), alloc);
         EXPECT_TRUE(disp.as_ref().contains("msg ="));
         EXPECT_TRUE(disp.as_ref().contains("hello world"));

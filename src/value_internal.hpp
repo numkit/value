@@ -2,10 +2,11 @@
 
 #include <numkit/value/dims.hpp>
 #include <numkit/value/error.hpp>
-#include <numkit/value/heap_object.hpp>
+#include <numkit/value/detail/heap_object.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/shape_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/vm_fast.hpp>
 
 #include <keel/algo.h>
 #include <keel/bits.h>

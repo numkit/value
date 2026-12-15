@@ -98,34 +98,36 @@ TEST(TextFormatTest, DisplayFormatStylesAndSpacing)
     const numkit::Value zero = numkit::Value::scalar(0.0, mr);
     const numkit::Value half = numkit::Value::scalar(0.5, mr);
 
-    const keel::String dLong = x.formatDisplay("x", {numkit::NumericDisplayStyle::Long,
-                                                      numkit::DisplayLineSpacing::Compact}, mr);
+    const keel::String dLong = numkit::formatDisplay(
+        x, "x", {numkit::NumericDisplayStyle::Long, numkit::DisplayLineSpacing::Compact}, mr);
     EXPECT_TRUE(dLong.as_ref().contains("x =\n   3.14159265358979"));
 
-    const keel::String dHex = numkit::Value::scalar(1.0, mr).formatDisplay(
+    const keel::String dHex = numkit::formatDisplay(
+        numkit::Value::scalar(1.0, mr),
         "h", {numkit::NumericDisplayStyle::Hex, numkit::DisplayLineSpacing::Compact}, mr);
     EXPECT_TRUE(dHex.as_ref().contains("3ff0000000000000"));
 
-    const keel::String dBank = x.formatDisplay("b", {numkit::NumericDisplayStyle::Bank,
-                                                      numkit::DisplayLineSpacing::Compact}, mr);
+    const keel::String dBank = numkit::formatDisplay(
+        x, "b", {numkit::NumericDisplayStyle::Bank, numkit::DisplayLineSpacing::Compact}, mr);
     EXPECT_TRUE(dBank.as_ref().contains("3.14"));
 
-    const keel::String dSci = x.formatDisplay("e", {numkit::NumericDisplayStyle::ShortE,
-                                                     numkit::DisplayLineSpacing::Compact}, mr);
+    const keel::String dSci = numkit::formatDisplay(
+        x, "e", {numkit::NumericDisplayStyle::ShortE, numkit::DisplayLineSpacing::Compact}, mr);
     EXPECT_TRUE(dSci.as_ref().contains("e+00") || dSci.as_ref().contains("e+0"));
 
-    const keel::String dRat = half.formatDisplay("r", {numkit::NumericDisplayStyle::Rat,
-                                                        numkit::DisplayLineSpacing::Compact}, mr);
+    const keel::String dRat = numkit::formatDisplay(
+        half, "r", {numkit::NumericDisplayStyle::Rat, numkit::DisplayLineSpacing::Compact}, mr);
     EXPECT_TRUE(dRat.as_ref().contains("1/2"));
 
-    EXPECT_TRUE(x.formatDisplay("p", {numkit::NumericDisplayStyle::Plus,
-                                       numkit::DisplayLineSpacing::Compact}, mr).as_ref().contains("   +\n"));
-    EXPECT_TRUE(neg.formatDisplay("p", {numkit::NumericDisplayStyle::Plus,
-                                         numkit::DisplayLineSpacing::Compact}, mr).as_ref().contains("   -\n"));
-    EXPECT_TRUE(zero.formatDisplay("p", {numkit::NumericDisplayStyle::Plus,
-                                          numkit::DisplayLineSpacing::Compact}, mr).as_ref().contains("    \n"));
+    EXPECT_TRUE(numkit::formatDisplay(
+        x, "p", {numkit::NumericDisplayStyle::Plus, numkit::DisplayLineSpacing::Compact}, mr).as_ref().contains("   +\n"));
+    EXPECT_TRUE(numkit::formatDisplay(
+        neg, "p", {numkit::NumericDisplayStyle::Plus, numkit::DisplayLineSpacing::Compact}, mr).as_ref().contains("   -\n"));
+    EXPECT_TRUE(numkit::formatDisplay(
+        zero, "p", {numkit::NumericDisplayStyle::Plus, numkit::DisplayLineSpacing::Compact}, mr).as_ref().contains("    \n"));
 
-    const keel::String dLoose = numkit::Value::scalar(5.0, mr).formatDisplay(
+    const keel::String dLoose = numkit::formatDisplay(
+        numkit::Value::scalar(5.0, mr),
         "v", {numkit::NumericDisplayStyle::Short, numkit::DisplayLineSpacing::Loose}, mr);
     EXPECT_EQ(dLoose, "v =\n\n   5\n\n");
 }

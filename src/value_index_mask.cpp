@@ -245,7 +245,7 @@ keel::Array<keel::usize> Value::resolveIndices(const Value &idx, keel::usize dim
         for (keel::usize i = 0; i < n; ++i)
             if (m[i])
                 out.push_back(i);
-    } else if (idx.isDoubleScalar()) {
+    } else if (vm::isDoubleScalar(idx)) {
         keel::usize ii = Value::checkedScalarIndex(idx.toScalar());
         if (ii >= dimSize)
             throw numkit::Error("Index exceeds array dimensions");
@@ -299,7 +299,7 @@ keel::Array<keel::usize> Value::resolveIndicesUnchecked(const Value &idx,
         for (keel::usize i = 0; i < idx.numel(); ++i)
             if (m[i])
                 out.push_back(i);
-    } else if (idx.isDoubleScalar() || idx.isLogicalScalar()) {
+    } else if (vm::isDoubleScalar(idx) || vm::isLogicalScalar(idx)) {
         out.push_back(Value::checkedScalarIndex(idx.toScalar()));
     } else if (idx.type() == ValueType::DOUBLE) {
         const keel::usize n = idx.numel();

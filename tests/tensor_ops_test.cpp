@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <keel/memory.h>
+#include <numkit/value/error.hpp>
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value.hpp>
 

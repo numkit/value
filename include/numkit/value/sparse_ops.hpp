@@ -2,7 +2,6 @@
 
 #include <keel/sparse.h>
 #include <numkit/value/error.hpp>
-#include <numkit/value/heap_object.hpp>
 #include <numkit/value/value.hpp>
 
 namespace numkit {

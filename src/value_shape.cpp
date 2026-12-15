@@ -206,7 +206,7 @@ void Value::resize(keel::usize newRows, keel::usize newCols, keel::Allocator *mr
         return;
     }
     if (!isHeap()) {
-        bool lv = isLogicalTrue();
+        bool lv = vm::isLogicalTrue(*this);
         *this = matrix(1, 1, ValueType::LOGICAL, mr);
         *logicalDataMut() = lv ? 1 : 0;
     }
@@ -307,7 +307,7 @@ void Value::resize3d(keel::usize nr, keel::usize nc, keel::usize np, keel::Alloc
         return;
     }
     if (!isHeap()) {
-        bool lv = isLogicalTrue();
+        bool lv = vm::isLogicalTrue(*this);
         *this = matrix(1, 1, ValueType::LOGICAL, mr);
         *logicalDataMut() = lv ? 1 : 0;
     }
@@ -386,7 +386,7 @@ void Value::resizeND(const keel::usize *newDims, keel::i32 nd, keel::Allocator *
         return;
     }
     if (!isHeap()) {
-        bool lv = isLogicalTrue();
+        bool lv = vm::isLogicalTrue(*this);
         *this = matrix(1, 1, ValueType::LOGICAL, mr);
         *logicalDataMut() = lv ? 1 : 0;
     }
@@ -475,8 +475,8 @@ void Value::ensureSize(keel::usize idx, keel::Allocator *mr)
             heap_->buffer->as<keel::f64>()[0] = old;
         return;
     }
-    if (isLogicalScalar() && idx > 0) {
-        const bool old = isLogicalTrue();
+    if (vm::isLogicalScalar(*this) && idx > 0) {
+        const bool old = vm::isLogicalTrue(*this);
         *this = matrix(1, idx + 1, ValueType::LOGICAL, mr);
         if (old)
             heap_->buffer->as<keel::u8>()[0] = 1;

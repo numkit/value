@@ -632,6 +632,23 @@ bool Value::isObject() const
 {
     return type() == ValueType::OBJECT;
 }
+bool Value::isSparse() const noexcept
+{
+    return isHeap() && heap_->sparseData != nullptr;
+}
+bool Value::isUniquelyOwnedDense() const noexcept
+{
+    return isHeap() && heap_->sparseData == nullptr
+        && heap_->loadRefCount() == 1
+        && heap_->buffer != nullptr
+        && heap_->buffer->owns()
+        && heap_->buffer->refCount() == 1
+        && !heap_->buffer->hasActiveSlices();
+}
+bool Value::isUniquelyOwnedDense(ValueType expectedType) const noexcept
+{
+    return isUniquelyOwnedDense() && heap_->type == expectedType;
+}
 
 const void *Value::rawData() const
 {
