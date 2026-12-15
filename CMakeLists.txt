@@ -236,6 +236,7 @@ if(NUMKIT_VALUE_BUILD_TESTS AND NUMKIT_BUILD_TESTS)
         tests/shape_ops_test.cpp
         tests/tensor_ops_test.cpp
         tests/text_format_test.cpp
+        tests/value_architecture_test.cpp
     )
     target_link_libraries(numkit_value_test PRIVATE numkit_value GTest::gtest_main)
     if(MSVC)
