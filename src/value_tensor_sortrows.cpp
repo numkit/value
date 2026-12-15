@@ -13,8 +13,10 @@
 #include <keel/format.h>
 #include <keel/math.h>
 #include <keel/memory.h>
+#include <keel/radix_sort.h>
 #include <keel/ref.h>
 #include <keel/string.h>
+#include <keel/thread_pool.h>
 #include <keel/tuple.h>
 
 #include <numkit/value/error.hpp>
@@ -199,11 +201,171 @@ sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols,
     if (x.type() == ValueType::STRING || x.type() == ValueType::CELL)
         return sortRowsTextImpl(x, cols, nCols, nanPlace, mr);
 
+    const bool useAbs = (cmpMethod == RowSortCmp::Abs);
+    const ValueType vt = x.type();
+    const bool isDenseTyped = !x.isComplex() && !x.isSparse() && (
+        vt == ValueType::DOUBLE || vt == ValueType::SINGLE ||
+        vt == ValueType::INT8 || vt == ValueType::INT16 || vt == ValueType::INT32 || vt == ValueType::INT64 ||
+        vt == ValueType::UINT8 || vt == ValueType::UINT16 || vt == ValueType::UINT32 || vt == ValueType::UINT64 ||
+        vt == ValueType::LOGICAL || vt == ValueType::CHAR);
+
+    if (isDenseTyped && !useAbs) {
+        const keel::usize R = x.dims().rows();
+        const keel::usize C = x.dims().cols();
+        if (R == 0u) {
+            return keel::make_tuple(Value::matrix(0u, C, vt, mr),
+                                    Value::matrix(0u, 1u, ValueType::DOUBLE, mr));
+        }
+
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto perm = scratch.alloc_slice<keel::usize>(R);
+        keel::parallel_for(R, 32768u, [&](keel::usize beg, keel::usize end) noexcept {
+            for (keel::usize i = beg; i < end; ++i) perm[i] = i;
+        });
+
+        keel::Array<keel::i32> defKeys(scratch.allocator());
+        const keel::i32 *keysPtr = cols;
+        keel::usize nKeys = nCols;
+        if (nCols == 0u && C > 0u) {
+            defKeys.resize_uninit(C);
+            for (keel::usize c = 0u; c < C; ++c)
+                defKeys[c] = keel::as<keel::i32>(c + 1u);
+            keysPtr = defKeys.data();
+            nKeys = C;
+        }
+
+        if (R > 1u && C > 0u && nKeys > 0u) {
+            auto keys = scratch.alloc_slice<keel::u64>(R);
+            auto encodeFloatCol = [&](const auto *colPtr, bool desc, bool nanFirst) {
+                const keel::u64 nanKey = nanFirst ? keel::u64{0} : keel::Limits<keel::u64>::kMax;
+                keel::parallel_for(R, 32768u, [&](keel::usize beg, keel::usize end) noexcept {
+                    for (keel::usize i = beg; i < end; ++i) {
+                        const keel::f64 v = keel::as<keel::f64>(colPtr[perm[i]]);
+                        if (keel::is_nan(v)) {
+                            keys[i] = nanKey;
+                        } else {
+                            const keel::u64 bits = (v == 0.0) ? keel::u64{0} : keel::bit_cast<keel::u64>(v);
+                            const keel::u64 ord = ((bits & (keel::u64{1} << 63)) != 0u)
+                                ? ~bits
+                                : (bits ^ (keel::u64{1} << 63));
+                            keys[i] = desc ? ~ord : ord;
+                        }
+                    }
+                });
+            };
+            auto encodeSignedCol = [&](const auto *colPtr, bool desc) {
+                keel::parallel_for(R, 32768u, [&](keel::usize beg, keel::usize end) noexcept {
+                    for (keel::usize i = beg; i < end; ++i) {
+                        const keel::u64 ord =
+                            keel::bit_cast<keel::u64>(keel::as<keel::i64>(colPtr[perm[i]])) ^
+                            (keel::u64{1} << 63);
+                        keys[i] = desc ? ~ord : ord;
+                    }
+                });
+            };
+            auto encodeUnsignedCol = [&](const auto *colPtr, bool desc) {
+                keel::parallel_for(R, 32768u, [&](keel::usize beg, keel::usize end) noexcept {
+                    for (keel::usize i = beg; i < end; ++i) {
+                        const keel::u64 ord = keel::as<keel::u64>(colPtr[perm[i]]);
+                        keys[i] = desc ? ~ord : ord;
+                    }
+                });
+            };
+
+            for (keel::usize ki = nKeys; ki-- > 0u;) {
+                const keel::i32 rawCol = keysPtr[ki];
+                if (rawCol == 0) continue;
+                const bool desc = rawCol < 0;
+                const keel::usize cIdx = keel::as<keel::usize>(desc ? -rawCol : rawCol) - 1u;
+                if (cIdx >= C) continue;
+                const bool nanFirst = (nanPlace == NanPlace::Auto) ? desc : (nanPlace == NanPlace::First);
+                const keel::usize colOff = cIdx * R;
+                switch (vt) {
+                case ValueType::DOUBLE:  encodeFloatCol(x.doubleData() + colOff, desc, nanFirst); break;
+                case ValueType::SINGLE:  encodeFloatCol(x.singleData() + colOff, desc, nanFirst); break;
+                case ValueType::INT8:    encodeSignedCol(x.int8Data() + colOff, desc); break;
+                case ValueType::INT16:   encodeSignedCol(x.int16Data() + colOff, desc); break;
+                case ValueType::INT32:   encodeSignedCol(x.int32Data() + colOff, desc); break;
+                case ValueType::INT64:   encodeSignedCol(x.int64Data() + colOff, desc); break;
+                case ValueType::UINT8:   encodeUnsignedCol(x.uint8Data() + colOff, desc); break;
+                case ValueType::UINT16:  encodeUnsignedCol(x.uint16Data() + colOff, desc); break;
+                case ValueType::UINT32:  encodeUnsignedCol(x.uint32Data() + colOff, desc); break;
+                case ValueType::UINT64:  encodeUnsignedCol(x.uint64Data() + colOff, desc); break;
+                case ValueType::LOGICAL: encodeUnsignedCol(x.logicalData() + colOff, desc); break;
+                case ValueType::CHAR:    encodeUnsignedCol(x.charData() + colOff, desc); break;
+                default: break;
+                }
+                keel::radix_sort_by_key<keel::u64, keel::usize>(
+                    keys.data(), perm.data(), R, false, keel::RadixNanOrder::Auto, scratch.allocator());
+            }
+        }
+
+        Value sorted;
+        auto gatherTypedFast = [&](const auto *srcPtr, auto *dstPtr) {
+            if (R * C >= 65536u && C > 1u) {
+                keel::parallel_for(C, 1u, [&](keel::usize cb, keel::usize ce) noexcept {
+                    for (keel::usize j = cb; j < ce; ++j) {
+                        const auto *sc = srcPtr + j * R;
+                        auto *dc = dstPtr + j * R;
+                        for (keel::usize i = 0u; i < R; ++i) dc[i] = sc[perm[i]];
+                    }
+                });
+            } else if (R >= 65536u) {
+                for (keel::usize j = 0u; j < C; ++j) {
+                    const auto *sc = srcPtr + j * R;
+                    auto *dc = dstPtr + j * R;
+                    keel::parallel_for(R, 32768u, [&](keel::usize beg, keel::usize end) noexcept {
+                        for (keel::usize i = beg; i < end; ++i) dc[i] = sc[perm[i]];
+                    });
+                }
+            } else {
+                tensor_detail::gatherRowsColMajor(srcPtr, R, C, perm.data(), R, dstPtr);
+            }
+        };
+        auto gatherNum = [&](auto tag) {
+            using T = decltype(tag);
+            sorted = Value::matrixUninit(R, C, vt, mr);
+            gatherTypedFast(x.data<T>(), sorted.dataMut<T>());
+        };
+        if (C == 0u) {
+            sorted = Value::matrix(R, 0u, vt, mr);
+        } else {
+            switch (vt) {
+            case ValueType::DOUBLE:  gatherNum(keel::f64{}); break;
+            case ValueType::SINGLE:  gatherNum(keel::f32{}); break;
+            case ValueType::INT8:    gatherNum(keel::i8{});  break;
+            case ValueType::INT16:   gatherNum(keel::i16{}); break;
+            case ValueType::INT32:   gatherNum(keel::i32{}); break;
+            case ValueType::INT64:   gatherNum(keel::i64{}); break;
+            case ValueType::UINT8:   gatherNum(keel::u8{});  break;
+            case ValueType::UINT16:  gatherNum(keel::u16{}); break;
+            case ValueType::UINT32:  gatherNum(keel::u32{}); break;
+            case ValueType::UINT64:  gatherNum(keel::u64{}); break;
+            case ValueType::LOGICAL:
+                sorted = Value::matrixUninit(R, C, ValueType::LOGICAL, mr);
+                gatherTypedFast(x.logicalData(), sorted.logicalDataMut());
+                break;
+            case ValueType::CHAR:
+                sorted = Value::matrixUninit(R, C, ValueType::CHAR, mr);
+                gatherTypedFast(x.charData(), sorted.charDataMut());
+                break;
+            default: break;
+            }
+        }
+        auto idx = Value::matrixUninit(R, 1u, ValueType::DOUBLE, mr);
+        keel::f64 *id = idx.doubleDataMut();
+        keel::parallel_for(R, 32768u, [&](keel::usize beg, keel::usize end) noexcept {
+            for (keel::usize i = beg; i < end; ++i)
+                id[i] = keel::index_0_to_1_f64(perm[i]);
+        });
+        return keel::make_tuple(keel::move(sorted), keel::move(idx));
+    }
+
     Value m = tensor_detail::valueToDouble(x, mr);
     const keel::usize R = m.dims().rows();
     const keel::usize C = m.dims().cols();
     if (R == 0u) {
-        const ValueType outVt = (x.type() == ValueType::EMPTY) ? ValueType::DOUBLE : x.type();
+        const ValueType outVt = (vt == ValueType::EMPTY) ? ValueType::DOUBLE : vt;
         return keel::make_tuple(Value::matrix(0u, C, outVt, mr),
                                 Value::matrix(0u, 1u, ValueType::DOUBLE, mr));
     }
@@ -223,7 +385,6 @@ sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols,
         nKeys = C;
     }
 
-    const bool useAbs = (cmpMethod == RowSortCmp::Abs);
     const keel::f64 *md = m.doubleData();
     keel::stable_sort(perm.data(), R,
         [md, R, C, keysPtr, nKeys, nanPlace, useAbs](keel::usize a, keel::usize b) noexcept {
@@ -254,7 +415,6 @@ sortRowsImpl(const Value &x, const keel::i32 *cols, keel::usize nCols,
         },
         scratch.allocator());
 
-    const ValueType vt = x.type();
     Value sorted;
     auto gatherTyped = [&](auto tag) {
         using T = decltype(tag);
