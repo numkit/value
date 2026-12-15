@@ -2,6 +2,7 @@
 #include <keel/memory.h>
 #include <numkit/value/text_format.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace {
 
@@ -9,7 +10,7 @@ TEST(TextFormatTest, FormatCyclicAndSprintf)
 {
     keel::Allocator *mr = keel::default_allocator();
     const keel::f64 raw[3] = {1.0, 2.5, -3.0};
-    numkit::Value nums = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(raw, 3u), mr);
+    numkit::Value nums = numkit::fromRow(keel::ArrayRef<keel::f64>(raw, 3u), mr);
     numkit::Value args[1] = {nums};
 
     keel::String s = numkit::formatCyclic("%0.2f ", args, 0u, mr);
@@ -46,7 +47,7 @@ TEST(TextFormatTest, ParseReadSizeAndSscanf)
     keel::Allocator *mr = keel::default_allocator();
     const keel::f64 szRaw[2] = {2.0, 3.0};
     numkit::SizeSpec sz = numkit::parseReadSize(
-        numkit::Value::fromRow(keel::ArrayRef<keel::f64>(szRaw, 2u), mr), "sscanf");
+        numkit::fromRow(keel::ArrayRef<keel::f64>(szRaw, 2u), mr), "sscanf");
     EXPECT_TRUE(sz.matrix());
     EXPECT_EQ(sz.rows, 2u);
     EXPECT_EQ(sz.cols, 3u);
@@ -54,7 +55,7 @@ TEST(TextFormatTest, ParseReadSizeAndSscanf)
     numkit::Value input = numkit::Value::fromString("10 20 30 40", mr);
     numkit::Value fmt = numkit::Value::fromString("%d", mr);
     const keel::f64 sz2Raw[2] = {2.0, 2.0};
-    numkit::Value sizeArg = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(sz2Raw, 2u), mr);
+    numkit::Value sizeArg = numkit::fromRow(keel::ArrayRef<keel::f64>(sz2Raw, 2u), mr);
     numkit::Value inArgs[3] = {input, fmt, sizeArg};
     numkit::Value outs[3];
     numkit::sscanf(inArgs, outs, mr);

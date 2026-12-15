@@ -22,6 +22,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/transform.hpp>
 
 namespace numkit {
 namespace {
@@ -118,7 +119,7 @@ Value numericConstructor(ValueType targetType, const Value &x, keel::Allocator *
     const keel::usize n = x.numel();
     if (n == 0u) return createLike(x, targetType, mr);
     if constexpr (keel::IsIntegral<T>) {
-        return Value::convertSaturateRound(x, targetType, mr);
+        return convertSaturateRound(x, targetType, mr);
     } else if constexpr (keel::IsSame<T, keel::f64>) {
         return toDoubleArray(x, mr);
     } else {
@@ -148,7 +149,7 @@ Value numericConstructor(ValueType targetType, const Value &x, keel::Allocator *
 template <typename T>
 Value swapBytesArray(const Value &x, keel::Allocator *mr)
 {
-    return Value::transformSameType<T>(x, mr,
+    return transformSameType<T>(x, mr,
         [](const T *src, T *dst, keel::usize n) {
             for (keel::usize i = 0u; i < n; ++i)
                 dst[i] = keel::byteswap(src[i]);
@@ -297,7 +298,7 @@ Value cast(const Value &v, const Value &targetOrLike, const Value &proto, keel::
         const keel::StringRef cname(mtypeName(proto.type()));
         Value r = cast(v, cname, mr);
         if (proto.isComplex() && !r.isComplex())
-            r.promoteToComplex(mr);
+            promoteToComplex(r, mr);
         if (proto.type() == ValueType::COMPLEX_SINGLE && r.type() == ValueType::COMPLEX)
             r = narrowDoubleToSingleIf(r, true, mr);
         if (proto.isSparse() && !r.isSparse())
@@ -412,13 +413,13 @@ Value swapbytes(const Value &x, keel::Allocator *mr)
     case ValueType::SINGLE:  return swapBytesArray<keel::f32>(x, mr);
     case ValueType::DOUBLE:  return swapBytesArray<keel::f64>(x, mr);
     case ValueType::COMPLEX:
-        return Value::transformSameType<keel::c64>(x, mr,
+        return transformSameType<keel::c64>(x, mr,
             [](const keel::c64 *src, keel::c64 *dst, keel::usize n) {
                 for (keel::usize i = 0u; i < n; ++i)
                     dst[i] = keel::c64(keel::byteswap(src[i].real()), keel::byteswap(src[i].imag()));
             });
     case ValueType::COMPLEX_SINGLE:
-        return Value::transformSameType<keel::c32>(x, mr,
+        return transformSameType<keel::c32>(x, mr,
             [](const keel::c32 *src, keel::c32 *dst, keel::usize n) {
                 for (keel::usize i = 0u; i < n; ++i)
                     dst[i] = keel::c32(keel::byteswap(src[i].real()), keel::byteswap(src[i].imag()));

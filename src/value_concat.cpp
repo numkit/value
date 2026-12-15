@@ -16,7 +16,7 @@ inline keel::u8 readElemAsLogical(const Value &v, keel::usize idx)
     case ValueType::SINGLE:
     case ValueType::INT8: case ValueType::INT16: case ValueType::INT32: case ValueType::INT64:
     case ValueType::UINT8: case ValueType::UINT16: case ValueType::UINT32: case ValueType::UINT64:
-        return v.elemAsDouble(idx) != 0.0 ? 1 : 0;
+        return elemAsDouble(v, idx) != 0.0 ? 1 : 0;
     case ValueType::COMPLEX:
         return (v.complexData()[idx] != keel::c64(0.0, 0.0)) ? 1 : 0;
     case ValueType::COMPLEX_SINGLE:
@@ -120,7 +120,7 @@ inline DstInt readElemAsInteger(const Value &v, keel::usize i) noexcept
         case ValueType::UINT32: return clampUnsigned(keel::as<keel::u64>(v.uint32Data()[i]));
         case ValueType::UINT64: return clampUnsigned(v.uint64Data()[i]);
         case ValueType::LOGICAL: return v.logicalData()[i] ? DstInt{1} : DstInt{0};
-        default: return keel::round_sat<DstInt>(v.elemAsDouble(i));
+        default: return keel::round_sat<DstInt>(elemAsDouble(v, i));
     }
 }
 
@@ -153,7 +153,7 @@ inline void copyConcatBlockTyped(Value &result, keel::usize rows, keel::usize co
     else if (wt == ValueType::COMPLEX_SINGLE)
         copyBlock(result.complexSingleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsComplexSingle);
     else if (wt == ValueType::SINGLE)
-        copyBlock(result.singleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, [](const Value &v, keel::usize i) { return keel::as<keel::f32>(v.elemAsDouble(i)); });
+        copyBlock(result.singleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, [](const Value &v, keel::usize i) { return keel::as<keel::f32>(elemAsDouble(v, i)); });
     else if (wt == ValueType::LOGICAL)
         copyBlock(result.logicalDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsLogical);
     else if (wt == ValueType::INT8)
@@ -173,7 +173,7 @@ inline void copyConcatBlockTyped(Value &result, keel::usize rows, keel::usize co
     else if (wt == ValueType::UINT64)
         copyBlock(result.uint64DataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, readElemAsInteger<keel::u64>);
     else
-        copyBlock(result.doubleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, [](const Value &v, keel::usize i) { return v.elemAsDouble(i); });
+        copyBlock(result.doubleDataMut(), rows, cols, src, eR, eC, eP, rowOff, colOff, pages, [](const Value &v, keel::usize i) { return elemAsDouble(v, i); });
 }
 
 // Get dimensions for a concat element: rows, cols, outer slice product (axes >= 2).
@@ -231,20 +231,22 @@ static keel::i32 collectHigherDims(const Value *elems, keel::usize count, keel::
     return maxNd;
 }
 
-Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
+Value horzcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
 {
+    const Value *elems = values.data();
+    const keel::usize count = values.size();
     if (count == 0u)
         return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
 
     // OBJECT concatenation: [a b] of same-class objects → a 1×N row array.
     for (keel::usize i = 0; i < count; ++i)
         if (elems[i].isObject())
-            return concatObjects(elems, count, /*vertical=*/false, mr);
+            return ValueInternalAccess::concatObjects(elems, count, /*vertical=*/false, mr);
 
-    // STRUCT concatenation: same field set → struct array (probed R2025b).
+    // STRUCT concatenation: same field set → struct array.
     for (keel::usize i = 0; i < count; ++i)
         if (elems[i].isStruct())
-            return concatStructs(elems, count, /*vertical=*/false, mr);
+            return ValueInternalAccess::concatStructs(elems, count, /*vertical=*/false, mr);
 
     // Cell horzcat (precedes String and Char): wrap non-cell elements as 1x1 cells
     bool hasCellH = false;
@@ -449,17 +451,22 @@ Value Value::horzcat(const Value *elems, keel::usize count, keel::Allocator *mr)
 // Concatenates along dimension 1 (rows).
 // Columns and pages must match across all elements.
 // ============================================================
-Value Value::vertcat(const Value *elems, keel::usize count, keel::Allocator *mr)
+Value vertcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
 {
+    const Value *elems = values.data();
+    const keel::usize count = values.size();
+    if (count == 0u)
+        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+
     // OBJECT concatenation: [a; b] of same-class objects → an N×1 column.
     for (keel::usize i = 0; i < count; ++i)
         if (elems[i].isObject())
-            return concatObjects(elems, count, /*vertical=*/true, mr);
+            return ValueInternalAccess::concatObjects(elems, count, /*vertical=*/true, mr);
 
-    // STRUCT concatenation: same field set → struct array (probed R2025b).
+    // STRUCT concatenation: same field set → struct array.
     for (keel::usize i = 0; i < count; ++i)
         if (elems[i].isStruct())
-            return concatStructs(elems, count, /*vertical=*/true, mr);
+            return ValueInternalAccess::concatStructs(elems, count, /*vertical=*/true, mr);
 
     keel::usize totalRows = 0, emptyRows = 0, cols = 0, pages = 1;
     bool colsSet = false, pagesSet = false;
@@ -563,7 +570,7 @@ Value Value::vertcat(const Value *elems, keel::usize count, keel::Allocator *mr)
                     for (keel::usize r = 0; r < eR; ++r)
                         dst[c * totalRows + rowOff + r] =
                             keel::as<char>(keel::round_i32(
-                                elems[i].elemAsDouble(c * eR + r)));
+                                elemAsDouble(elems[i], c * eR + r)));
             }
             rowOff += eR;
         }

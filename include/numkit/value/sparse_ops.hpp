@@ -370,4 +370,8 @@ void sparseQr(const Value &a, keel::usize nargout,
 [[nodiscard]] bool sparseIsTriu(const Value &a);
 [[nodiscard]] bool sparseIsDiag(const Value &a);
 
+[[nodiscard]] keel::usize sparseNnz(const Value &v);
+[[nodiscard]] keel::usize sparseNzmax(const Value &v);
+[[nodiscard]] Value toFull(const Value &v, keel::Allocator *alloc = nullptr);
+
 } // namespace numkit

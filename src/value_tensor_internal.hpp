@@ -15,6 +15,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::tensor_detail {
 
@@ -135,7 +136,7 @@ inline Value narrowDoubleToType(const Value &d, ValueType targetType, keel::Allo
         }
         return r;
     }
-    return Value::convertSaturateRound(d, targetType, mr);
+    return convertSaturateRound(d, targetType, mr);
 }
 
 template <typename T>

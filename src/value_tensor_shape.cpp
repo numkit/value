@@ -148,7 +148,7 @@ inline Value castCatOperand(const Value &v, ValueType outType, keel::Allocator *
     if (v.type() == outType) return v;
     if (outType == ValueType::COMPLEX || outType == ValueType::COMPLEX_SINGLE) {
         Value r = cast(v, outType == ValueType::COMPLEX_SINGLE ? "single" : "double", alloc);
-        r.promoteToComplex(alloc);
+        promoteToComplex(r, alloc);
         return outType == ValueType::COMPLEX_SINGLE ? narrowDoubleToSingleIf(r, true, alloc) : r;
     }
     return cast(v, mtypeName(outType), alloc);
@@ -317,14 +317,14 @@ Value reshape(const Value &x, keel::usize rows, keel::usize cols, keel::usize pa
     }
 
     Dims newDims = (d.pages > 0u) ? Dims(d.rows, d.cols, d.pages) : Dims(d.rows, d.cols);
-    return x.reshapeDims(newDims, mr);
+    return reshapeDims(x, newDims, mr);
 }
 
 Value reshapeND(const Value &x, keel::ArrayRef<keel::usize> dims, keel::Allocator *mr)
 {
     const keel::usize nDims = dims.size();
     validateReshapeArgs(x, dims);
-    return x.reshapeDims(Dims(dims.data(), keel::as<keel::i32>(nDims)), mr);
+    return reshapeDims(x, Dims(dims.data(), keel::as<keel::i32>(nDims)), mr);
 }
 
 Value reshape(const Value &x, keel::ArrayRef<keel::usize> dims, keel::Allocator *mr)
@@ -366,17 +366,6 @@ Value squeeze(const Value &x, keel::Allocator *mr)
     return reshape(x, keel::ArrayRef<keel::usize>(kept.data(), kept.size()), mr);
 }
 
-Value shiftdim(const Value &x, keel::i32 n, keel::Allocator *mr)
-{
-    return x.shiftdim(n, mr);
-}
-
-ShiftDimAuto shiftdimAuto(const Value &x, keel::Allocator *mr)
-{
-    auto res = x.shiftdimAuto(mr);
-    return {keel::move(res.first), res.second};
-}
-
 void shiftdim(const Value &x, const Value &n, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     if (!n.isUnset() && !n.isEmpty()) {
@@ -395,16 +384,6 @@ void shiftdim(const Value &x, const Value &n, keel::MutArrayRef<Value> outs, kee
         outs[1] = Value::scalar(keel::as<keel::f64>(res.dropped), mr);
 }
 
-Value permute(const Value &x, keel::ArrayRef<keel::i32> perm, keel::Allocator *mr)
-{
-    return x.permute(perm, mr);
-}
-
-Value ipermute(const Value &x, keel::ArrayRef<keel::i32> perm, keel::Allocator *mr)
-{
-    return x.ipermute(perm, mr);
-}
-
 Value permute(const Value &x, const Value &order, keel::Allocator *mr)
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -417,20 +396,6 @@ Value ipermute(const Value &x, const Value &order, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto perm = permFromValue(order, scratch.allocator());
     return ipermute(x, keel::ArrayRef<keel::i32>(perm.data(), perm.size()), mr);
-}
-
-Value horzcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
-{
-    if (values.empty())
-        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-    return Value::horzcat(values.data(), values.size(), mr);
-}
-
-Value vertcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
-{
-    if (values.empty())
-        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-    return Value::vertcat(values.data(), values.size(), mr);
 }
 
 Value cat(keel::i32 dim, keel::ArrayRef<Value> values, keel::Allocator *mr)

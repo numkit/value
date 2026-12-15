@@ -11,6 +11,7 @@
 #include <numkit/value/tensor_dispatch.hpp>
 #include <numkit/value/transform.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace {
 
@@ -18,7 +19,7 @@ TEST(DatatypesTest, TextCastsAndStrvcat)
 {
     keel::Allocator *mr = keel::default_allocator();
     const keel::f64 raw[3] = {65.0, 66.0, 67.0};
-    numkit::Value codes = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(raw, 3u), mr);
+    numkit::Value codes = numkit::fromRow(keel::ArrayRef<keel::f64>(raw, 3u), mr);
     numkit::Value ch = numkit::toChar(codes, mr);
     EXPECT_TRUE(ch.isChar());
     EXPECT_EQ(ch.toString(), "ABC");
@@ -67,19 +68,19 @@ TEST(DatatypesTest, ValidateAttributes)
     keel::f64 *md = mat.doubleDataMut();
     md[0] = 1.0; md[1] = 2.0; md[2] = 3.0; md[3] = 4.0;
 
-    numkit::Value cls = numkit::Value::cellFromGrid(
+    numkit::Value cls = numkit::cellFromGrid(
         1u, 1u, mr,
         [mr](keel::usize, keel::usize) { return numkit::Value::fromString("double", mr); });
 
     const char *okWords[3] = {"2d", "positive", "integer"};
-    numkit::Value okAttrs = numkit::Value::cellFromGrid(
+    numkit::Value okAttrs = numkit::cellFromGrid(
         1u, 3u, mr,
         [mr, &okWords](keel::usize, keel::usize c) {
             return numkit::Value::fromString(okWords[c], mr);
         });
     EXPECT_NO_THROW(numkit::validateattributes(mat, cls, okAttrs, numkit::Value{}, numkit::Value{}, numkit::Value{}, mr));
 
-    numkit::Value badAttrs = numkit::Value::cellFromGrid(
+    numkit::Value badAttrs = numkit::cellFromGrid(
         1u, 1u, mr,
         [mr](keel::usize, keel::usize) { return numkit::Value::fromString("vector", mr); });
     EXPECT_ANY_THROW(numkit::validateattributes(mat, cls, badAttrs, numkit::Value{}, numkit::Value{}, numkit::Value{}, mr));
@@ -155,8 +156,8 @@ TEST(DatatypesTest, CellConstructorsAndConversions)
 
     const keel::f64 rSizesRaw[2] = {1.0, 1.0};
     const keel::f64 cSizesRaw[2] = {1.0, 2.0};
-    numkit::Value rSizes = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(rSizesRaw, 2u), mr);
-    numkit::Value cSizes = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(cSizesRaw, 2u), mr);
+    numkit::Value rSizes = numkit::fromRow(keel::ArrayRef<keel::f64>(rSizesRaw, 2u), mr);
+    numkit::Value cSizes = numkit::fromRow(keel::ArrayRef<keel::f64>(cSizesRaw, 2u), mr);
     numkit::Value m2c = numkit::mat2cell(mat, rSizes, cSizes, mr);
     EXPECT_EQ(m2c.dims().rows(), 2u);
     EXPECT_EQ(m2c.dims().cols(), 2u);
@@ -236,7 +237,7 @@ TEST(DatatypesTest, StorageViewsAndRealNumericVisitor)
     EXPECT_TRUE(a.sharesStorageWith(b));
     EXPECT_FALSE(a.sharesStorageWith(c));
 
-    bool visited = a.visitRealNumericMut([]<class T>(keel::MutArrayRef<T> buf) {
+    bool visited = numkit::visitRealNumericMut(a, []<class T>(keel::MutArrayRef<T> buf) {
         buf[0u] = keel::as<T>(11);
         buf[1u] = keel::as<T>(22);
         buf[2u] = keel::as<T>(33);
@@ -253,7 +254,7 @@ TEST(DatatypesTest, StorageViewsAndRealNumericVisitor)
     EXPECT_EQ(c.int16Data()[2u], keel::i16{33});
 
     numkit::Value cellVal = numkit::Value::cell(1u, 1u, mr);
-    EXPECT_FALSE(cellVal.visitRealNumericMut([](auto) {}));
+    EXPECT_FALSE(numkit::visitRealNumericMut(cellVal, [](auto) {}));
 }
 
 TEST(DatatypesTest, CoercionsDispatchTransformAndReductions)
@@ -261,7 +262,7 @@ TEST(DatatypesTest, CoercionsDispatchTransformAndReductions)
     keel::Allocator *mr = keel::default_allocator();
 
     const keel::f32 sRaw[2] = {1.5f, -2.5f};
-    numkit::Value sVec = numkit::Value::fromRow(keel::ArrayRef<keel::f32>(sRaw, 2u), mr);
+    numkit::Value sVec = numkit::fromRow(keel::ArrayRef<keel::f32>(sRaw, 2u), mr);
     numkit::Value dVec = numkit::widenSingleToDouble(sVec, mr);
     EXPECT_EQ(dVec.type(), numkit::ValueType::DOUBLE);
     EXPECT_DOUBLE_EQ(dVec.doubleData()[0], 1.5);
@@ -277,7 +278,7 @@ TEST(DatatypesTest, CoercionsDispatchTransformAndReductions)
     EXPECT_DOUBLE_EQ(czDemoted.toScalar(), 3.0);
 
     const keel::i32 iRaw[2] = {10, 20};
-    numkit::Value iVec = numkit::Value::fromRow(keel::ArrayRef<keel::i32>(iRaw, 2u), mr);
+    numkit::Value iVec = numkit::fromRow(keel::ArrayRef<keel::i32>(iRaw, 2u), mr);
     numkit::Value asD = numkit::toDoubleArray(iVec, mr);
     EXPECT_EQ(asD.type(), numkit::ValueType::DOUBLE);
     EXPECT_DOUBLE_EQ(asD.doubleData()[0], 10.0);
@@ -406,7 +407,7 @@ TEST(DatatypesTest, CastsTypecastSwapbytesEqualityAndLimits)
     EXPECT_EQ(numkit::classOf(protoC32, mr).toString(), "single");
 
     const keel::f64 uRaw[3] = {1.0, 2.0, 3.0};
-    numkit::Value uVec = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(uRaw, 3u), mr);
+    numkit::Value uVec = numkit::fromRow(keel::ArrayRef<keel::f64>(uRaw, 3u), mr);
     EXPECT_TRUE(numkit::isuniform(uVec, mr).toBool());
     EXPECT_TRUE(numkit::issorted(uVec, numkit::Value::Empty, mr).toBool());
 }
@@ -424,7 +425,7 @@ TEST(DatatypesTest, ContainersDictionaryAndMap)
     kArr.stringElemSet(0u, "beta");
     kArr.stringElemSet(1u, "alpha");
     const keel::f64 vRaw[2] = {20.0, 10.0};
-    numkit::Value vArr = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(vRaw, 2u), mr);
+    numkit::Value vArr = numkit::fromRow(keel::ArrayRef<keel::f64>(vRaw, 2u), mr);
 
     numkit::Value d = numkit::containers::makeDictionary(kArr, vArr, mr);
     EXPECT_TRUE(numkit::containers::isconfigured(d, mr).toBool());

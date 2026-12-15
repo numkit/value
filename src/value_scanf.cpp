@@ -19,6 +19,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit {
 
@@ -424,7 +425,7 @@ Value shapeFreadOutput(const keel::f64 *values, keel::usize n, SizeSpec sz, keel
     if (!sz.matrix()) {
         if (n == 0u)
             return Value::Empty;
-        return Value::fromCol(keel::ArrayRef<keel::f64>(values, n), mr);
+        return fromCol(keel::ArrayRef<keel::f64>(values, n), mr);
     }
     const keel::usize colsOut = (sz.cols == keel::Limits<keel::usize>::kMax)
                                 ? (sz.rows == 0u ? 0u : (n + sz.rows - 1u) / sz.rows)

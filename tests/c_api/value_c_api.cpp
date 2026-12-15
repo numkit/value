@@ -12,6 +12,7 @@
 #include <numkit/value/shape_ops.hpp>
 #include <numkit/value/text_format.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/subscripts.hpp>
 
 #include <keel/arena.h>
 
@@ -96,8 +97,8 @@ TEST(NumkitValueCApi, KeelAllocatorAndContainersIntegration)
     {
         numkit::Value mat = numkit::Value::matrix(4, 4, numkit::ValueType::DOUBLE, alloc);
         EXPECT_GT(arena.used(), 0u);
-        mat.elem(1, 2) = 13.5;
-        EXPECT_DOUBLE_EQ(mat(1, 2), 13.5);
+        numkit::doubleElemMut(mat, 1, 2) = 13.5;
+        EXPECT_DOUBLE_EQ(numkit::doubleElem(mat, 1, 2), 13.5);
 
         keel::Array<keel::c64> cvec(alloc);
         cvec.push_back(keel::c64{1.0, 2.0});
@@ -105,15 +106,15 @@ TEST(NumkitValueCApi, KeelAllocatorAndContainersIntegration)
         numkit::Value cv(cvec, alloc);
         EXPECT_TRUE(cv.isComplex());
         EXPECT_EQ(cv.numel(), 2u);
-        EXPECT_DOUBLE_EQ(cv.complexElem(1).real(), 3.0);
-        EXPECT_DOUBLE_EQ(cv.complexElem(1).imag(), -4.0);
+        EXPECT_DOUBLE_EQ(numkit::complexElem(cv, 1).real(), 3.0);
+        EXPECT_DOUBLE_EQ(numkit::complexElem(cv, 1).imag(), -4.0);
 
         numkit::Value cell = numkit::Value::cell(1, 2, alloc);
         cell.cellAt(0) = mat;
         cell.cellAt(1) = cv;
         numkit::Value cellCopy = cell;
         cellCopy.cellAt(0) = numkit::Value::scalar(7.0); // COW detach
-        EXPECT_DOUBLE_EQ(cell.cellAt(0)(1, 2), 13.5);
+        EXPECT_DOUBLE_EQ(numkit::doubleElem(cell.cellAt(0), 1, 2), 13.5);
         EXPECT_DOUBLE_EQ(cellCopy.cellAt(0).toScalar(), 7.0);
     }
     arena.reset();
@@ -153,15 +154,15 @@ TEST(NumkitValueCApi, CanonicalIndexAndDimBounds)
     EXPECT_LE(numkit::kMaxIndex,
               static_cast<keel::usize>(keel::Limits<keel::isize>::kMax));
 
-    EXPECT_EQ(numkit::Value::checkedScalarIndex(1.0), keel::usize{0});
-    EXPECT_EQ(numkit::Value::checkedScalarIndex(numkit::kMaxIndexDouble),
+    EXPECT_EQ(numkit::checkedScalarIndex(1.0), keel::usize{0});
+    EXPECT_EQ(numkit::checkedScalarIndex(numkit::kMaxIndexDouble),
               numkit::kMaxIndex - 1);
 
     const keel::f64 nanv = keel::Limits<keel::f64>::quiet_nan();
     const keel::f64 infv = keel::Limits<keel::f64>::infinity();
     for (keel::f64 bad : {0.0, -0.0, -1.0, 0.5, 1.5, nanv, infv, -infv,
                           numkit::kMaxExactDoubleInt, 1e300}) {
-        EXPECT_THROW((void)numkit::Value::checkedScalarIndex(bad), numkit::Error);
+        EXPECT_THROW((void)numkit::checkedScalarIndex(bad), numkit::Error);
     }
 }
 
@@ -191,8 +192,8 @@ TEST(NumkitValueCApi, MdRefLayoutLeftViewsAndInterop)
 
     // 2. 2D column-major matrix -> zero-copy asMdRef<f64, 2> + COW detach on asMutMdRef
     Value m = Value::matrix(2, 3);
-    m.elem(0, 0) = 1.0; m.elem(0, 1) = 3.0; m.elem(0, 2) = 5.0;
-    m.elem(1, 0) = 2.0; m.elem(1, 1) = 4.0; m.elem(1, 2) = 6.0;
+    numkit::doubleElemMut(m, 0, 0) = 1.0; numkit::doubleElemMut(m, 0, 1) = 3.0; numkit::doubleElemMut(m, 0, 2) = 5.0;
+    numkit::doubleElemMut(m, 1, 0) = 2.0; numkit::doubleElemMut(m, 1, 1) = 4.0; numkit::doubleElemMut(m, 1, 2) = 6.0;
 
     keel::ColMdRef<keel::f64, 2> mv = m.asMdRef<keel::f64, 2>();
     ASSERT_TRUE(mv);
@@ -216,8 +217,8 @@ TEST(NumkitValueCApi, MdRefLayoutLeftViewsAndInterop)
     Value copy = m;
     auto mutView = copy.asMutMdRef<keel::f64, 2>();
     mutView(1, 1) = 42.0;
-    EXPECT_DOUBLE_EQ(copy(1, 1), 42.0);
-    EXPECT_DOUBLE_EQ(m(1, 1), 4.0);
+    EXPECT_DOUBLE_EQ(numkit::doubleElem(copy, 1, 1), 42.0);
+    EXPECT_DOUBLE_EQ(numkit::doubleElem(m, 1, 1), 4.0);
 
     // Type mismatch throws
     EXPECT_THROW(((void)m.asArrayRef<keel::f32>()), numkit::Error);
@@ -240,12 +241,12 @@ TEST(NumkitValueCApi, MdRefLayoutLeftViewsAndInterop)
     Value fromRow = Value::fromMdRef(rowView);
     EXPECT_EQ(fromRow.dims().rows(), keel::usize{2});
     EXPECT_EQ(fromRow.dims().cols(), keel::usize{3});
-    EXPECT_DOUBLE_EQ(fromRow(0, 0), 10.0);
-    EXPECT_DOUBLE_EQ(fromRow(0, 1), 20.0);
-    EXPECT_DOUBLE_EQ(fromRow(0, 2), 30.0);
-    EXPECT_DOUBLE_EQ(fromRow(1, 0), 40.0);
-    EXPECT_DOUBLE_EQ(fromRow(1, 1), 50.0);
-    EXPECT_DOUBLE_EQ(fromRow(1, 2), 60.0);
+    EXPECT_DOUBLE_EQ(numkit::doubleElem(fromRow, 0, 0), 10.0);
+    EXPECT_DOUBLE_EQ(numkit::doubleElem(fromRow, 0, 1), 20.0);
+    EXPECT_DOUBLE_EQ(numkit::doubleElem(fromRow, 0, 2), 30.0);
+    EXPECT_DOUBLE_EQ(numkit::doubleElem(fromRow, 1, 0), 40.0);
+    EXPECT_DOUBLE_EQ(numkit::doubleElem(fromRow, 1, 1), 50.0);
+    EXPECT_DOUBLE_EQ(numkit::doubleElem(fromRow, 1, 2), 60.0);
 
     // 3D LayoutRight -> column-major Value
     keel::f32 rowVol[24];
@@ -363,7 +364,7 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
         cd[2] = 'b'; cd[3] = 'y';
         cd[4] = 'c'; cd[5] = 'z';
         before = arena.used();
-        keel::String row1 = vCharMat.charRow(1, alloc);
+        keel::String row1 = numkit::charRow(vCharMat, 1, alloc);
         EXPECT_EQ(row1.as_ref(), "xyz");
         EXPECT_EQ(row1.allocator(), alloc);
         EXPECT_GT(arena.used(), before);
@@ -384,9 +385,9 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
 
         // resolveIndices / resolveIndicesUnchecked
         Value idx = Value::matrix(1, 3);
-        idx.elem(0) = 2.0; idx.elem(1) = 4.0; idx.elem(2) = 1.0;
+        numkit::doubleElemMut(idx, 0) = 2.0; numkit::doubleElemMut(idx, 1) = 4.0; numkit::doubleElemMut(idx, 2) = 1.0;
         before = arena.used();
-        keel::Array<keel::usize> r1 = Value::resolveIndices(idx, 5, alloc);
+        keel::Array<keel::usize> r1 = numkit::resolveIndices(idx, 5, alloc);
         ASSERT_EQ(r1.size(), keel::usize{3});
         EXPECT_EQ(r1[0], keel::usize{1});
         EXPECT_EQ(r1[1], keel::usize{3});
@@ -395,7 +396,7 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
         EXPECT_GT(arena.used(), before);
 
         before = arena.used();
-        keel::Array<keel::usize> r2 = Value::resolveIndicesUnchecked(idx, alloc);
+        keel::Array<keel::usize> r2 = numkit::resolveIndicesUnchecked(idx, alloc);
         ASSERT_EQ(r2.size(), keel::usize{3});
         EXPECT_EQ(r2[0], keel::usize{1});
         EXPECT_EQ(r2.allocator(), alloc);

@@ -44,6 +44,12 @@ namespace numkit {
 [[nodiscard]] Value infArray(keel::ArrayRef<Value> args, keel::Allocator *mr = nullptr);
 
 [[nodiscard]] Value colon(keel::ArrayRef<Value> args, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value colonRange(keel::f64 start, keel::f64 stop, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value colonRange(keel::f64 start, keel::f64 step, keel::f64 stop, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value colonRangeTyped(keel::f64 start, keel::f64 stop, ValueType t, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value colonRangeTyped(keel::f64 start, keel::f64 step, keel::f64 stop,
+                                    ValueType t, keel::Allocator *mr = nullptr);
+[[nodiscard]] keel::usize colonCount(keel::f64 start, keel::f64 step, keel::f64 stop);
 
 [[nodiscard]] Value size(const Value &x, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value size(const Value &x, keel::i32 dim, keel::Allocator *mr = nullptr);
@@ -62,6 +68,17 @@ void size(const Value &x,
 
 // ── Reshaping, Concatenation, Permutation, and Subscript Indexing ───────────
 
+[[nodiscard]] Value reshape2D(const Value &x, keel::usize rows, keel::usize cols,
+                              keel::Allocator *mr = nullptr);
+[[nodiscard]] Value reshapeDims(const Value &x, const Dims &newDims, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value orientVector(const Value &x, bool asColumn, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value permMatrixToRowVec1(const Value &x, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value diagCol(const Value &x, keel::Allocator *mr = nullptr);
+[[nodiscard]] Value sliceCols(const Value &x, keel::usize firstCol, keel::usize numCols,
+                              keel::Allocator *mr = nullptr);
+[[nodiscard]] Value sliceBlock(const Value &x, keel::usize rows, keel::usize cols,
+                               keel::Allocator *mr = nullptr);
+
 [[nodiscard]] Value reshape(const Value &x,
                             keel::usize rows,
                             keel::usize cols,
@@ -70,9 +87,11 @@ void size(const Value &x,
 [[nodiscard]] Value reshapeND(const Value &x,
                               keel::ArrayRef<keel::usize> dims,
                               keel::Allocator *mr = nullptr);
+
 [[nodiscard]] Value reshape(const Value &x,
                             keel::ArrayRef<keel::usize> dims,
                             keel::Allocator *mr = nullptr);
+
 [[nodiscard]] Value reshape(const Value &x,
                             const Value &dim1,
                             keel::ArrayRef<Value> moreDims,

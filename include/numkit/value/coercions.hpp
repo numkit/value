@@ -198,6 +198,13 @@ namespace numkit {
     return out;
 }
 
+/// Convert real/double `src` into `targetType` with rounding and integer saturation, preserving `dims()`.
+[[nodiscard]] Value convertSaturateRound(const Value &src, ValueType targetType,
+                                         keel::Allocator *alloc = nullptr);
+
+/// Promote a DOUBLE or SINGLE Value in-place to COMPLEX or COMPLEX_SINGLE.
+void promoteToComplex(Value &v, keel::Allocator *alloc = nullptr);
+
 /// Narrow a DOUBLE (or promoted) Value back to `targetType` (`DOUBLE`, `SINGLE`, `LOGICAL`, `CHAR`, or `INT8..UINT64`).
 [[nodiscard]] inline Value narrowDoubleToType(const Value &d, ValueType targetType,
                                               keel::Allocator *mr = nullptr)
@@ -234,7 +241,7 @@ namespace numkit {
         keel::vmath::convert_f64_to_char_trunc(dv.data(), r.charDataMut(), n);
         return r;
     }
-    return Value::convertSaturateRound(d, targetType, mr);
+    return convertSaturateRound(d, targetType, mr);
 }
 
 /// Output class for binary set operations (`union` / `intersect` / `setdiff` / `setxor`) given operand classes.

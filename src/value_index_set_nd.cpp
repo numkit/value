@@ -4,20 +4,20 @@
 
 namespace numkit {
 
-void Value::indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
+void indexSet2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                         const keel::usize *colIdx, keel::usize ncols,
                         const Value &val)
 {
     Value selfCopy;
-    const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+    const Value &rhs = ((&self) == &val) ? (selfCopy = val, selfCopy) : val;
 
-    if (isSparse()) {
-        sparseIndexSet2D(*this, rowIdx, nrows, colIdx, ncols, rhs);
+    if (self.isSparse()) {
+        sparseIndexSet2D(self, rowIdx, nrows, colIdx, ncols, rhs);
         return;
     }
 
-    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
-        promoteToComplex();
+    if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && rhs.isComplex())
+        promoteToComplex(self);
 
     const keel::usize total = checkedMulSize(nrows, ncols);
     if (!rhs.isScalar() && total != rhs.numel())
@@ -26,21 +26,21 @@ void Value::indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
     if (total == 0)
         return;
 
-    if (vm::isLogicalScalar(*this)) {
-        assignInlineLogicalScalar(*this, total, rhs);
+    if (vm::isLogicalScalar(self)) {
+        assignInlineLogicalScalar(self, total, rhs);
         return;
     }
 
-    auto &d = dims();
+    auto &d = self.dims();
     const keel::usize dstRows = d.rows();
     const keel::usize dstCols = (d.ndim() > 2 && dstRows > 0) ? (d.numel() / dstRows) : d.cols();
 
-    if (dispatchPrimitiveAssign(type(), [&](auto tag) {
+    if (dispatchPrimitiveAssign(self.type(), [&](auto tag) {
             using Tag = decltype(tag);
             using T = typename Tag::Elem;
             if (rhs.isScalar()) {
                 const T sv = Tag::scalarFrom(rhs);
-                T *dst = Tag::mutPtr(*this);
+                T *dst = Tag::mutPtr(self);
                 if (rowIdx == nullptr && nrows == dstRows && colIdx == nullptr && ncols == dstCols) {
                     keel::fill_n(dst, total, sv);
                 } else if (rowIdx == nullptr) {
@@ -56,7 +56,7 @@ void Value::indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
                 return;
             }
             Tag::checkSourceType(rhs);
-            T *dst = Tag::mutPtr(*this);
+            T *dst = Tag::mutPtr(self);
             if (rhs.type() == Tag::kType) {
                 const T *src = Tag::constPtr(rhs);
                 if (rowIdx == nullptr && nrows == dstRows && colIdx == nullptr && ncols == dstCols) {
@@ -139,30 +139,30 @@ void Value::indexSet2D(const keel::usize *rowIdx, keel::usize nrows,
     if (rhs.isScalar()) {
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
-                writeScalar(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)), rhs);
+                writeScalar(self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)), rhs);
     } else {
         keel::usize k = 0;
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
-                writeElem(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)), rhs, k++);
+                writeElem(self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)), rhs, k++);
     }
 }
 
-void Value::indexSet3D(const keel::usize *rowIdx, keel::usize nrows,
+void indexSet3D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                         const keel::usize *colIdx, keel::usize ncols,
                         const keel::usize *pageIdx, keel::usize npages,
                         const Value &val)
 {
     Value selfCopy;
-    const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+    const Value &rhs = ((&self) == &val) ? (selfCopy = val, selfCopy) : val;
 
-    if (isSparse()) {
-        sparseIndexSet2D(*this, rowIdx, nrows, colIdx, ncols, rhs);
+    if (self.isSparse()) {
+        sparseIndexSet2D(self, rowIdx, nrows, colIdx, ncols, rhs);
         return;
     }
 
-    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
-        promoteToComplex();
+    if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && rhs.isComplex())
+        promoteToComplex(self);
 
     const keel::usize total = checkedMulSize(checkedMulSize(nrows, ncols), npages);
     if (!rhs.isScalar() && total != rhs.numel())
@@ -171,13 +171,13 @@ void Value::indexSet3D(const keel::usize *rowIdx, keel::usize nrows,
     if (total == 0)
         return;
 
-    if (vm::isLogicalScalar(*this)) {
-        assignInlineLogicalScalar(*this, total, rhs);
+    if (vm::isLogicalScalar(self)) {
+        assignInlineLogicalScalar(self, total, rhs);
         return;
     }
 
-    auto &d = dims();
-    if (dispatchPrimitiveAssign(type(), [&](auto tag) {
+    auto &d = self.dims();
+    if (dispatchPrimitiveAssign(self.type(), [&](auto tag) {
             using Tag = decltype(tag);
             using T = typename Tag::Elem;
             const bool fullRows = (rowIdx == nullptr && nrows == d.rows());
@@ -186,7 +186,7 @@ void Value::indexSet3D(const keel::usize *rowIdx, keel::usize nrows,
 
             if (rhs.isScalar()) {
                 const T sv = Tag::scalarFrom(rhs);
-                T *dst = Tag::mutPtr(*this);
+                T *dst = Tag::mutPtr(self);
                 if (fullAll) {
                     keel::fill_n(dst, total, sv);
                 } else if (fullPage) {
@@ -213,7 +213,7 @@ void Value::indexSet3D(const keel::usize *rowIdx, keel::usize nrows,
                 return;
             }
             Tag::checkSourceType(rhs);
-            T *dst = Tag::mutPtr(*this);
+            T *dst = Tag::mutPtr(self);
             if (rhs.type() == Tag::kType) {
                 const T *src = Tag::constPtr(rhs);
                 if (fullAll) {
@@ -289,57 +289,57 @@ void Value::indexSet3D(const keel::usize *rowIdx, keel::usize nrows,
         for (keel::usize p = 0; p < npages; ++p)
             for (keel::usize c = 0; c < ncols; ++c)
                 for (keel::usize r = 0; r < nrows; ++r)
-                    writeScalar(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)), rhs);
+                    writeScalar(self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)), rhs);
     } else {
         keel::usize k = 0;
         for (keel::usize p = 0; p < npages; ++p)
             for (keel::usize c = 0; c < ncols; ++c)
                 for (keel::usize r = 0; r < nrows; ++r)
-                    writeElem(*this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)), rhs, k++);
+                    writeElem(self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)), rhs, k++);
     }
 }
 
-void Value::indexSetND(const keel::usize *const *perDimIdx,
+void indexSetND(Value &self, const keel::usize *const *perDimIdx,
                         const keel::usize *perDimCount,
                         keel::i32 nd,
                         const Value &val,
                         keel::Allocator *mr)
 {
     if (nd <= 0) return;
-    if (nd == 1) { indexSet(perDimIdx[0], perDimCount[0], val); return; }
+    if (nd == 1) { indexSet(self, perDimIdx[0], perDimCount[0], val); return; }
     if (nd == 2) {
-        indexSet2D(perDimIdx[0], perDimCount[0],
+        indexSet2D(self, perDimIdx[0], perDimCount[0],
                    perDimIdx[1], perDimCount[1], val);
         return;
     }
     if (nd == 3) {
-        indexSet3D(perDimIdx[0], perDimCount[0],
+        indexSet3D(self, perDimIdx[0], perDimCount[0],
                    perDimIdx[1], perDimCount[1],
                    perDimIdx[2], perDimCount[2], val);
         return;
     }
 
     Value selfCopy;
-    const Value &rhs = (this == &val) ? (selfCopy = val, selfCopy) : val;
+    const Value &rhs = ((&self) == &val) ? (selfCopy = val, selfCopy) : val;
 
-    if ((type() == ValueType::DOUBLE || type() == ValueType::SINGLE) && rhs.isComplex())
-        promoteToComplex(mr);
+    if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && rhs.isComplex())
+        promoteToComplex(self, mr);
 
     constexpr keel::i32 kMaxNd = Dims::kMaxRank;
-    if (dims().ndim() > kMaxNd)
+    if (self.dims().ndim() > kMaxNd)
         throw numkit::Error("indexSetND: target rank exceeds 32");
 
     // Auto-grow: expand any axis whose largest assignment index exceeds
     // current dim, including new trailing axes (rank goes up). Supports
     // perDimIdx[i] == nullptr (':').
     {
-        const keel::i32 curNd = dims().ndim();
+        const keel::i32 curNd = self.dims().ndim();
         const keel::i32 newNd = keel::max(nd, curNd);
         if (newNd > kMaxNd)
             throw numkit::Error("indexSetND: target rank exceeds 32");
         keel::usize need[kMaxNd];
         for (keel::i32 i = 0; i < newNd; ++i)
-            need[i] = (i < curNd) ? dims().dim(i) : 1;
+            need[i] = (i < curNd) ? self.dims().dim(i) : 1;
         bool grow = false;
         for (keel::i32 i = 0; i < nd; ++i) {
             if (perDimIdx[i] == nullptr) {
@@ -363,7 +363,7 @@ void Value::indexSetND(const keel::usize *const *perDimIdx,
             if (!rhs.isScalar() && grownTarget != rhs.numel())
                 throw numkit::Error(
                     "Unable to perform assignment because the left and right sides have a different number of elements");
-            resizeND(need, newNd, mr);
+            resizeND(self, need, newNd, mr);
         }
     }
 
@@ -376,12 +376,12 @@ void Value::indexSetND(const keel::usize *const *perDimIdx,
     if (total == 0)
         return;
 
-    if (vm::isLogicalScalar(*this)) {
-        assignInlineLogicalScalar(*this, total, rhs);
+    if (vm::isLogicalScalar(self)) {
+        assignInlineLogicalScalar(self, total, rhs);
         return;
     }
 
-    auto &d = dims();
+    auto &d = self.dims();
     keel::usize dstStrides[kMaxNd];
     computeStridesColMajor(d, dstStrides);
     const keel::i32 dstNd = d.ndim();
@@ -391,13 +391,13 @@ void Value::indexSetND(const keel::usize *const *perDimIdx,
     const keel::usize contigElems =
         coalesceLeadingColons(d, perDimIdx, perDimCount, nd, startAxis);
 
-    if (dispatchPrimitiveAssign(type(), [&](auto tag) {
+    if (dispatchPrimitiveAssign(self.type(), [&](auto tag) {
             using Tag = decltype(tag);
             using T = typename Tag::Elem;
 
             if (rhs.isScalar()) {
                 const T sv = Tag::scalarFrom(rhs);
-                T *dst = Tag::mutPtr(*this);
+                T *dst = Tag::mutPtr(self);
                 if (startAxis > 0) {
                     forEachOuterSlabOffset(startAxis, nd, loopN, perDimIdx, perDimCount, dstStrides,
                                            [&](keel::usize off) {
@@ -417,7 +417,7 @@ void Value::indexSetND(const keel::usize *const *perDimIdx,
             }
 
             Tag::checkSourceType(rhs);
-            T *dst = Tag::mutPtr(*this);
+            T *dst = Tag::mutPtr(self);
             if (rhs.type() == Tag::kType) {
                 const T *src = Tag::constPtr(rhs);
                 keel::usize k = 0;
@@ -471,7 +471,7 @@ void Value::indexSetND(const keel::usize *const *perDimIdx,
             keel::usize off = 0;
             for (keel::i32 i = 0; i < loopN; ++i)
                 off += subIdx(perDimIdx[i], coords[i]) * dstStrides[i];
-            writeScalar(*this, off, rhs);
+            writeScalar(self, off, rhs);
         } while (incrementCoords(coords, iter));
     } else {
         keel::usize k = 0;
@@ -479,7 +479,7 @@ void Value::indexSetND(const keel::usize *const *perDimIdx,
             keel::usize off = 0;
             for (keel::i32 i = 0; i < loopN; ++i)
                 off += subIdx(perDimIdx[i], coords[i]) * dstStrides[i];
-            writeElem(*this, off, rhs, k++);
+            writeElem(self, off, rhs, k++);
         } while (incrementCoords(coords, iter));
     }
 }

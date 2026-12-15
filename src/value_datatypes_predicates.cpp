@@ -245,11 +245,6 @@ Value ismissing(const Value &x, const Value &indicator, keel::Allocator *mr)
     return r;
 }
 
-Value standardizeMissing(const Value &x, const Value &indicator, keel::Allocator *mr)
-{
-    return x.standardizeMissing(indicator, mr);
-}
-
 Value anymissing(const Value &x, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;

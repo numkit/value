@@ -9,6 +9,12 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/coercions.hpp>
+#include <numkit/value/datatypes.hpp>
+#include <numkit/value/subscripts.hpp>
+#include <numkit/value/tensor_ops.hpp>
+#include <numkit/value/transform.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace {
 
@@ -524,7 +530,7 @@ TEST(ValueHelpersTest, DeclarativeRequireEngineAndScalarExtractors)
     EXPECT_EQ(Value::scalar(3.5, mr).toComplexScalar(), keel::c64(3.5, 0.0));
     EXPECT_EQ(Value::complexScalar(1.0, -2.5, mr).toComplexScalar(), keel::c64(1.0, -2.5));
     EXPECT_EQ(Value::logicalScalar(true, mr).toComplexScalar(), keel::c64(1.0, 0.0));
-    Value cxMat = Value::complexMatrix(2u, 2u, mr);
+    Value cxMat = numkit::createComplexMatrix(2u, 2u, mr);
     EXPECT_THROW(cxMat.toComplexScalar(), Error);
     EXPECT_THROW(Value::structure(mr).toComplexScalar(), Error);
 
@@ -613,7 +619,7 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
     // Value::transformTo skips callback on empties and fills non-empty buffers
     bool called = false;
     Value emptyC = Value::matrix(0u, 3u, ValueType::CHAR, mr);
-    Value emptyOut = Value::transformTo<keel::f64>(emptyC, mr, [&](keel::f64 *, keel::usize) {
+    Value emptyOut = transformTo<keel::f64>(emptyC, mr, [&](keel::f64 *, keel::usize) {
         called = true;
     });
     EXPECT_FALSE(called);
@@ -621,7 +627,7 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
     EXPECT_EQ(emptyOut.type(), ValueType::DOUBLE);
 
     Value charSrc = Value::fromString("AB", mr);
-    Value charDoubles = Value::transformTo<keel::f64>(charSrc, mr, [&](keel::f64 *dst, keel::usize n) {
+    Value charDoubles = transformTo<keel::f64>(charSrc, mr, [&](keel::f64 *dst, keel::usize n) {
         ASSERT_EQ(n, 2u);
         dst[0] = keel::as<keel::f64>(charSrc.charData()[0]);
         dst[1] = keel::as<keel::f64>(charSrc.charData()[1]);
@@ -642,19 +648,19 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
     };
     const keel::f64 vals[2] = {1.0, 3.0};
     for (ValueType vt : realTypes) {
-        Value in = Value::fromVector(keel::ArrayRef<keel::f64>(vals, 2u), false, vt, mr);
+        Value in = numkit::fromVector(keel::ArrayRef<keel::f64>(vals, 2u), false, vt, mr);
         Value out;
-        EXPECT_TRUE(Value::tryTransformSameRealNumeric(in, out, mr, addTwo));
+        EXPECT_TRUE(tryTransformSameRealNumeric(in, out, mr, addTwo));
         EXPECT_EQ(out.type(), vt);
         EXPECT_EQ(out.dims(), in.dims());
-        EXPECT_DOUBLE_EQ(out.elemAsDouble(0u), 3.0);
-        EXPECT_DOUBLE_EQ(out.elemAsDouble(1u), 5.0);
+        EXPECT_DOUBLE_EQ(elemAsDouble(out, 0u), 3.0);
+        EXPECT_DOUBLE_EQ(elemAsDouble(out, 1u), 5.0);
     }
 
     Value emptyI32 = Value::matrix(0u, 2u, ValueType::INT32, mr);
     Value emptyI32Out;
     bool emptyCalled = false;
-    EXPECT_TRUE(Value::tryTransformSameRealNumeric(
+    EXPECT_TRUE(tryTransformSameRealNumeric(
         emptyI32, emptyI32Out, mr,
         [&](const auto *, auto *, keel::usize) { emptyCalled = true; }));
     EXPECT_FALSE(emptyCalled);
@@ -662,9 +668,9 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
     EXPECT_TRUE(emptyI32Out.dims() == Dims(keel::usize(0), keel::usize(2)));
 
     Value unused;
-    EXPECT_FALSE(Value::tryTransformSameRealNumeric(Value::complexScalar(1.0, 1.0, mr), unused, mr, addTwo));
-    EXPECT_FALSE(Value::tryTransformSameRealNumeric(Value::logicalScalar(true, mr), unused, mr, addTwo));
-    EXPECT_FALSE(Value::tryTransformSameRealNumeric(Value::structure(mr), unused, mr, addTwo));
+    EXPECT_FALSE(tryTransformSameRealNumeric(Value::complexScalar(1.0, 1.0, mr), unused, mr, addTwo));
+    EXPECT_FALSE(tryTransformSameRealNumeric(Value::logicalScalar(true, mr), unused, mr, addTwo));
+    EXPECT_FALSE(tryTransformSameRealNumeric(Value::structure(mr), unused, mr, addTwo));
 
     // Value::transformByElemWidth across 1/2/4/8/16-byte elements + EMPTY
     auto reverseWidth = []<class Elem>(keel::ArrayRef<Elem> src, keel::MutArrayRef<Elem> dst) {
@@ -696,7 +702,7 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
             in.doubleDataMut()[0] = 10.0;
             in.doubleDataMut()[2] = 30.0;
         }
-        Value out = Value::transformByElemWidth(in, mr, reverseWidth);
+        Value out = transformByElemWidth(in, mr, reverseWidth);
         EXPECT_EQ(out.type(), vt);
         if (vt == ValueType::COMPLEX) {
             EXPECT_EQ(out.complexData()[0], keel::c64(30.0, 3.0));
@@ -708,11 +714,11 @@ TEST(ValueHelpersTest, PrototypeFactoriesAndBulkBufferTransforms)
             EXPECT_EQ(out.charData()[0], 'z');
             EXPECT_EQ(out.charData()[2], 'x');
         } else {
-            EXPECT_DOUBLE_EQ(out.elemAsDouble(0u), 30.0);
-            EXPECT_DOUBLE_EQ(out.elemAsDouble(2u), 10.0);
+            EXPECT_DOUBLE_EQ(elemAsDouble(out, 0u), 30.0);
+            EXPECT_DOUBLE_EQ(elemAsDouble(out, 2u), 10.0);
         }
     }
-    EXPECT_TRUE(Value::transformByElemWidth(Value::Empty, mr, reverseWidth).isEmpty());
+    EXPECT_TRUE(transformByElemWidth(Value::Empty, mr, reverseWidth).isEmpty());
 }
 
 TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
@@ -722,13 +728,13 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     auto *mr = keel::default_allocator();
 
     // eye
-    Value id0 = Value::eye(0u, 0u, ValueType::DOUBLE, mr);
+    Value id0 = createEye(0u, 0u, ValueType::DOUBLE, mr);
     EXPECT_TRUE(id0.isEmpty());
-    Value id1d = Value::eye(1u, ValueType::DOUBLE, mr);
+    Value id1d = createEye(1u, ValueType::DOUBLE, mr);
     EXPECT_DOUBLE_EQ(id1d.toScalar(), 1.0);
-    Value id1b = Value::eye(1u, ValueType::LOGICAL, mr);
+    Value id1b = createEye(1u, ValueType::LOGICAL, mr);
     EXPECT_TRUE(id1b.toBool());
-    Value id32 = Value::eye(2u, 3u, ValueType::SINGLE, mr);
+    Value id32 = createEye(2u, 3u, ValueType::SINGLE, mr);
     EXPECT_EQ(id32.type(), ValueType::SINGLE);
     EXPECT_FLOAT_EQ(id32.singleData()[0], 1.0f);
     EXPECT_FLOAT_EQ(id32.singleData()[3], 1.0f);
@@ -736,14 +742,14 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
 
     // fromDiag
     const keel::f64 dvals[] = {2.0, 5.0};
-    Value dmat = Value::fromDiag(keel::ArrayRef<keel::f64>(dvals, 2u), 2u, 3u, ValueType::COMPLEX, mr);
+    Value dmat = numkit::fromDiag(keel::ArrayRef<keel::f64>(dvals, 2u), 2u, 3u, ValueType::COMPLEX, mr);
     EXPECT_EQ(dmat.type(), ValueType::COMPLEX);
     EXPECT_EQ(dmat.dims().rows(), 2u);
     EXPECT_EQ(dmat.dims().cols(), 3u);
     EXPECT_EQ(dmat.complexData()[0], keel::c64(2.0, 0.0));
     EXPECT_EQ(dmat.complexData()[3], keel::c64(5.0, 0.0));
     EXPECT_EQ(dmat.complexData()[5], keel::c64(0.0, 0.0));
-    Value dsq = Value::fromDiag(keel::ArrayRef<keel::f64>(dvals, 2u), mr);
+    Value dsq = numkit::fromDiag(keel::ArrayRef<keel::f64>(dvals, 2u), mr);
     EXPECT_DOUBLE_EQ(dsq.doubleData()[0], 2.0);
     EXPECT_DOUBLE_EQ(dsq.doubleData()[3], 5.0);
 
@@ -751,29 +757,29 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     Value m23 = Value::matrix(2u, 3u, ValueType::COMPLEX_SINGLE, mr);
     m23.complexSingleDataMut()[0] = keel::c32(1.0f, 2.0f);
     m23.complexSingleDataMut()[3] = keel::c32(4.0f, -1.0f);
-    Value dc = m23.diagCol(mr);
+    Value dc = numkit::diagCol(m23, mr);
     EXPECT_EQ(dc.type(), ValueType::COMPLEX_SINGLE);
     EXPECT_EQ(dc.dims().rows(), 2u);
     EXPECT_EQ(dc.dims().cols(), 1u);
     EXPECT_EQ(dc.complexSingleData()[0], keel::c32(1.0f, 2.0f));
     EXPECT_EQ(dc.complexSingleData()[1], keel::c32(4.0f, -1.0f));
-    EXPECT_TRUE(Value::matrix(0u, 3u, ValueType::DOUBLE, mr).diagCol(mr).dims() == Dims(keel::usize(0), keel::usize(1)));
+    EXPECT_TRUE(numkit::diagCol(Value::matrix(0u, 3u, ValueType::DOUBLE, mr), mr).dims() == Dims(keel::usize(0), keel::usize(1)));
 
     // sliceCols
-    Value sc = m23.sliceCols(1u, 2u, mr);
+    Value sc = numkit::sliceCols(m23, 1u, 2u, mr);
     EXPECT_EQ(sc.type(), ValueType::COMPLEX_SINGLE);
     EXPECT_EQ(sc.dims().rows(), 2u);
     EXPECT_EQ(sc.dims().cols(), 2u);
     EXPECT_EQ(sc.complexSingleData()[1], keel::c32(4.0f, -1.0f));
-    EXPECT_THROW((void)m23.sliceCols(2u, 2u, mr), Error);
+    EXPECT_THROW((void)numkit::sliceCols(m23, 2u, 2u, mr), Error);
 
     // fromDiagRect & sliceBlock
-    Value rectD = Value::fromDiagRect(keel::ArrayRef<keel::f64>(dvals, 2u), 3u, 4u, mr);
+    Value rectD = numkit::fromDiagRect(keel::ArrayRef<keel::f64>(dvals, 2u), 3u, 4u, mr);
     EXPECT_EQ(rectD.dims().rows(), 3u);
     EXPECT_EQ(rectD.dims().cols(), 4u);
     EXPECT_DOUBLE_EQ(rectD.doubleData()[0], 2.0);
     EXPECT_DOUBLE_EQ(rectD.doubleData()[4], 5.0);
-    Value blk = rectD.sliceBlock(2u, 2u, mr);
+    Value blk = numkit::sliceBlock(rectD, 2u, 2u, mr);
     EXPECT_EQ(blk.dims().rows(), 2u);
     EXPECT_EQ(blk.dims().cols(), 2u);
     EXPECT_DOUBLE_EQ(blk.doubleData()[0], 2.0);
@@ -781,8 +787,8 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
 
     // convertSaturateRound
     const keel::f64 srcVals[] = {-200.6, 42.4, 300.2};
-    Value srcD = Value::fromVector(keel::ArrayRef<keel::f64>(srcVals, 3u), true, ValueType::DOUBLE, mr);
-    Value satI8 = Value::convertSaturateRound(srcD, ValueType::INT8, mr);
+    Value srcD = numkit::fromVector(keel::ArrayRef<keel::f64>(srcVals, 3u), true, ValueType::DOUBLE, mr);
+    Value satI8 = numkit::convertSaturateRound(srcD, ValueType::INT8, mr);
     EXPECT_EQ(satI8.type(), ValueType::INT8);
     EXPECT_EQ(satI8.int8Data()[0], -128);
     EXPECT_EQ(satI8.int8Data()[1], 42);
@@ -790,17 +796,17 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
 
     // fromPerm0 & permMatrixToRowVec1
     const keel::usize perm0[] = {2u, 0u, 1u};
-    Value pvec = Value::fromPerm0(keel::ArrayRef<keel::usize>(perm0, 3u), false, false, mr);
+    Value pvec = numkit::fromPerm0(keel::ArrayRef<keel::usize>(perm0, 3u), false, false, mr);
     EXPECT_EQ(pvec.dims().rows(), 1u);
     EXPECT_EQ(pvec.dims().cols(), 3u);
     EXPECT_DOUBLE_EQ(pvec.doubleData()[0], 3.0);
     EXPECT_DOUBLE_EQ(pvec.doubleData()[1], 1.0);
     EXPECT_DOUBLE_EQ(pvec.doubleData()[2], 2.0);
-    Value pmat = Value::fromPerm0(keel::ArrayRef<keel::usize>(perm0, 3u), true, false, mr);
+    Value pmat = numkit::fromPerm0(keel::ArrayRef<keel::usize>(perm0, 3u), true, false, mr);
     EXPECT_DOUBLE_EQ(pmat.doubleData()[2], 1.0);
     EXPECT_DOUBLE_EQ(pmat.doubleData()[3], 1.0);
     EXPECT_DOUBLE_EQ(pmat.doubleData()[7], 1.0);
-    Value pback = pmat.permMatrixToRowVec1(mr);
+    Value pback = numkit::permMatrixToRowVec1(pmat, mr);
     EXPECT_DOUBLE_EQ(pback.doubleData()[0], 2.0);
     EXPECT_DOUBLE_EQ(pback.doubleData()[1], 3.0);
     EXPECT_DOUBLE_EQ(pback.doubleData()[2], 1.0);
@@ -810,10 +816,10 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     c1.cellAt(0u) = Value::scalar(42.0, mr);
     Value c2 = Value::cell(1u, 1u, mr);
     c2.cellAt(0u) = c1;
-    EXPECT_DOUBLE_EQ(c2.unwrapSingletonCells().toScalar(), 42.0);
+    EXPECT_DOUBLE_EQ(numkit::unwrapSingletonCells(c2).toScalar(), 42.0);
 
     // cellFromGrid
-    Value grid = Value::cellFromGrid(2u, 3u, mr, [&](keel::usize r, keel::usize c) {
+    Value grid = numkit::cellFromGrid(2u, 3u, mr, [&](keel::usize r, keel::usize c) {
         return Value::scalar(keel::as<keel::f64>(r * 10u + c), mr);
     });
     EXPECT_EQ(grid.dims().rows(), 2u);
@@ -826,13 +832,13 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     Value mat = Value::matrix(3u, 3u, ValueType::DOUBLE, mr);
     for (keel::usize i = 0u; i < 9u; ++i) mat.doubleDataMut()[i] = keel::as<keel::f64>(i + 1u);
     const keel::usize rIds[] = {2u, 0u};
-    Value rSub = mat.indexRows(rIds, 2u, mr);
+    Value rSub = numkit::indexRows(mat, rIds, 2u, mr);
     EXPECT_EQ(rSub.dims().rows(), 2u);
     EXPECT_EQ(rSub.dims().cols(), 3u);
     EXPECT_DOUBLE_EQ(rSub.doubleData()[0], 3.0);
     EXPECT_DOUBLE_EQ(rSub.doubleData()[1], 1.0);
     const keel::usize cIds[] = {1u};
-    Value cSub = mat.indexCols(cIds, 1u, mr);
+    Value cSub = numkit::indexCols(mat, cIds, 1u, mr);
     EXPECT_EQ(cSub.dims().rows(), 3u);
     EXPECT_EQ(cSub.dims().cols(), 1u);
     EXPECT_DOUBLE_EQ(cSub.doubleData()[0], 4.0);
@@ -841,7 +847,7 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
     // fillDimsOutputs
     Value dOuts[3];
     const keel::usize dimsArr[] = {4u, 7u};
-    Value::fillDimsOutputs(keel::ArrayRef<keel::usize>(dimsArr, 2u), 3u,
+    numkit::fillDimsOutputs(keel::ArrayRef<keel::usize>(dimsArr, 2u), 3u,
                            keel::MutArrayRef<Value>(dOuts, 3u), mr);
     EXPECT_DOUBLE_EQ(dOuts[0].toScalar(), 4.0);
     EXPECT_DOUBLE_EQ(dOuts[1].toScalar(), 7.0);
@@ -849,13 +855,13 @@ TEST(ValueMatrixPrimitivesTest, EyeFromDiagDiagColAndSliceCols)
 
     // forEachCell
     keel::f64 sumCells = 0.0;
-    grid.forEachCell([&](keel::usize /*idx*/, const Value &elem) { sumCells += elem.toScalar(); });
+    numkit::forEachCell(grid, [&](keel::usize /*idx*/, const Value &elem) { sumCells += elem.toScalar(); });
     EXPECT_DOUBLE_EQ(sumCells, 36.0);
-    EXPECT_THROW(mat.forEachCell([&](keel::usize, const Value &) {}), Error);
+    EXPECT_THROW(numkit::forEachCell(mat, [&](keel::usize, const Value &) {}), Error);
 
     // fillOutputs
     Value fnOuts[2];
-    Value::fillOutputs(keel::MutArrayRef<Value>(fnOuts, 2u), 4u, [&](keel::usize idx) {
+    numkit::fillOutputs(keel::MutArrayRef<Value>(fnOuts, 2u), 4u, [&](keel::usize idx) {
         return Value::scalar(keel::as<keel::f64>(idx * 3u + 1u), mr);
     });
     EXPECT_DOUBLE_EQ(fnOuts[0].toScalar(), 1.0);
@@ -879,13 +885,13 @@ TEST(ValueApiTest, Empty3DForDimsAndTypedViews)
     EXPECT_EQ(vEmptyU.dims().pages(), 0u);
     EXPECT_EQ(vEmptyU.type(), ValueType::SINGLE);
 
-    Value m = Value::matrixUninitTyped<keel::f64>(2u, 2u, mr);
+    Value m = numkit::createMatrixUninitTyped<keel::f64>(2u, 2u, mr);
     m.dataMut<keel::f64>()[0] = 1.5;
     m.mutMatRef<keel::f64>()(1u, 1u) = 4.5;
     EXPECT_DOUBLE_EQ(m.data<keel::f64>()[0], 1.5);
     EXPECT_DOUBLE_EQ(m.matRef<keel::f64>()(1u, 1u), 4.5);
 
-    Value z = Value::matrixTyped<keel::c64>(1u, 2u, mr);
+    Value z = numkit::createMatrixTyped<keel::c64>(1u, 2u, mr);
     EXPECT_EQ(z.type(), ValueType::COMPLEX);
     EXPECT_DOUBLE_EQ(z.data<keel::c64>()[1].real(), 0.0);
 
@@ -905,14 +911,14 @@ TEST(ValueApiTest, OrientVectorZeroCopyAndEmptyPreserving)
     auto *mr = keel::default_allocator();
 
     Value e0 = Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-    EXPECT_EQ(e0.orientVector(true, mr).dims().rows(), 0u);
-    EXPECT_EQ(e0.orientVector(true, mr).dims().cols(), 0u);
+    EXPECT_EQ(orientVector(e0, true, mr).dims().rows(), 0u);
+    EXPECT_EQ(orientVector(e0, true, mr).dims().cols(), 0u);
     Value e03 = Value::matrix(0u, 3u, ValueType::INT16, mr);
-    EXPECT_EQ(e03.orientVector(false, mr).dims().rows(), 0u);
-    EXPECT_EQ(e03.orientVector(false, mr).dims().cols(), 3u);
+    EXPECT_EQ(orientVector(e03, false, mr).dims().rows(), 0u);
+    EXPECT_EQ(orientVector(e03, false, mr).dims().cols(), 3u);
 
     Value sc = Value::scalar(7.5, mr);
-    Value scCol = sc.orientVector(true, mr);
+    Value scCol = orientVector(sc, true, mr);
     EXPECT_EQ(scCol.dims().rows(), 1u);
     EXPECT_EQ(scCol.dims().cols(), 1u);
     EXPECT_DOUBLE_EQ(scCol.toScalar(), 7.5);
@@ -921,17 +927,17 @@ TEST(ValueApiTest, OrientVectorZeroCopyAndEmptyPreserving)
     row.doubleDataMut()[0] = 1.0;
     row.doubleDataMut()[1] = 2.0;
     row.doubleDataMut()[2] = 3.0;
-    Value asCol = row.orientVector(true, mr);
+    Value asCol = orientVector(row, true, mr);
     EXPECT_EQ(asCol.dims().rows(), 3u);
     EXPECT_EQ(asCol.dims().cols(), 1u);
     EXPECT_EQ(asCol.rawData(), row.rawData());
-    Value backRow = asCol.orientVector(false, mr);
+    Value backRow = orientVector(asCol, false, mr);
     EXPECT_EQ(backRow.dims().rows(), 1u);
     EXPECT_EQ(backRow.dims().cols(), 3u);
     EXPECT_EQ(backRow.rawData(), row.rawData());
 
     Value mat = Value::matrix(2u, 2u, ValueType::INT16, mr);
-    Value matCol = mat.orientVector(true, mr);
+    Value matCol = orientVector(mat, true, mr);
     EXPECT_EQ(matCol.type(), ValueType::INT16);
     EXPECT_EQ(matCol.dims().rows(), 4u);
     EXPECT_EQ(matCol.dims().cols(), 1u);
@@ -939,7 +945,7 @@ TEST(ValueApiTest, OrientVectorZeroCopyAndEmptyPreserving)
     Value cx = Value::matrix(1u, 2u, ValueType::COMPLEX, mr);
     cx.complexDataMut()[0] = keel::c64(1.0, -2.0);
     cx.complexDataMut()[1] = keel::c64(3.0, 4.0);
-    Value cxCol = cx.orientVector(true, mr);
+    Value cxCol = orientVector(cx, true, mr);
     EXPECT_EQ(cxCol.type(), ValueType::COMPLEX);
     EXPECT_EQ(cxCol.dims().rows(), 2u);
     EXPECT_EQ(cxCol.dims().cols(), 1u);

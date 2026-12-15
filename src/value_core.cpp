@@ -490,14 +490,6 @@ Value Value::complexScalar(keel::f64 re, keel::f64 im, keel::Allocator *mr)
 {
     return complexScalar(keel::c64(re, im), mr);
 }
-Value Value::complexMatrix(keel::usize rows, keel::usize cols, keel::Allocator *mr)
-{
-    return matrix(rows, cols, ValueType::COMPLEX, mr);
-}
-Value Value::complexMatrixUninit(keel::usize rows, keel::usize cols, keel::Allocator *mr)
-{
-    return matrixUninit(rows, cols, ValueType::COMPLEX, mr);
-}
 Value Value::complexSingleScalar(keel::c32 v, keel::Allocator *mr)
 {
     Value m;
@@ -512,14 +504,6 @@ Value Value::complexSingleScalar(keel::c32 v, keel::Allocator *mr)
 Value Value::complexSingleScalar(keel::f32 re, keel::f32 im, keel::Allocator *mr)
 {
     return complexSingleScalar(keel::c32(re, im), mr);
-}
-Value Value::complexSingleMatrix(keel::usize rows, keel::usize cols, keel::Allocator *mr)
-{
-    return matrix(rows, cols, ValueType::COMPLEX_SINGLE, mr);
-}
-Value Value::complexSingleMatrixUninit(keel::usize rows, keel::usize cols, keel::Allocator *mr)
-{
-    return matrixUninit(rows, cols, ValueType::COMPLEX_SINGLE, mr);
 }
 
 ValueType Value::type() const

@@ -17,6 +17,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/subscripts.hpp>
 
 namespace numkit {
 namespace {
@@ -43,11 +44,11 @@ keel::usize resolveCellSubscriptLinear(const Value &cur, const Value &cellSub, c
 {
     const keel::usize nSub = cellSub.numel();
     if (nSub == 0u) return 0u;
-    if (nSub == 1u) return Value::checkedScalarIndex(cellSub.cellAt(0u).toScalar());
+    if (nSub == 1u) return checkedScalarIndex(cellSub.cellAt(0u).toScalar());
     const Dims &d = cur.dims();
     keel::usize lin = 0u, stride = 1u;
     for (keel::usize k = 0u; k < nSub; ++k) {
-        const keel::usize coord = Value::checkedScalarIndex(cellSub.cellAt(k).toScalar());
+        const keel::usize coord = checkedScalarIndex(cellSub.cellAt(k).toScalar());
         const keel::usize dimLen = d.dim(keel::as<keel::i32>(k));
         if (coord >= dimLen)
             throw Error("Index exceeds array bounds.", 0, 0, fn, "", keel::format_small<96>("numkit:{}:indexOutOfBounds", fn).c_str());
@@ -80,7 +81,7 @@ Value setfieldAt(const Value &cur, keel::ArrayRef<Value> path, const Value &val,
             throw Error("setfield: cannot index further into scalar element",
                         0, 0, "setfield", "", "numkit:setfield:badSubscript");
         Value out = cur;
-        out.indexSet(&idx, 1u, val);
+        indexSet(out, &idx, 1u, val);
         return out;
     }
     Value out = cur.isStruct() ? cur : Value::structArray(0u, 0u, mr);
@@ -208,7 +209,7 @@ Value mat2cellND(const Value &x, const keel::Array<keel::Array<keel::usize>> &pa
             idxPtrs[ud] = iotaBuf[ud].data() + offsets[ud][coord];
             counts[ud] = parts[ud][coord];
         }
-        out.cellAt(lin) = (nd == 2) ? x.indexGet2D(idxPtrs[0], counts[0], idxPtrs[1], counts[1], mr) : x.indexGetND(idxPtrs, counts, nd, mr);
+        out.cellAt(lin) = (nd == 2) ? indexGet2D(x, idxPtrs[0], counts[0], idxPtrs[1], counts[1], mr) : indexGetND(x, idxPtrs, counts, nd, mr);
     }
     return out;
 }
@@ -247,7 +248,7 @@ Value num2cell(const Value &x, const Value &dims, keel::Allocator *mr)
     if (x.type() == ValueType::COMPLEX_SINGLE) for (keel::usize i = 0u; i < n; ++i) c.cellAt(i) = Value::complexSingleScalar(x.complexSingleData()[i], mr);
     else if (x.isComplex())                   for (keel::usize i = 0u; i < n; ++i) c.cellAt(i) = Value::complexScalar(x.complexData()[i], mr);
     else if (x.type() == ValueType::DOUBLE)   for (keel::usize i = 0u; i < n; ++i) c.cellAt(i) = Value::scalar(x.doubleData()[i], mr);
-    else                                      for (keel::usize i = 0u; i < n; ++i) c.cellAt(i) = x.elemAt(i, mr);
+    else                                      for (keel::usize i = 0u; i < n; ++i) c.cellAt(i) = elemAt(x, i, mr);
     return c;
 }
 
@@ -504,7 +505,7 @@ void orderfields(const Value &s, const Value &orderArg, keel::MutArrayRef<Value>
         const auto pv = orderArg.viewDouble(scratch);
         keel::Array<keel::u8> seen(nFields, keel::u8{0u}, scratch.allocator());
         for (keel::usize i = 0u; i < nFields; ++i) {
-            const keel::usize idx0 = Value::checkedScalarIndex(pv[i]);
+            const keel::usize idx0 = checkedScalarIndex(pv[i]);
             if (idx0 >= nFields || seen[idx0]) throw Error("orderfields: invalid permutation", 0, 0, "orderfields", "", "numkit:orderfields:badPerm");
             seen[idx0] = keel::u8{1u}; permIdx.push_back(idx0);
         }
@@ -624,7 +625,7 @@ Value getfieldChain(const Value &s, keel::ArrayRef<Value> subsAndFields, keel::A
         if (cur.isCell()) cur = cur.cellAt(idx);
         else if (cur.isStructArray()) cur = singleStructFromArrayElem(cur, idx, mr);
         else if (cur.isStruct()) { /* scalar struct at idx == 0 stays cur */ }
-        else if (cur.isNumeric() || cur.isLogical() || cur.isChar() || cur.isString()) cur = cur.elemAt(idx, mr);
+        else if (cur.isNumeric() || cur.isLogical() || cur.isChar() || cur.isString()) cur = elemAt(cur, idx, mr);
         else throw Error("getfield: unsupported array type for subscript", 0, 0, "getfield", "", "numkit:getfield:notStruct");
     }
     return cur;

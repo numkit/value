@@ -15,6 +15,7 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value.hpp>
 
 namespace numkit::vecdim {
@@ -28,7 +29,7 @@ inline DimSet parseDimSet(const Value &a, keel::StringRef fn)
         throw Error(keel::format("{}: dimension argument must be a "
                                  "scalar or a vector of unique positive integers "
                                  "(argument is {}).",
-                                 fn, a.shapeString()),
+                                 fn, a.dims().toString()),
                     0, 0, fn, "",
                     keel::format_small<96>("numkit:{}:dimNotVector", fn));
     }
@@ -113,9 +114,9 @@ inline Value collapseDims(const Value &x, keel::ArrayRef<keel::i32> set,
         shape.push_back(1u);
     shape.push_back(red);
     if (isIdentity)
-        return x.reshapeDims(Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
-    Value p = x.permute(keel::ArrayRef<keel::i32>(order.data(), order.size()), mr);
-    return p.reshapeDims(Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
+        return numkit::reshapeDims(x, Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
+    Value p = numkit::permute(x, keel::ArrayRef<keel::i32>(order.data(), order.size()), mr);
+    return numkit::reshapeDims(p, Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
 }
 
 /// Zero-copy collapse when all active listed dims form one contiguous dim interval.
@@ -154,7 +155,7 @@ inline Value tryCollapseContiguous(const Value &x, keel::ArrayRef<keel::i32> set
         shape.push_back(x.dims().dim(d - 1));
     while (shape.size() < 2u)
         shape.push_back(1u);
-    return x.reshapeDims(Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
+    return reshapeDims(x, Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
 }
 
 /// Reshape a reduction result of the collapsed array back to the position-preserving output shape.
@@ -174,7 +175,7 @@ inline Value expandReduced(Value reduced, const Value &x, keel::ArrayRef<keel::i
         shape.pop_back();
     if (shape.size() == 1u)
         shape.push_back(1u);
-    return reduced.reshapeDims(Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
+    return numkit::reshapeDims(reduced, Dims(shape.data(), keel::as<keel::i32>(shape.size())), mr);
 }
 
 /// Parse a dim slot that accepts a positive integer scalar, a vecdim vector, or `'all'`.
@@ -235,8 +236,8 @@ inline Value uncollapseFull(Value collapsedOut, const Value &x,
         permShape[ui] = x.dims().dim(order[ui] - 1);
         invOrder[keel::as<keel::usize>(order[ui] - 1)] = i + 1;
     }
-    Value r = collapsedOut.reshapeDims(Dims(permShape.data(), keel::as<keel::i32>(permShape.size())), mr);
-    return r.permute(keel::ArrayRef<keel::i32>(invOrder.data(), invOrder.size()), mr);
+    Value r = numkit::reshapeDims(collapsedOut, Dims(permShape.data(), keel::as<keel::i32>(permShape.size())), mr);
+    return numkit::permute(r, keel::ArrayRef<keel::i32>(invOrder.data(), invOrder.size()), mr);
 }
 
 } // namespace numkit::vecdim

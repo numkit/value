@@ -51,15 +51,15 @@ void gatherMaskedBytes(const char *src, const keel::u8 *mask, char *dst,
 } // namespace
 
 // Logical indexing: extract elements where mask is true → row vector of same type.
-Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Allocator *mr) const
+Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen, keel::Allocator *mr)
 {
     // Check for true values beyond array bounds
-    for (keel::usize i = numel(); i < maskLen; ++i)
+    for (keel::usize i = self.numel(); i < maskLen; ++i)
         if (mask[i])
             throw numkit::Error("Index exceeds the number of array elements");
-    const keel::usize n = keel::min(maskLen, numel());
+    const keel::usize n = keel::min(maskLen, self.numel());
 
-    const ValueType t = type();
+    const ValueType t = self.type();
     const bool isPod = (t == ValueType::DOUBLE || t == ValueType::COMPLEX ||
                         t == ValueType::COMPLEX_SINGLE || t == ValueType::LOGICAL ||
                         t == ValueType::CHAR || t == ValueType::SINGLE || isIntegerType(t));
@@ -89,8 +89,8 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
             selected += counts[c];
         }
 
-        const bool rowResult = (!dims().is3D() && dims().ndim() <= 2
-                                && dims().rows() == 1 && dims().cols() != 1);
+        const bool rowResult = (!self.dims().is3D() && self.dims().ndim() <= 2
+                                && self.dims().rows() == 1 && self.dims().cols() != 1);
         const keel::usize rr = rowResult ? 1 : selected;
         const keel::usize cc = rowResult ? selected : 1;
 
@@ -99,7 +99,7 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
             return result;
 
         const keel::usize es = elementSize(t);
-        const char *src = static_cast<const char *>(rawData());
+        const char *src = static_cast<const char *>(self.rawData());
         char *dst       = static_cast<char *>(result.rawDataMut());
 
         keel::parallel_for(nChunks, 2u, [&](keel::usize c0, keel::usize c1) {
@@ -119,8 +119,8 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
         selected += keel::as<keel::usize>(mask[i] != 0u);
 
     // Shape: 1-D row vector source → row result; all matrices/cols/N-D → column result
-    bool rowResult = (!dims().is3D() && dims().ndim() <= 2
-                      && dims().rows() == 1 && dims().cols() != 1);
+    bool rowResult = (!self.dims().is3D() && self.dims().ndim() <= 2
+                      && self.dims().rows() == 1 && self.dims().cols() != 1);
     keel::usize rr = rowResult ? 1 : selected;
     keel::usize cc = rowResult ? selected : 1;
 
@@ -128,31 +128,31 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
     case ValueType::DOUBLE: {
         auto result = Value::matrixUninit(rr, cc, ValueType::DOUBLE, mr);
         if (selected > 0)
-            gatherMaskedRange(doubleData(), mask, result.doubleDataMut(), 0, n);
+            gatherMaskedRange(self.doubleData(), mask, result.doubleDataMut(), 0, n);
         return result;
     }
     case ValueType::COMPLEX: {
-        auto result = Value::complexMatrixUninit(rr, cc, mr);
+        auto result = createComplexMatrixUninit(rr, cc, mr);
         if (selected > 0)
-            gatherMaskedRange(complexData(), mask, result.complexDataMut(), 0, n);
+            gatherMaskedRange(self.complexData(), mask, result.complexDataMut(), 0, n);
         return result;
     }
     case ValueType::COMPLEX_SINGLE: {
-        auto result = Value::complexSingleMatrixUninit(rr, cc, mr);
+        auto result = createComplexSingleMatrixUninit(rr, cc, mr);
         if (selected > 0)
-            gatherMaskedRange(complexSingleData(), mask, result.complexSingleDataMut(), 0, n);
+            gatherMaskedRange(self.complexSingleData(), mask, result.complexSingleDataMut(), 0, n);
         return result;
     }
     case ValueType::LOGICAL: {
         auto result = Value::matrixUninit(rr, cc, ValueType::LOGICAL, mr);
         if (selected > 0)
-            gatherMaskedRange(logicalData(), mask, result.logicalDataMut(), 0, n);
+            gatherMaskedRange(self.logicalData(), mask, result.logicalDataMut(), 0, n);
         return result;
     }
     case ValueType::CHAR: {
         auto result = Value::matrixUninit(rr, cc, ValueType::CHAR, mr);
         if (selected > 0)
-            gatherMaskedRange(charData(), mask, result.charDataMut(), 0, n);
+            gatherMaskedRange(self.charData(), mask, result.charDataMut(), 0, n);
         return result;
     }
     case ValueType::CELL: {
@@ -160,7 +160,7 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
         keel::usize k = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (mask[i])
-                result.cellAt(k++) = cellAt(i);
+                result.cellAt(k++) = self.cellAt(i);
         return result;
     }
     case ValueType::STRING: {
@@ -168,22 +168,22 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
         keel::usize k = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (mask[i])
-                result.copyStringSlot(k++, *this, i);
+                result.copyStringSlot(k++, self, i);
         return result;
     }
     case ValueType::STRUCT: {
         auto result = Value::structArray(rr, cc, mr);
-        if (!heap_->structs().fieldOrder.empty()) {
-            result.heap_->structs().fieldOrder = heap_->structs().fieldOrder.clone(result.heap_->alloc);
+        if (!ValueInternalAccess::heap(self)->structs().fieldOrder.empty()) {
+            ValueInternalAccess::heap(result)->structs().fieldOrder = ValueInternalAccess::heap(self)->structs().fieldOrder.clone(ValueInternalAccess::heap(result)->alloc);
         } else {
-            auto fnms = fieldNamesInOrder();
-            result.heap_->structs().fieldOrder = fnms.clone(result.heap_->alloc);
+            auto fnms = self.fieldNamesInOrder();
+            ValueInternalAccess::heap(result)->structs().fieldOrder = fnms.clone(ValueInternalAccess::heap(result)->alloc);
         }
         keel::usize k = 0;
         for (keel::usize i = 0; i < n; ++i) {
             if (mask[i]) {
-                const auto &src = heap_->structs().elems[i];
-                result.heap_->structs().elems[k++] = src.clone(result.heap_->alloc);
+                const auto &src = ValueInternalAccess::heap(self)->structs().elems[i];
+                ValueInternalAccess::heap(result)->structs().elems[k++] = src.clone(ValueInternalAccess::heap(result)->alloc);
             }
         }
         return result;
@@ -194,7 +194,7 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
         for (keel::usize i = 0; i < n; ++i)
             if (mask[i])
                 sel.push_back(i);
-        return objectGather(sel.data(), Dims(rr, cc), mr);
+        return self.objectGather(sel.data(), Dims(rr, cc), mr);
     }
     // Typed integer / single: raw memcpy per selected element.
     case ValueType::INT8: case ValueType::INT16: case ValueType::INT32: case ValueType::INT64:
@@ -203,7 +203,7 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
         keel::usize es = elementSize(t);
         auto result = Value::matrixUninit(rr, cc, t, mr);
         if (selected > 0)
-            gatherMaskedBytes(static_cast<const char *>(rawData()), mask,
+            gatherMaskedBytes(static_cast<const char *>(self.rawData()), mask,
                               static_cast<char *>(result.rawDataMut()), 0, n, es);
         return result;
     }
@@ -217,7 +217,7 @@ Value Value::logicalIndex(const keel::u8 *mask, keel::usize maskLen, keel::Alloc
 // Index resolution — convert Value index to keel::Array<keel::usize> (0-based)
 // ============================================================
 
-keel::usize Value::checkedScalarIndex(keel::f64 v)
+keel::usize checkedScalarIndex(keel::f64 v)
 {
     keel::usize out0 = 0;
     if (!tryIndex0(v, out0))
@@ -226,7 +226,7 @@ keel::usize Value::checkedScalarIndex(keel::f64 v)
     return out0;
 }
 
-keel::Array<keel::usize> Value::resolveIndices(const Value &idx, keel::usize dimSize,
+keel::Array<keel::usize> resolveIndices(const Value &idx, keel::usize dimSize,
                                                keel::Allocator *alloc)
 {
     keel::Array<keel::usize> out(alloc);
@@ -244,7 +244,7 @@ keel::Array<keel::usize> Value::resolveIndices(const Value &idx, keel::usize dim
             if (m[i])
                 out.push_back(i);
     } else if (vm::isDoubleScalar(idx)) {
-        keel::usize ii = Value::checkedScalarIndex(idx.toScalar());
+        keel::usize ii = checkedScalarIndex(idx.toScalar());
         if (ii >= dimSize)
             throw numkit::Error("Index exceeds array dimensions");
         out.push_back(ii);
@@ -263,7 +263,7 @@ keel::Array<keel::usize> Value::resolveIndices(const Value &idx, keel::usize dim
                     continue;
                 }
             }
-            keel::usize ii = Value::checkedScalarIndex(v);
+            keel::usize ii = checkedScalarIndex(v);
             if (ii >= dimSize)
                 throw numkit::Error("Index exceeds array dimensions");
             dst[i] = ii;
@@ -275,7 +275,7 @@ keel::Array<keel::usize> Value::resolveIndices(const Value &idx, keel::usize dim
         // non-DOUBLE index arrays, e.g. A(int32([1 3]))).
         out.reserve(idx.numel());
         for (keel::usize i = 0; i < idx.numel(); ++i) {
-            keel::usize ii = Value::checkedScalarIndex(idx.elemAsDouble(i));
+            keel::usize ii = checkedScalarIndex(elemAsDouble(idx, i));
             if (ii >= dimSize)
                 throw numkit::Error("Index exceeds array dimensions");
             out.push_back(ii);
@@ -284,7 +284,7 @@ keel::Array<keel::usize> Value::resolveIndices(const Value &idx, keel::usize dim
     return out;
 }
 
-keel::Array<keel::usize> Value::resolveIndicesUnchecked(const Value &idx,
+keel::Array<keel::usize> resolveIndicesUnchecked(const Value &idx,
                                                         keel::Allocator *alloc)
 {
     keel::Array<keel::usize> out(alloc);
@@ -298,7 +298,7 @@ keel::Array<keel::usize> Value::resolveIndicesUnchecked(const Value &idx,
             if (m[i])
                 out.push_back(i);
     } else if (vm::isDoubleScalar(idx) || vm::isLogicalScalar(idx)) {
-        out.push_back(Value::checkedScalarIndex(idx.toScalar()));
+        out.push_back(checkedScalarIndex(idx.toScalar()));
     } else if (idx.type() == ValueType::DOUBLE) {
         const keel::usize n = idx.numel();
         const keel::f64 *ixd = idx.doubleData();
@@ -309,7 +309,7 @@ keel::Array<keel::usize> Value::resolveIndicesUnchecked(const Value &idx,
             if (tryIndex0(ixd[i], u0)) [[likely]] {
                 dst[i] = u0;
             } else {
-                dst[i] = Value::checkedScalarIndex(ixd[i]);
+                dst[i] = checkedScalarIndex(ixd[i]);
             }
         }
     } else {
@@ -317,7 +317,7 @@ keel::Array<keel::usize> Value::resolveIndicesUnchecked(const Value &idx,
         // generic elemAsDouble, not the DOUBLE-only doubleData().
         out.reserve(idx.numel());
         for (keel::usize i = 0; i < idx.numel(); ++i)
-            out.push_back(Value::checkedScalarIndex(idx.elemAsDouble(i)));
+            out.push_back(checkedScalarIndex(elemAsDouble(idx, i)));
     }
     return out;
 }
@@ -327,9 +327,9 @@ keel::Array<keel::usize> Value::resolveIndicesUnchecked(const Value &idx,
 // Type-preserving index deletion
 // ============================================================
 
-void Value::indexDelete(const keel::usize *indices, keel::usize count, keel::Allocator *mr)
+void indexDelete(Value &self, const keel::usize *indices, keel::usize count, keel::Allocator *mr)
 {
-    ValueType t = type();
+    ValueType t = self.type();
     // STRING elements are variable-length strings, not fixed-width bytes, so the
     // memcpy-based path below would silently produce zero-sized output
     // (elementSize(STRING) == 0). Reject up-front alongside the other
@@ -339,7 +339,7 @@ void Value::indexDelete(const keel::usize *indices, keel::usize count, keel::All
         throw numkit::Error(
             keel::format_small<96>("Delete indexing not supported for type '{}'", mtypeName(t)).c_str());
 
-    keel::usize n = numel();
+    keel::usize n = self.numel();
     keel::Allocator *tmpAlloc = mr ? mr : keel::default_allocator();
     keel::SmallArray<keel::u8, 64> del(n, keel::u8{0}, tmpAlloc);
     for (keel::usize k = 0; k < count; ++k)
@@ -351,17 +351,17 @@ void Value::indexDelete(const keel::usize *indices, keel::usize count, keel::All
         if (!del[i])
             ++remaining;
     // MATLAB: 1D delete always produces row vector, except column vectors stay column
-    bool isRow = !(dims().cols() == 1 && dims().rows() > 1);
+    bool isRow = !(self.dims().cols() == 1 && self.dims().rows() > 1);
 
     if (t == ValueType::CELL) {
-        auto &src = cellDataVec();
+        auto &src = self.cellDataVec();
         auto result = isRow ? Value::cell(1, remaining, mr) : Value::cell(remaining, 1, mr);
         auto &dst = result.cellDataVec();
         keel::usize j = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (!del[i])
                 dst[j++] = src[i];
-        *this = keel::move(result);
+        self = keel::move(result);
         return;
     }
 
@@ -372,7 +372,7 @@ void Value::indexDelete(const keel::usize *indices, keel::usize count, keel::All
             if (!del[i])
                 kept.push_back(i);
         Dims rd = isRow ? Dims(keel::usize{1}, remaining) : Dims(remaining, keel::usize{1});
-        *this = objectGather(kept.data(), rd, mr);
+        self = self.objectGather(kept.data(), rd, mr);
         return;
     }
 
@@ -380,27 +380,27 @@ void Value::indexDelete(const keel::usize *indices, keel::usize count, keel::All
     auto result = isRow ? Value::matrix(1, remaining, t, mr)
                         : Value::matrix(remaining, 1, t, mr);
     if (remaining > 0 && es > 0) {
-        const char *src = static_cast<const char *>(rawData());
+        const char *src = static_cast<const char *>(self.rawData());
         char *dst = static_cast<char *>(result.rawDataMut());
         keel::usize j = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (!del[i])
                 keel::mem_copy(dst + j++ * es, src + i * es, es);
     }
-    *this = keel::move(result);
+    self = keel::move(result);
 }
 
-void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
+void indexDelete2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                            const keel::usize *colIdx, keel::usize ncols,
                            keel::Allocator *mr)
 {
-    ValueType t = type();
+    ValueType t = self.type();
     if (t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE || t == ValueType::EMPTY
         || t == ValueType::STRING)
         throw numkit::Error(
             keel::format_small<96>("Delete indexing not supported for type '{}'", mtypeName(t)).c_str());
 
-    keel::usize R = dims().rows(), C = dims().cols();
+    keel::usize R = self.dims().rows(), C = self.dims().cols();
     keel::Allocator *tmpAlloc = mr ? mr : keel::default_allocator();
 
     if (ncols == C) {
@@ -415,7 +415,7 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
                 ++newR;
 
         if (t == ValueType::CELL) {
-            auto &src = cellDataVec();
+            auto &src = self.cellDataVec();
             auto result = Value::cell(newR, C, mr);
             auto &dst = result.cellDataVec();
             keel::usize ri = 0;
@@ -425,7 +425,7 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
                         dst[c * newR + ri] = src[c * R + r];
                     ri++;
                 }
-            *this = keel::move(result);
+            self = keel::move(result);
         } else if (t == ValueType::OBJECT) {
             keel::SmallArray<keel::usize, 64> kept(tmpAlloc);
             kept.reserve(newR * C);
@@ -433,12 +433,12 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
                 for (keel::usize r = 0; r < R; ++r)
                     if (!delR[r])
                         kept.push_back(c * R + r);
-            *this = objectGather(kept.data(), Dims(newR, C), mr);
+            self = self.objectGather(kept.data(), Dims(newR, C), mr);
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix(newR, C, t, mr);
             if (newR > 0 && es > 0) {
-                const char *src = static_cast<const char *>(rawData());
+                const char *src = static_cast<const char *>(self.rawData());
                 char *dst = static_cast<char *>(result.rawDataMut());
                 keel::usize ri = 0;
                 for (keel::usize r = 0; r < R; ++r)
@@ -449,7 +449,7 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
                         ri++;
                     }
             }
-            *this = keel::move(result);
+            self = keel::move(result);
         }
     } else if (nrows == R) {
         // Delete columns
@@ -463,7 +463,7 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
                 ++newC;
 
         if (t == ValueType::CELL) {
-            auto &src = cellDataVec();
+            auto &src = self.cellDataVec();
             auto result = Value::cell(R, newC, mr);
             auto &dst = result.cellDataVec();
             keel::usize ci = 0;
@@ -473,7 +473,7 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
                         dst[ci * R + r] = src[c * R + r];
                     ci++;
                 }
-            *this = keel::move(result);
+            self = keel::move(result);
         } else if (t == ValueType::OBJECT) {
             keel::SmallArray<keel::usize, 64> kept(tmpAlloc);
             kept.reserve(R * newC);
@@ -481,12 +481,12 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
                 if (!delC[c])
                     for (keel::usize r = 0; r < R; ++r)
                         kept.push_back(c * R + r);
-            *this = objectGather(kept.data(), Dims(R, newC), mr);
+            self = self.objectGather(kept.data(), Dims(R, newC), mr);
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix(R, newC, t, mr);
             if (newC > 0 && es > 0) {
-                const char *src = static_cast<const char *>(rawData());
+                const char *src = static_cast<const char *>(self.rawData());
                 char *dst = static_cast<char *>(result.rawDataMut());
                 keel::usize ci = 0;
                 for (keel::usize c = 0; c < C; ++c)
@@ -495,7 +495,7 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
                         ci++;
                     }
             }
-            *this = keel::move(result);
+            self = keel::move(result);
         }
     } else {
         throw numkit::Error(
@@ -503,18 +503,18 @@ void Value::indexDelete2D(const keel::usize *rowIdx, keel::usize nrows,
     }
 }
 
-void Value::indexDelete3D(const keel::usize *rowIdx, keel::usize nrows,
+void indexDelete3D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                            const keel::usize *colIdx, keel::usize ncols,
                            const keel::usize *pageIdx, keel::usize npages,
                            keel::Allocator *mr)
 {
-    ValueType t = type();
+    ValueType t = self.type();
     if (t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE || t == ValueType::EMPTY
         || t == ValueType::STRING)
         throw numkit::Error(
             keel::format_small<96>("Delete indexing not supported for type '{}'", mtypeName(t)).c_str());
 
-    keel::usize R = dims().rows(), C = dims().cols(), P = dims().pages();
+    keel::usize R = self.dims().rows(), C = self.dims().cols(), P = self.dims().pages();
     keel::Allocator *tmpAlloc = mr ? mr : keel::default_allocator();
 
     // Exactly one dimension must be a proper subset; the other two must be fully selected
@@ -543,21 +543,21 @@ void Value::indexDelete3D(const keel::usize *rowIdx, keel::usize nrows,
                     for (keel::usize c = 0; c < C; ++c)
                         for (keel::usize r = 0; r < R; ++r)
                             result.cellAt(rd.sub2ind(r, c, pi)) =
-                                cellAt(dims().sub2ind(r, c, p));
+                                self.cellAt(self.dims().sub2ind(r, c, p));
                     pi++;
                 }
-            *this = keel::move(result);
+            self = keel::move(result);
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix3d(R, C, newP, t, mr);
             keel::usize sliceBytes = R * C * es;
-            const char *src = static_cast<const char *>(rawData());
+            const char *src = static_cast<const char *>(self.rawData());
             char *dst = static_cast<char *>(result.rawDataMut());
             keel::usize pi = 0;
             for (keel::usize p = 0; p < P; ++p)
                 if (!delP[p])
                     keel::mem_copy(dst + pi++ * sliceBytes, src + p * sliceBytes, sliceBytes);
-            *this = keel::move(result);
+            self = keel::move(result);
         }
     } else if (!fullR) {
         // Delete rows (across all pages)
@@ -578,15 +578,15 @@ void Value::indexDelete3D(const keel::usize *rowIdx, keel::usize nrows,
                     if (!delR[r]) {
                         for (keel::usize c = 0; c < C; ++c)
                             result.cellAt(rd.sub2ind(ri, c, p)) =
-                                cellAt(dims().sub2ind(r, c, p));
+                                self.cellAt(self.dims().sub2ind(r, c, p));
                         ri++;
                     }
             }
-            *this = keel::move(result);
+            self = keel::move(result);
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix3d(newR, C, P, t, mr);
-            const char *src = static_cast<const char *>(rawData());
+            const char *src = static_cast<const char *>(self.rawData());
             char *dst = static_cast<char *>(result.rawDataMut());
             for (keel::usize p = 0; p < P; ++p) {
                 keel::usize ri = 0;
@@ -599,7 +599,7 @@ void Value::indexDelete3D(const keel::usize *rowIdx, keel::usize nrows,
                         ri++;
                     }
             }
-            *this = keel::move(result);
+            self = keel::move(result);
         }
     } else {
         // Delete columns (across all pages)
@@ -620,15 +620,15 @@ void Value::indexDelete3D(const keel::usize *rowIdx, keel::usize nrows,
                     if (!delC[c]) {
                         for (keel::usize r = 0; r < R; ++r)
                             result.cellAt(rd.sub2ind(r, ci, p)) =
-                                cellAt(dims().sub2ind(r, c, p));
+                                self.cellAt(self.dims().sub2ind(r, c, p));
                         ci++;
                     }
             }
-            *this = keel::move(result);
+            self = keel::move(result);
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix3d(R, newC, P, t, mr);
-            const char *src = static_cast<const char *>(rawData());
+            const char *src = static_cast<const char *>(self.rawData());
             char *dst = static_cast<char *>(result.rawDataMut());
             for (keel::usize p = 0; p < P; ++p) {
                 keel::usize ci = 0;
@@ -640,37 +640,37 @@ void Value::indexDelete3D(const keel::usize *rowIdx, keel::usize nrows,
                         ci++;
                     }
             }
-            *this = keel::move(result);
+            self = keel::move(result);
         }
     }
 }
 
-void Value::indexDeleteND(const keel::usize *const *perDimIdx,
+void indexDeleteND(Value &self, const keel::usize *const *perDimIdx,
                            const keel::usize *perDimCount,
                            keel::i32 nd,
                            keel::Allocator *mr)
 {
     if (nd <= 0) return;
-    if (nd == 1) { indexDelete(perDimIdx[0], perDimCount[0], mr); return; }
+    if (nd == 1) { indexDelete(self, perDimIdx[0], perDimCount[0], mr); return; }
     if (nd == 2) {
-        indexDelete2D(perDimIdx[0], perDimCount[0],
+        indexDelete2D(self, perDimIdx[0], perDimCount[0],
                       perDimIdx[1], perDimCount[1], mr);
         return;
     }
     if (nd == 3) {
-        indexDelete3D(perDimIdx[0], perDimCount[0],
+        indexDelete3D(self, perDimIdx[0], perDimCount[0],
                       perDimIdx[1], perDimCount[1],
                       perDimIdx[2], perDimCount[2], mr);
         return;
     }
 
-    ValueType t = type();
+    ValueType t = self.type();
     if (t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE || t == ValueType::EMPTY
         || t == ValueType::STRING)
         throw numkit::Error(
             keel::format_small<96>("Delete indexing not supported for type '{}'", mtypeName(t)).c_str());
 
-    auto &d = dims();
+    auto &d = self.dims();
     constexpr keel::i32 kMaxNd = Dims::kMaxRank;
     if (d.ndim() > kMaxNd)
         throw numkit::Error("indexDeleteND: target rank exceeds 32");
@@ -718,7 +718,7 @@ void Value::indexDeleteND(const keel::usize *const *perDimIdx,
     Value result = isCell ? Value::cellND(newShape, srcNd, mr)
                            : Value::matrixND(newShape, srcNd, t, mr);
     if (newLen == 0) {
-        *this = keel::move(result);
+        self = keel::move(result);
         return;
     }
 
@@ -736,7 +736,7 @@ void Value::indexDeleteND(const keel::usize *const *perDimIdx,
     }
 
     char *dstRaw = isCell ? nullptr : static_cast<char *>(result.rawDataMut());
-    const char *srcRaw = isCell ? nullptr : static_cast<const char *>(rawData());
+    const char *srcRaw = isCell ? nullptr : static_cast<const char *>(self.rawData());
 
     keel::usize coords[kMaxNd] = {0};
     do {
@@ -749,12 +749,12 @@ void Value::indexDeleteND(const keel::usize *const *perDimIdx,
             dstOff += dc * dstStrides[i];
         }
         if (isCell)
-            result.cellAt(dstOff) = cellAt(srcOff);
+            result.cellAt(dstOff) = self.cellAt(srcOff);
         else
             keel::mem_copy(dstRaw + dstOff * es, srcRaw + srcOff * es, es);
     } while (incrementCoords(coords, d));
 
-    *this = keel::move(result);
+    self = keel::move(result);
 }
 
 

@@ -5,7 +5,7 @@
 
 namespace numkit {
 
-keel::usize Value::colonCount(keel::f64 start, keel::f64 step, keel::f64 stop)
+keel::usize colonCount(keel::f64 start, keel::f64 step, keel::f64 stop)
 {
     if (keel::is_nan(start) || keel::is_nan(step) || keel::is_nan(stop))
         return 0;
@@ -33,16 +33,16 @@ keel::usize Value::colonCount(keel::f64 start, keel::f64 step, keel::f64 stop)
     return keel::as<keel::usize>(n);
 }
 
-Value Value::colonRange(keel::f64 start, keel::f64 stop, keel::Allocator *mr)
+Value colonRange(keel::f64 start, keel::f64 stop, keel::Allocator *mr)
 {
     return colonRange(start, 1.0, stop, mr);
 }
 
-Value Value::colonRange(keel::f64 start, keel::f64 step, keel::f64 stop, keel::Allocator *mr)
+Value colonRange(keel::f64 start, keel::f64 step, keel::f64 stop, keel::Allocator *mr)
 {
     if (keel::is_nan(start) || keel::is_nan(step) || keel::is_nan(stop))
         return Value::scalar(keel::kNaN, mr);
-    keel::usize count = Value::colonCount(start, step, stop);
+    keel::usize count = colonCount(start, step, stop);
     auto result = Value::matrix(1, count, ValueType::DOUBLE, mr);
     if (count > 0) {
         keel::f64 *d = result.doubleDataMut();
@@ -57,14 +57,14 @@ Value Value::colonRange(keel::f64 start, keel::f64 step, keel::f64 stop, keel::A
     return result;
 }
 
-Value Value::colonRangeTyped(keel::f64 start, keel::f64 stop, ValueType t,
-                              keel::Allocator *mr)
+Value colonRangeTyped(keel::f64 start, keel::f64 stop, ValueType t,
+                      keel::Allocator *mr)
 {
     return colonRangeTyped(start, 1.0, stop, t, mr);
 }
 
-Value Value::colonRangeTyped(keel::f64 start, keel::f64 step, keel::f64 stop,
-                              ValueType t, keel::Allocator *mr)
+Value colonRangeTyped(keel::f64 start, keel::f64 step, keel::f64 stop,
+                      ValueType t, keel::Allocator *mr)
 {
     if (t == ValueType::DOUBLE)
         return colonRange(start, step, stop, mr);
@@ -76,7 +76,7 @@ Value Value::colonRangeTyped(keel::f64 start, keel::f64 step, keel::f64 stop,
         }
         return Value::matrix(1, 0, t, mr);
     }
-    keel::usize count = Value::colonCount(start, step, stop);
+    keel::usize count = colonCount(start, step, stop);
     Value result = Value::matrix(1, count, t, mr);
     if (count == 0) return result;
     auto write_loop = [&](auto *dp, auto /*tag*/) {
@@ -116,8 +116,8 @@ Value Value::colonRangeTyped(keel::f64 start, keel::f64 step, keel::f64 stop,
     return result;
 }
 
-Value Value::concatStructs(const Value *elems, keel::usize count, bool vertical,
-                           keel::Allocator *mr)
+Value ValueInternalAccess::concatStructs(const Value *elems, keel::usize count, bool vertical,
+                                         keel::Allocator *mr)
 {
     if (!mr)
         mr = keel::default_allocator();

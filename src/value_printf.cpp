@@ -17,6 +17,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/shape_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/subscripts.hpp>
 
 namespace numkit {
 
@@ -288,7 +289,7 @@ Value extractScalarElem(const Value &a, keel::usize j, keel::Allocator *p)
         case ValueType::DOUBLE:         v.dataMut<keel::f64>()[0] = a.doubleData()[j]; break;
         case ValueType::COMPLEX:        v.dataMut<keel::f64>()[0] = a.complexData()[j].real(); break;
         case ValueType::COMPLEX_SINGLE: v.dataMut<keel::f64>()[0] = keel::as<keel::f64>(a.complexSingleData()[j].real()); break;
-        default:                        return Value::scalar(a.elemAsDouble(j), p);
+        default:                        return Value::scalar(elemAsDouble(a, j), p);
     }
     return v;
 }
@@ -576,7 +577,7 @@ keel::String dispFormat(const Value &a)
         } else {
             for (keel::usize r = 0u; r < d.rows(); ++r) {
                 if (r > 0u) out.push_back('\n');
-                out.append(a.charRow(r));
+                out.append(charRow(a, r));
             }
         }
     } else if (a.isEmpty()) {
@@ -590,7 +591,7 @@ keel::String dispFormat(const Value &a)
                 out.push_back('[');
                 for (keel::usize c = 0u; c < d.cols(); ++c) {
                     if (c > 0u) out.push_back(' ');
-                    const keel::f64 v = a(0u, c);
+                    const keel::f64 v = doubleElem(a, 0u, c);
                     if (v == keel::floor(v) && keel::is_finite(v))
                         appendLL(keel::as<keel::i64>(v));
                     else
@@ -600,7 +601,7 @@ keel::String dispFormat(const Value &a)
             } else if (d.cols() == 1u) {
                 for (keel::usize r = 0u; r < d.rows(); ++r) {
                     if (r > 0u) out.push_back('\n');
-                    const keel::f64 v = a(r, 0u);
+                    const keel::f64 v = doubleElem(a, r, 0u);
                     out.append("   ");
                     if (v == keel::floor(v) && keel::is_finite(v))
                         appendLL(keel::as<keel::i64>(v));

@@ -4,6 +4,7 @@
 #include <keel/math.h>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/subscripts.hpp>
 
 namespace numkit {
 namespace {
@@ -202,7 +203,7 @@ Value sparseTimesFull(const Value &sp, const Value &fullVal, keel::Allocator *a)
         if (anyComplex)
             return withSparseComplex(sp, sa, [&](const auto &ms) {
                 return SparseValueAccess::makeComplex(
-                    keel::sparse::scale(ms, fullVal.elemAsComplex(0u), a), 0u, a);
+                    keel::sparse::scale(ms, elemAsComplex(fullVal, 0u), a), 0u, a);
             });
         return withSparseDouble(sp, sa, [&](const auto &ms) {
             return SparseValueAccess::makeDouble(
@@ -434,7 +435,7 @@ Value sparseBinary(const Value &a, const Value &b, SparseBinaryOp op, keel::Allo
     }
     if (op == SparseBinaryOp::RDIVIDE) {
         if (a.isSparse() && b.isScalar()) {
-            keel::c64 bz = b.elemAsComplex(0u);
+            keel::c64 bz = elemAsComplex(b, 0u);
             if (bz != keel::c64(0.0, 0.0) && keel::is_finite(bz.real()) && keel::is_finite(bz.imag())) {
                 keel::ArenaTemp scratch = keel::get_scratch(mr);
                 if (a.isComplex() || b.isComplex())
@@ -509,8 +510,8 @@ Value sparseMean(const Value &v, keel::i64 dim, keel::Allocator *alloc)
     keel::f64 denom = (dim == -1) ? keel::as<keel::f64>(m * n)
                     : (dim == 1 ? keel::as<keel::f64>(m)
                                 : (dim == 2 ? keel::as<keel::f64>(n) : 1.0));
-    if (denom == 0.0) return s.toFull(a);
-    return sparseBinary(s, Value::scalar(denom, a), SparseBinaryOp::RDIVIDE, a).toFull(a);
+    if (denom == 0.0) return toFull(s, a);
+    return toFull(sparseBinary(s, Value::scalar(denom, a), SparseBinaryOp::RDIVIDE, a), a);
 }
 
 Value sparseSumOpts(const Value &v, const Value *opts, keel::usize nOpts, keel::Allocator *alloc)

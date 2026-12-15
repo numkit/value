@@ -15,7 +15,7 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
     ValueType t = dst.type();
     switch (t) {
     case ValueType::DOUBLE:
-        dst.doubleDataMut()[idx] = val.elemAsDouble(valIdx);
+        dst.doubleDataMut()[idx] = elemAsDouble(val, valIdx);
         break;
     case ValueType::COMPLEX:
         dst.complexDataMut()[idx] = readElemAsComplex(val, valIdx);
@@ -26,7 +26,7 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
     case ValueType::LOGICAL: {
         if (val.isComplex()) // the reference engine errors; don't drop imag silently
             throw numkit::Error("Complex values cannot be converted to logicals.");
-        keel::f64 dv = val.elemAsDouble(valIdx);
+        keel::f64 dv = elemAsDouble(val, valIdx);
         if (vm::isLogicalScalar(dst) && idx == 0)
             vm::setLogicalFast(dst, dv != 0.0);
         else
@@ -34,7 +34,7 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
         break;
     }
     case ValueType::CHAR:
-        dst.charDataMut()[idx] = detail::convertBufferElem<char>(val.elemAsDouble(valIdx));
+        dst.charDataMut()[idx] = detail::convertBufferElem<char>(elemAsDouble(val, valIdx));
         break;
     case ValueType::CELL:
         if (!val.isCell())
@@ -48,15 +48,15 @@ inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize
         else if (val.isChar()) dst.stringElemSet(idx, val.asStringRef());
         else                   dst.stringElemSet(idx, val.toString());
         break;
-    case ValueType::INT8:   dst.int8DataMut()[idx]   = keel::round_sat<keel::i8  >(val.elemAsDouble(valIdx)); break;
-    case ValueType::INT16:  dst.int16DataMut()[idx]  = keel::round_sat<keel::i16 >(val.elemAsDouble(valIdx)); break;
-    case ValueType::INT32:  dst.int32DataMut()[idx]  = keel::round_sat<keel::i32 >(val.elemAsDouble(valIdx)); break;
-    case ValueType::INT64:  dst.int64DataMut()[idx]  = keel::round_sat<keel::i64 >(val.elemAsDouble(valIdx)); break;
-    case ValueType::UINT8:  dst.uint8DataMut()[idx]  = keel::round_sat<keel::u8 >(val.elemAsDouble(valIdx)); break;
-    case ValueType::UINT16: dst.uint16DataMut()[idx] = keel::round_sat<keel::u16>(val.elemAsDouble(valIdx)); break;
-    case ValueType::UINT32: dst.uint32DataMut()[idx] = keel::round_sat<keel::u32>(val.elemAsDouble(valIdx)); break;
-    case ValueType::UINT64: dst.uint64DataMut()[idx] = keel::round_sat<keel::u64>(val.elemAsDouble(valIdx)); break;
-    case ValueType::SINGLE: dst.singleDataMut()[idx] = keel::as<keel::f32>(val.elemAsDouble(valIdx)); break;
+    case ValueType::INT8:   dst.int8DataMut()[idx]   = keel::round_sat<keel::i8  >(elemAsDouble(val, valIdx)); break;
+    case ValueType::INT16:  dst.int16DataMut()[idx]  = keel::round_sat<keel::i16 >(elemAsDouble(val, valIdx)); break;
+    case ValueType::INT32:  dst.int32DataMut()[idx]  = keel::round_sat<keel::i32 >(elemAsDouble(val, valIdx)); break;
+    case ValueType::INT64:  dst.int64DataMut()[idx]  = keel::round_sat<keel::i64 >(elemAsDouble(val, valIdx)); break;
+    case ValueType::UINT8:  dst.uint8DataMut()[idx]  = keel::round_sat<keel::u8 >(elemAsDouble(val, valIdx)); break;
+    case ValueType::UINT16: dst.uint16DataMut()[idx] = keel::round_sat<keel::u16>(elemAsDouble(val, valIdx)); break;
+    case ValueType::UINT32: dst.uint32DataMut()[idx] = keel::round_sat<keel::u32>(elemAsDouble(val, valIdx)); break;
+    case ValueType::UINT64: dst.uint64DataMut()[idx] = keel::round_sat<keel::u64>(elemAsDouble(val, valIdx)); break;
+    case ValueType::SINGLE: dst.singleDataMut()[idx] = keel::as<keel::f32>(elemAsDouble(val, valIdx)); break;
     default:
         throw numkit::Error(
             keel::format_small<96>("Indexed assignment not supported for type '{}'",
@@ -209,7 +209,7 @@ struct PrimAssignTag {
         else if constexpr (VT == ValueType::COMPLEX_SINGLE)
             return readElemAsComplexSingle(val, idx);
         else
-            return fromDouble(val.elemAsDouble(idx));
+            return fromDouble(elemAsDouble(val, idx));
     }
 
     template <typename Fn>
@@ -254,7 +254,7 @@ inline void assignInlineLogicalScalar(Value &dst, keel::usize total, const Value
         return;
     if (rhs.isComplex())
         throw numkit::Error("Complex values cannot be converted to logicals.");
-    const keel::f64 dv = rhs.isScalar() ? rhs.toScalar() : rhs.elemAsDouble(total - 1);
+    const keel::f64 dv = rhs.isScalar() ? rhs.toScalar() : elemAsDouble(rhs, total - 1);
     vm::setLogicalFast(dst, dv != 0.0);
 }
 

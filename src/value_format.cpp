@@ -19,7 +19,7 @@ keel::String debugString(const Value &v, keel::Allocator *alloc)
     keel::String os(alloc);
     ValueType t = v.type();
     if (v.isSparse()) {
-        keel::format_into(os, "sparse {} [{}x{}] (nnz={})", mtypeName(t), v.dims().rows(), v.dims().cols(), v.sparseNnz());
+        keel::format_into(os, "sparse {} [{}x{}] (nnz={})", mtypeName(t), v.dims().rows(), v.dims().cols(), sparseNnz(v));
         return os;
     }
     keel::format_into(os, "{} [{}x{}", mtypeName(t), v.dims().rows(), v.dims().cols());
@@ -56,7 +56,7 @@ keel::String debugString(const Value &v, keel::Allocator *alloc)
             for (keel::usize i = 0; i < v.numel(); ++i) {
                 if (i)
                     os.append(", ");
-                const keel::c64 z = v.elemAsComplex(i);
+                const keel::c64 z = elemAsComplex(v, i);
                 os.append(fmtGeneral(z.real()));
                 if (z.imag() >= 0)
                     os.push_back('+');
@@ -324,7 +324,7 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
             keel::format_into(os, "   '{}'\n", v.asStringRef());
         } else {
             for (keel::usize r = 0; r < d.rows(); ++r)
-                keel::format_into(os, "   '{}'\n", v.charRow(r));
+                keel::format_into(os, "   '{}'\n", charRow(v, r));
         }
         break;
     }
@@ -372,8 +372,8 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
             for (keel::usize r = 0; r < R; ++r) {
                 for (keel::usize c = 0; c < C; ++c) {
                     const keel::c64 z = !isSgl
-                        ? v.complexElem(r, c)
-                        : keel::c64(v.complexSingleElem(r, c).real(), v.complexSingleElem(r, c).imag());
+                        ? complexElem(v, r, c)
+                        : keel::c64(complexSingleElem(v, r, c).real(), complexSingleElem(v, r, c).imag());
                     keel::String cell = fmtComplex(z, fmt.style, isSgl);
                     colWidth[c] = keel::max(colWidth[c], cell.size());
                     cells[r * C + c] = keel::move(cell);

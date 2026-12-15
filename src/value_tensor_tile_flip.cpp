@@ -247,11 +247,6 @@ Value flipNDAlongAxis(const Value &x, keel::i32 axis, const char *fn, keel::Allo
     return r;
 }
 
-Value flip(const Value &x, keel::i32 dim1Based, keel::Allocator *mr)
-{
-    return x.flip(dim1Based, mr);
-}
-
 Value flip(const Value &x, const Value &dim, keel::Allocator *mr)
 {
     const keel::i32 d = (!dim.isUnset() && !dim.isEmpty())

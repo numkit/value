@@ -157,7 +157,7 @@ Value sparseMtimes(const Value &a, const Value &b, keel::Allocator *alloc)
                         0, 0, "mtimes", "", "numkit:innerdim");
         Value empty = SparseValueAccess::makeDouble(
             keel::sparse::SparseMatrix<keel::f64>(a.dims().rows(), b.dims().cols(), mr), 0u, mr);
-        return (a.isSparse() && b.isSparse()) ? empty : empty.toFull(mr);
+        return (a.isSparse() && b.isSparse()) ? empty : toFull(empty, mr);
     }
     if (a.isScalar())
         return sparseBinary(a, b, SparseBinaryOp::TIMES, mr);
@@ -258,7 +258,7 @@ Value sparseMldivide(const Value &a, const Value &b, keel::Allocator *alloc)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Allocator *sa = scratch.allocator();
     if (anyComplex) {
-        Value bDense = b.isSparse() ? b.toFull(sa) : b;
+        Value bDense = b.isSparse() ? toFull(b, sa) : b;
         auto bv = bDense.viewComplex(scratch);
         Value out = Value::matrix(n, rhsCols, ValueType::COMPLEX, mr);
         if (n > 0u && rhsCols > 0u) {
@@ -271,7 +271,7 @@ Value sparseMldivide(const Value &a, const Value &b, keel::Allocator *alloc)
         return keepSparseOut ? SparseValueAccess::makeComplex(SparseValueAccess::asComplex(out, mr), 0u, mr) : out;
     }
 
-    Value bDense = b.isSparse() ? b.toFull(sa) : b;
+    Value bDense = b.isSparse() ? toFull(b, sa) : b;
     auto bv = bDense.viewDouble(scratch);
     Value out = Value::matrix(n, rhsCols, ValueType::DOUBLE, mr);
     if (n > 0u && rhsCols > 0u) {

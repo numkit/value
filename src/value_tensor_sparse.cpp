@@ -10,7 +10,7 @@ Value sparse(keel::ArrayRef<Value> args, keel::Allocator *mr)
 
 Value full(const Value &x, keel::Allocator *mr)
 {
-    return x.toFull(mr);
+    return toFull(x, mr);
 }
 
 void spdiags(keel::ArrayRef<Value> args, keel::MutArrayRef<Value> outs, keel::Allocator *mr)

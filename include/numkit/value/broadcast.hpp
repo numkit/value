@@ -10,6 +10,7 @@
 #include <keel/tuple.h>
 #include <keel/vmath.h>
 
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/shape_ops.hpp>
 #include <numkit/value/value.hpp>
@@ -39,9 +40,9 @@ inline constexpr keel::u32 kElementwiseMaxWorkers = 6u;
 {
     Value ca = a, cb = b;
     if (a.isComplex() && !b.isComplex())
-        cb.promoteToComplex(mr);
+        numkit::promoteToComplex(cb, mr);
     else if (!a.isComplex() && b.isComplex())
-        ca.promoteToComplex(mr);
+        numkit::promoteToComplex(ca, mr);
     return {ca, cb};
 }
 

@@ -6,8 +6,8 @@ namespace numkit {
 // (vertical=false) or N×1 column object array, applying the per-element
 // value/handle rule (value classes deep-copy, handle classes alias).
 // Throws if objects are mixed with non-objects or different classes.
-Value Value::concatObjects(const Value *elems, keel::usize count, bool vertical,
-                           keel::Allocator *mr)
+Value ValueInternalAccess::concatObjects(const Value *elems, keel::usize count, bool vertical,
+                                         keel::Allocator *mr)
 {
     if (!mr)
         mr = keel::default_allocator();
@@ -41,7 +41,7 @@ Value Value::concatObjects(const Value *elems, keel::usize count, bool vertical,
                 states.reserve(n);
                 for (keel::usize k = 0; k < n; ++k) {
                     auto st = keel::make_arc_in<ObjectState>(mr, mr);
-                    st->native = protoNative->fromScalarDouble(elems[i].elemAt(k).toScalar(), mr);
+                    st->native = protoNative->fromScalarDouble(elemAt(elems[i], k).toScalar(), mr);
                     states.push_back(keel::move(st));
                 }
                 promotedStorage.push_back(

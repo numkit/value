@@ -1,4 +1,5 @@
-#include <numkit/value/value.hpp>
+#include "value_internal.hpp"
+#include <numkit/value/datatypes.hpp>
 #include <numkit/value/sparse_ops.hpp>
 
 #include <keel/algo.h>
@@ -188,7 +189,7 @@ keel::Array<keel::i32> Value::toInt32Array(keel::Allocator *alloc) const
     return out;
 }
 
-Value Value::eye(keel::usize rows, keel::usize cols, ValueType t, keel::Allocator *alloc)
+Value createEye(keel::usize rows, keel::usize cols, ValueType t, keel::Allocator *alloc)
 {
     const keel::usize k = keel::min(rows, cols);
     if (k == 0u) return Value::matrix(rows, cols, t, alloc);
@@ -216,107 +217,107 @@ Value Value::eye(keel::usize rows, keel::usize cols, ValueType t, keel::Allocato
     case ValueType::UINT32:  fillOne(out.uint32DataMut(), keel::u32{1}); break;
     case ValueType::UINT64:  fillOne(out.uint64DataMut(), keel::u64{1}); break;
     default:
-        throw numkit::Error("Value::eye: unsupported element type");
+        throw numkit::Error("createEye: unsupported element type");
     }
     return out;
 }
 
-Value Value::diagCol(keel::Allocator *alloc) const
+Value diagCol(const Value &v, keel::Allocator *alloc)
 {
-    const Dims &d = dims();
+    const Dims &d = v.dims();
     if (d.ndim() > 2)
-        throw numkit::Error("Value::diagCol: input must be 2-D");
-    const ValueType vt = type();
+        throw numkit::Error("diagCol: input must be 2-D");
+    const ValueType vt = v.type();
     const keel::usize es = elementSize(vt);
     if (es == 0u)
-        throw numkit::Error("Value::diagCol: unsupported element type");
+        throw numkit::Error("diagCol: unsupported element type");
     const keel::usize m = d.rows();
     const keel::usize n = d.cols();
     const keel::usize k = keel::min(m, n);
-    if (m == 0u && n == 0u) return like(*this, alloc);
-    if (k == 0u) return matrix(0u, 1u, vt, alloc);
+    if (m == 0u && n == 0u) return Value::like(v, alloc);
+    if (k == 0u) return Value::matrix(0u, 1u, vt, alloc);
     if (k == 1u) {
-        if (vt == ValueType::DOUBLE) return scalar(doubleData()[0], alloc);
-        if (vt == ValueType::LOGICAL) return logicalScalar(logicalData()[0] != 0u, alloc);
+        if (vt == ValueType::DOUBLE) return Value::scalar(v.doubleData()[0], alloc);
+        if (vt == ValueType::LOGICAL) return Value::logicalScalar(v.logicalData()[0] != 0u, alloc);
     }
-    Value out = matrixUninit(k, 1u, vt, alloc);
-    const auto *src = static_cast<const keel::u8 *>(rawData());
+    Value out = Value::matrixUninit(k, 1u, vt, alloc);
+    const auto *src = static_cast<const keel::u8 *>(v.rawData());
     auto *dst = static_cast<keel::u8 *>(out.rawDataMut());
     for (keel::usize i = 0u; i < k; ++i)
         keel::mem_copy(dst + i * es, src + (i + i * m) * es, es);
     return out;
 }
 
-Value Value::sliceCols(keel::usize firstCol, keel::usize numCols, keel::Allocator *alloc) const
+Value sliceCols(const Value &v, keel::usize firstCol, keel::usize numCols, keel::Allocator *alloc)
 {
-    const Dims &d = dims();
+    const Dims &d = v.dims();
     if (d.ndim() > 2)
-        throw numkit::Error("Value::sliceCols: input must be 2-D");
-    const ValueType vt = type();
+        throw numkit::Error("sliceCols: input must be 2-D");
+    const ValueType vt = v.type();
     const keel::usize es = elementSize(vt);
     if (es == 0u)
-        throw numkit::Error("Value::sliceCols: unsupported element type");
+        throw numkit::Error("sliceCols: unsupported element type");
     const keel::usize m = d.rows();
     const keel::usize n = d.cols();
     if (firstCol > n || numCols > n - firstCol)
-        throw numkit::Error("Value::sliceCols: column range out of bounds");
-    if (m == 0u || numCols == 0u) return matrix(m, numCols, vt, alloc);
+        throw numkit::Error("sliceCols: column range out of bounds");
+    if (m == 0u || numCols == 0u) return Value::matrix(m, numCols, vt, alloc);
     if (m == 1u && numCols == 1u) {
-        if (vt == ValueType::DOUBLE) return scalar(doubleData()[firstCol], alloc);
-        if (vt == ValueType::LOGICAL) return logicalScalar(logicalData()[firstCol] != 0u, alloc);
+        if (vt == ValueType::DOUBLE) return Value::scalar(v.doubleData()[firstCol], alloc);
+        if (vt == ValueType::LOGICAL) return Value::logicalScalar(v.logicalData()[firstCol] != 0u, alloc);
     }
-    Value out = matrixUninit(m, numCols, vt, alloc);
-    const auto *src = static_cast<const keel::u8 *>(rawData());
+    Value out = Value::matrixUninit(m, numCols, vt, alloc);
+    const auto *src = static_cast<const keel::u8 *>(v.rawData());
     keel::mem_copy(out.rawDataMut(), src + firstCol * m * es, m * numCols * es);
     return out;
 }
 
-Value Value::sliceBlock(keel::usize rows, keel::usize cols, keel::Allocator *alloc) const
+Value sliceBlock(const Value &v, keel::usize rows, keel::usize cols, keel::Allocator *alloc)
 {
-    const Dims &d = dims();
+    const Dims &d = v.dims();
     if (d.ndim() > 2)
-        throw numkit::Error("Value::sliceBlock: input must be 2-D");
-    const ValueType vt = type();
+        throw numkit::Error("sliceBlock: input must be 2-D");
+    const ValueType vt = v.type();
     const keel::usize es = elementSize(vt);
     if (es == 0u)
-        throw numkit::Error("Value::sliceBlock: unsupported element type");
+        throw numkit::Error("sliceBlock: unsupported element type");
     const keel::usize m = d.rows();
     const keel::usize n = d.cols();
     if (rows > m || cols > n)
-        throw numkit::Error("Value::sliceBlock: block size out of bounds");
-    if (rows == m && cols == n) return *this;
-    if (rows == m) return sliceCols(0u, cols, alloc);
-    if (rows == 0u || cols == 0u) return matrix(rows, cols, vt, alloc);
+        throw numkit::Error("sliceBlock: block size out of bounds");
+    if (rows == m && cols == n) return v;
+    if (rows == m) return sliceCols(v, 0u, cols, alloc);
+    if (rows == 0u || cols == 0u) return Value::matrix(rows, cols, vt, alloc);
     if (rows == 1u && cols == 1u) {
-        if (vt == ValueType::DOUBLE) return scalar(doubleData()[0], alloc);
-        if (vt == ValueType::LOGICAL) return logicalScalar(logicalData()[0] != 0u, alloc);
+        if (vt == ValueType::DOUBLE) return Value::scalar(v.doubleData()[0], alloc);
+        if (vt == ValueType::LOGICAL) return Value::logicalScalar(v.logicalData()[0] != 0u, alloc);
     }
-    Value out = matrixUninit(rows, cols, vt, alloc);
-    const auto *src = static_cast<const keel::u8 *>(rawData());
+    Value out = Value::matrixUninit(rows, cols, vt, alloc);
+    const auto *src = static_cast<const keel::u8 *>(v.rawData());
     auto *dst = static_cast<keel::u8 *>(out.rawDataMut());
     for (keel::usize c = 0u; c < cols; ++c)
         keel::mem_copy(dst + c * rows * es, src + c * m * es, rows * es);
     return out;
 }
 
-Value Value::convertSaturateRound(const Value &src, ValueType targetType, keel::Allocator *alloc)
+Value convertSaturateRound(const Value &src, ValueType targetType, keel::Allocator *alloc)
 {
     keel::ArenaTemp scratch = keel::get_scratch(alloc);
     return fromBuffer(src.dims(), src.viewDouble(scratch), targetType, alloc);
 }
 
-Value Value::fromPerm0(keel::ArrayRef<keel::usize> perm, bool asMatrix,
-                       bool singleMatrix, keel::Allocator *alloc)
+Value fromPerm0(keel::ArrayRef<keel::usize> perm, bool asMatrix,
+                bool singleMatrix, keel::Allocator *alloc)
 {
     if (!asMatrix)
         return fromIndices0Based(perm, /*asRow=*/true, alloc);
     const keel::usize n = perm.size();
     const ValueType vt = singleMatrix ? ValueType::SINGLE : ValueType::DOUBLE;
-    if (n == 0u) return matrix(0u, 0u, vt, alloc);
+    if (n == 0u) return Value::matrix(0u, 0u, vt, alloc);
     if (n == 1u && perm[0] == 0u) {
-        return eye(1u, 1u, vt, alloc);
+        return createEye(1u, 1u, vt, alloc);
     }
-    Value P = matrix(n, n, vt, alloc);
+    Value P = Value::matrix(n, n, vt, alloc);
     if (singleMatrix) {
         keel::f32 *pd = P.singleDataMut();
         for (keel::usize k = 0u; k < n; ++k) {
@@ -331,32 +332,32 @@ Value Value::fromPerm0(keel::ArrayRef<keel::usize> perm, bool asMatrix,
     return P;
 }
 
-Value Value::permMatrixToRowVec1(keel::Allocator *alloc) const
+Value permMatrixToRowVec1(const Value &v, keel::Allocator *alloc)
 {
-    const Dims &d = dims();
+    const Dims &d = v.dims();
     if (d.ndim() > 2 || d.rows() != d.cols())
-        throw numkit::Error("Value::permMatrixToRowVec1: input must be a square 2-D matrix");
+        throw numkit::Error("permMatrixToRowVec1: input must be a square 2-D matrix");
     const keel::usize n = d.rows();
-    if (n == 0u) return matrix(1u, 0u, ValueType::DOUBLE, alloc);
+    if (n == 0u) return Value::matrix(1u, 0u, ValueType::DOUBLE, alloc);
     keel::ArenaTemp scratch = keel::get_scratch(alloc);
-    const keel::ArrayRef<keel::f64> pv = viewDouble(scratch);
-    Value p = matrix(1u, n, ValueType::DOUBLE, alloc);
+    const keel::ArrayRef<keel::f64> pv = v.viewDouble(scratch);
+    Value p = Value::matrix(1u, n, ValueType::DOUBLE, alloc);
     keel::f64 *out = p.doubleDataMut();
     for (keel::usize i = 0u; i < n; ++i) {
         keel::usize col = 0u;
         keel::f64 best = -1.0;
         for (keel::usize j = 0u; j < n; ++j) {
-            const keel::f64 v = pv[j * n + i];
-            if (v > best) { best = v; col = j; }
+            const keel::f64 val = pv[j * n + i];
+            if (val > best) { best = val; col = j; }
         }
         out[i] = keel::as<keel::f64>(col + 1u);
     }
     return p;
 }
 
-Value Value::unwrapSingletonCells() const
+Value unwrapSingletonCells(const Value &v)
 {
-    Value u = *this;
+    Value u = v;
     while (u.isCell() && u.numel() == 1u) {
         Value inner = u.cellAt(0u);
         u = keel::move(inner);
@@ -364,10 +365,10 @@ Value Value::unwrapSingletonCells() const
     return u;
 }
 
-Value Value::cellFromGrid(keel::usize rows, keel::usize cols, keel::Allocator *alloc,
-                          keel::FunctionRef<Value(keel::usize r, keel::usize c)> fn)
+Value cellFromGrid(keel::usize rows, keel::usize cols, keel::Allocator *alloc,
+                   keel::FunctionRef<Value(keel::usize r, keel::usize c)> fn)
 {
-    Value out = cell(rows, cols, alloc);
+    Value out = Value::cell(rows, cols, alloc);
     for (keel::usize c = 0u; c < cols; ++c) {
         for (keel::usize r = 0u; r < rows; ++r) {
             out.cellAt(c * rows + r) = fn(r, c);
@@ -376,50 +377,50 @@ Value Value::cellFromGrid(keel::usize rows, keel::usize cols, keel::Allocator *a
     return out;
 }
 
-void Value::forEachCell(keel::FunctionRef<void(keel::usize idx, const Value &elem)> fn) const
+void forEachCell(const Value &v, keel::FunctionRef<void(keel::usize idx, const Value &elem)> fn)
 {
-    if (!isCell())
-        throw numkit::Error("Value::forEachCell: expected a cell array");
-    const keel::usize n = numel();
+    if (!v.isCell())
+        throw numkit::Error("forEachCell: expected a cell array");
+    const keel::usize n = v.numel();
     for (keel::usize i = 0u; i < n; ++i)
-        fn(i, cellAt(i));
+        fn(i, v.cellAt(i));
 }
 
-void Value::fillOutputs(keel::MutArrayRef<Value> outs, keel::usize count,
-                        keel::FunctionRef<Value(keel::usize idx)> fn)
+void fillOutputs(keel::MutArrayRef<Value> outs, keel::usize count,
+                 keel::FunctionRef<Value(keel::usize idx)> fn)
 {
     const keel::usize n = keel::min(outs.size(), count);
     for (keel::usize i = 0u; i < n; ++i)
         outs[i] = fn(i);
 }
 
-Value Value::indexRows(const keel::usize *rowIds, keel::usize rowCount, keel::Allocator *alloc) const
+Value indexRows(const Value &v, const keel::usize *rowIds, keel::usize rowCount, keel::Allocator *alloc)
 {
-    const keel::usize cols = dims().cols();
-    if (cols == 0u) return matrix(rowCount, 0u, type(), alloc);
+    const keel::usize cols = v.dims().cols();
+    if (cols == 0u) return Value::matrix(rowCount, 0u, v.type(), alloc);
     keel::ArenaTemp scratch = keel::get_scratch(alloc);
     auto allCols = scratch.alloc_slice<keel::usize>(cols);
     for (keel::usize c = 0u; c < cols; ++c) allCols[c] = c;
-    return indexGet2D(rowIds, rowCount, allCols.data(), cols, alloc);
+    return indexGet2D(v, rowIds, rowCount, allCols.data(), cols, alloc);
 }
 
-Value Value::indexCols(const keel::usize *colIds, keel::usize colCount, keel::Allocator *alloc) const
+Value indexCols(const Value &v, const keel::usize *colIds, keel::usize colCount, keel::Allocator *alloc)
 {
-    const keel::usize rows = dims().rows();
-    if (rows == 0u) return matrix(0u, colCount, type(), alloc);
+    const keel::usize rows = v.dims().rows();
+    if (rows == 0u) return Value::matrix(0u, colCount, v.type(), alloc);
     keel::ArenaTemp scratch = keel::get_scratch(alloc);
     auto allRows = scratch.alloc_slice<keel::usize>(rows);
     for (keel::usize r = 0u; r < rows; ++r) allRows[r] = r;
-    return indexGet2D(allRows.data(), rows, colIds, colCount, alloc);
+    return indexGet2D(v, allRows.data(), rows, colIds, colCount, alloc);
 }
 
-void Value::fillDimsOutputs(keel::ArrayRef<keel::usize> dims, keel::usize nargout,
-                            keel::MutArrayRef<Value> outs, keel::Allocator *alloc)
+void fillDimsOutputs(keel::ArrayRef<keel::usize> dims, keel::usize nargout,
+                     keel::MutArrayRef<Value> outs, keel::Allocator *alloc)
 {
     const keel::usize k = keel::min(nargout, outs.size());
     for (keel::usize i = 0u; i < k; ++i) {
         const keel::usize d = (i < dims.size()) ? dims[i] : 1u;
-        outs[i] = scalar(keel::as<keel::f64>(d), alloc);
+        outs[i] = Value::scalar(keel::as<keel::f64>(d), alloc);
     }
 }
 
@@ -469,7 +470,7 @@ void Value::copyAsDouble(keel::f64 *dst) const
         return;
     }
     default:
-        for (keel::usize i = 0u; i < n; ++i) dst[i] = elemAsDouble(i);
+        for (keel::usize i = 0u; i < n; ++i) dst[i] = elemAsDouble(*this, i);
         return;
     }
 }

@@ -14,6 +14,7 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/subscripts.hpp>
 #include <numkit/value/value.hpp>
 
 namespace numkit::argcheck {
@@ -496,8 +497,8 @@ struct OptPair : OptCommon<OptPair> {
                              fn, argPos, this->name_, detail::dimsStr(val)),
                          fn, makeTag(fn, keel::format_small<64>("{}InvalidShape", this->name_), this->tag_));
         }
-        const keel::f64 a = val.elemAsDouble(0u);
-        const keel::f64 b = val.elemAsDouble(1u);
+        const keel::f64 a = elemAsDouble(val, 0u);
+        const keel::f64 b = elemAsDouble(val, 1u);
         if (requireFinite && (!keel::is_finite(a) || !keel::is_finite(b))) {
             detail::fail(keel::format_small<192>(
                              "{}: input {} ({}) elements must be finite (got [{}, {}]).",

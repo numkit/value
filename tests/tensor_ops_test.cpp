@@ -3,6 +3,8 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/sparse_ops.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace {
 
@@ -71,7 +73,7 @@ TEST(TensorOpsTest, ShapePermuteCatAndSub2Ind)
     EXPECT_EQ(h.dims().cols(), 2u);
 
     const keel::f64 sizRaw[2] = {2.0, 3.0};
-    numkit::Value siz = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(sizRaw, 2u), mr);
+    numkit::Value siz = numkit::fromRow(keel::ArrayRef<keel::f64>(sizRaw, 2u), mr);
     numkit::Value subs[2] = {
         numkit::Value::scalar(2.0, mr),
         numkit::Value::scalar(3.0, mr)
@@ -103,7 +105,7 @@ TEST(TensorOpsTest, FlipRotRepmatPadResize)
     EXPECT_EQ(rep.dims().cols(), 4u);
 
     const keel::f64 vecRaw[3] = {10.0, 20.0, 30.0};
-    numkit::Value vec = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(vecRaw, 3u), mr);
+    numkit::Value vec = numkit::fromRow(keel::ArrayRef<keel::f64>(vecRaw, 3u), mr);
     numkit::Value pad = numkit::paddata(vec, 5u, 2, "right", -1.0, mr);
     EXPECT_EQ(pad.dims().cols(), 5u);
     EXPECT_DOUBLE_EQ(pad.doubleData()[4], -1.0);
@@ -112,7 +114,7 @@ TEST(TensorOpsTest, FlipRotRepmatPadResize)
     EXPECT_EQ(trm.dims().cols(), 2u);
     EXPECT_DOUBLE_EQ(trm.doubleData()[1], 20.0);
 
-    numkit::Value colVec = numkit::Value::fromCol(keel::ArrayRef<keel::f64>(vecRaw, 3u), mr);
+    numkit::Value colVec = numkit::fromCol(keel::ArrayRef<keel::f64>(vecRaw, 3u), mr);
     numkit::Value h = numkit::head(colVec, 2u, mr);
     EXPECT_EQ(h.dims().rows(), 2u);
     EXPECT_EQ(h.dims().cols(), 1u);
@@ -122,7 +124,7 @@ TEST(TensorOpsTest, SortFindAndSparse)
 {
     keel::Allocator *mr = keel::default_allocator();
     const keel::f64 vecRaw[4] = {3.0, 1.0, 4.0, 2.0};
-    numkit::Value vec = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(vecRaw, 4u), mr);
+    numkit::Value vec = numkit::fromRow(keel::ArrayRef<keel::f64>(vecRaw, 4u), mr);
     auto [sv, si] = numkit::sort(vec, 2, false, numkit::NanPlace::Auto, mr);
     EXPECT_DOUBLE_EQ(sv.doubleData()[0], 1.0);
     EXPECT_DOUBLE_EQ(si.doubleData()[0], 2.0);
@@ -130,13 +132,13 @@ TEST(TensorOpsTest, SortFindAndSparse)
 
     const keel::f64 colRaw[3] = {5.0, 9.0, 2.0};
     auto [tk, tki] = numkit::topkrows(
-        numkit::Value::fromCol(keel::ArrayRef<keel::f64>(colRaw, 3u), mr), 2u, {}, {}, mr);
+        numkit::fromCol(keel::ArrayRef<keel::f64>(colRaw, 3u), mr), 2u, {}, {}, mr);
     EXPECT_EQ(tk.dims().rows(), 2u);
     EXPECT_DOUBLE_EQ(tk.doubleData()[0], 9.0);
     EXPECT_DOUBLE_EQ(tki.doubleData()[0], 2.0);
 
     const keel::f64 nzRaw[4] = {0.0, 5.0, 0.0, 7.0};
-    numkit::Value nzVec = numkit::Value::fromRow(keel::ArrayRef<keel::f64>(nzRaw, 4u), mr);
+    numkit::Value nzVec = numkit::fromRow(keel::ArrayRef<keel::f64>(nzRaw, 4u), mr);
     EXPECT_DOUBLE_EQ(numkit::nnz(nzVec, mr).toScalar(), 2.0);
     numkit::Value fi = numkit::find(nzVec, mr);
     EXPECT_EQ(fi.numel(), 2u);
@@ -157,13 +159,13 @@ TEST(TensorOpsTest, SortFindAndSparse)
     const keel::f64 jj[2] = {1.0, 2.0};
     const keel::f64 vv[2] = {5.0, 7.0};
     numkit::Value tripArgs[3] = {
-        numkit::Value::fromRow(keel::ArrayRef<keel::f64>(ii, 2u), mr),
-        numkit::Value::fromRow(keel::ArrayRef<keel::f64>(jj, 2u), mr),
-        numkit::Value::fromRow(keel::ArrayRef<keel::f64>(vv, 2u), mr)
+        numkit::fromRow(keel::ArrayRef<keel::f64>(ii, 2u), mr),
+        numkit::fromRow(keel::ArrayRef<keel::f64>(jj, 2u), mr),
+        numkit::fromRow(keel::ArrayRef<keel::f64>(vv, 2u), mr)
     };
     numkit::Value sp2 = numkit::sparse(tripArgs, mr);
     EXPECT_TRUE(sp2.isSparse());
-    EXPECT_EQ(sp2.sparseNnz(), 2u);
+    EXPECT_EQ(numkit::sparseNnz(sp2), 2u);
     EXPECT_EQ(sp2.dims().rows(), 2u);
     EXPECT_EQ(sp2.dims().cols(), 2u);
     numkit::Value sp2Full = numkit::full(sp2, mr);

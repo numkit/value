@@ -84,7 +84,7 @@ Value elementwiseTyped(const Value &a, const Value &b, ValueType targetType, Op 
             keel::unused(hold);
             return v.viewSingle(scratch).data();
         } else {
-            hold = Value::convertSaturateRound(v, targetType, scratch.allocator());
+            hold = convertSaturateRound(v, targetType, scratch.allocator());
             return hold.data<T>();
         }
     };

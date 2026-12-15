@@ -5,26 +5,26 @@ namespace numkit {
 
 // Shape rule: column vector source → column result; otherwise → row result.
 // CELL: always returns sub-cell (even for count==1), matching MATLAB c(i) semantics.
-Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Allocator *mr) const
+Value indexGet(const Value &self, const keel::usize *indices, keel::usize count, keel::Allocator *mr)
 {
-    if (isSparse())
-        return sparseIndexGet1D(*this, indices, count, Dims(), mr);
+    if (self.isSparse())
+        return sparseIndexGet1D(self, indices, count, Dims(), mr);
     // For non-CELL scalar result, return a scalar value (narrow a complex
     // element whose imaginary part is zero — MATLAB: isreal(z(k)) per element).
-    if (count == 1 && type() != ValueType::CELL)
-        return narrowComplex(elemAt(indices[0], mr), mr);
+    if (count == 1 && self.type() != ValueType::CELL)
+        return narrowComplex(elemAt(self, indices[0], mr), mr);
 
     // Shape: column vector source → column result
-    bool colResult = (dims().cols() == 1 && dims().rows() > 1);
+    bool colResult = (self.dims().cols() == 1 && self.dims().rows() > 1);
     keel::usize rr = colResult ? count : 1;
     keel::usize cc = colResult ? 1 : count;
 
-    ValueType t = type();
+    ValueType t = self.type();
     switch (t) {
     case ValueType::DOUBLE: {
         auto result = Value::matrixUninit(rr, cc, ValueType::DOUBLE, mr);
         keel::f64 *dst = result.doubleDataMut();
-        const keel::f64 *src = doubleData();
+        const keel::f64 *src = self.doubleData();
         for (keel::usize i = 0; i < count; ++i)
             dst[i] = src[indices[i]];
         return result;
@@ -33,7 +33,7 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
     case ValueType::COMPLEX_SINGLE: {
         auto result = Value::matrixUninit(rr, cc, t, mr);
         const keel::usize es = elementSize(t);
-        const char *src = static_cast<const char *>(rawData());
+        const char *src = static_cast<const char *>(self.rawData());
         char *dst = static_cast<char *>(result.rawDataMut());
         for (keel::usize i = 0; i < count; ++i)
             keel::mem_copy(dst + i * es, src + indices[i] * es, es);
@@ -42,7 +42,7 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
     case ValueType::LOGICAL: {
         auto result = Value::matrixUninit(rr, cc, ValueType::LOGICAL, mr);
         keel::u8 *dst = result.logicalDataMut();
-        const keel::u8 *src = logicalData();
+        const keel::u8 *src = self.logicalData();
         for (keel::usize i = 0; i < count; ++i)
             dst[i] = src[indices[i]];
         return result;
@@ -51,7 +51,7 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
         auto result = Value::matrixUninit(1, count, ValueType::CHAR, mr);
         if (count > 0) {
             char *dst = result.charDataMut();
-            const char *src = charData();
+            const char *src = self.charData();
             for (keel::usize i = 0; i < count; ++i)
                 dst[i] = src[indices[i]];
         }
@@ -60,31 +60,31 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
     case ValueType::CELL: {
         auto result = Value::cell(rr, cc, mr);
         for (keel::usize i = 0; i < count; ++i)
-            result.cellAt(i) = cellAt(indices[i]);
+            result.cellAt(i) = self.cellAt(indices[i]);
         return result;
     }
     case ValueType::OBJECT:
         // Object-array slice: gather selected states into the result shape.
-        return objectGather(indices, Dims(rr, cc), mr);
+        return self.objectGather(indices, Dims(rr, cc), mr);
     case ValueType::STRING: {
         // String-array slice: copy strings at the requested indices
         // into a fresh string array of the result shape. See BUGS.md #7.
         auto result = Value::stringArray(rr, cc, mr);
         for (keel::usize i = 0; i < count; ++i)
-            result.copyStringSlot(i, *this, indices[i]);
+            result.copyStringSlot(i, self, indices[i]);
         return result;
     }
     case ValueType::STRUCT: {
         auto result = Value::structArray(rr, cc, mr);
-        if (!heap_->structs().fieldOrder.empty()) {
-            result.heap_->structs().fieldOrder = heap_->structs().fieldOrder.clone(result.heap_->alloc);
+        if (!ValueInternalAccess::heap(self)->structs().fieldOrder.empty()) {
+            ValueInternalAccess::heap(result)->structs().fieldOrder = ValueInternalAccess::heap(self)->structs().fieldOrder.clone(ValueInternalAccess::heap(result)->alloc);
         } else {
-            auto fnms = fieldNamesInOrder();
-            result.heap_->structs().fieldOrder = fnms.clone(result.heap_->alloc);
+            auto fnms = self.fieldNamesInOrder();
+            ValueInternalAccess::heap(result)->structs().fieldOrder = fnms.clone(ValueInternalAccess::heap(result)->alloc);
         }
         for (keel::usize i = 0; i < count; ++i) {
-            const auto &src = heap_->structs().elems[indices[i]];
-            result.heap_->structs().elems[i] = src.clone(result.heap_->alloc);
+            const auto &src = ValueInternalAccess::heap(self)->structs().elems[indices[i]];
+            ValueInternalAccess::heap(result)->structs().elems[i] = src.clone(ValueInternalAccess::heap(result)->alloc);
         }
         return result;
     }
@@ -94,7 +94,7 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
     case ValueType::SINGLE: {
         keel::usize es = elementSize(t);
         auto result = Value::matrix(rr, cc, t, mr);
-        const char *src = static_cast<const char *>(rawData());
+        const char *src = static_cast<const char *>(self.rawData());
         char *dst = static_cast<char *>(result.rawDataMut());
         for (keel::usize i = 0; i < count; ++i)
             keel::mem_copy(dst + i * es, src + indices[i] * es, es);
@@ -109,45 +109,45 @@ Value Value::indexGet(const keel::usize *indices, keel::usize count, keel::Alloc
 
 // Direct 1D/N-D gather with DOUBLE index array: avoids temporary Array<usize>,
 // avoids redundant mem_zero, and allocates the final MATLAB shape directly.
-Value Value::indexGetByDouble(const Value &idx, keel::Allocator *mr) const
+Value indexGetByDouble(const Value &self, const Value &idx, keel::Allocator *mr)
 {
-    if (isSparse()) {
+    if (self.isSparse()) {
         const keel::usize count = idx.numel();
         const keel::f64 *ixd = idx.doubleData();
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         auto ids = scratch.alloc_slice<keel::usize>(count);
         for (keel::usize i = 0u; i < count; ++i)
-            ids[i] = Value::checkedScalarIndex(ixd[i]);
-        const bool mvIsNonScalarVec = !dims().is3D() && dims().ndim() == 2
-            && ((dims().rows() == 1 && dims().cols() > 1)
-                || (dims().cols() == 1 && dims().rows() > 1));
+            ids[i] = checkedScalarIndex(ixd[i]);
+        const bool mvIsNonScalarVec = !self.dims().is3D() && self.dims().ndim() == 2
+            && ((self.dims().rows() == 1 && self.dims().cols() > 1)
+                || (self.dims().cols() == 1 && self.dims().rows() > 1));
         const bool ixIsVec = !idx.dims().is3D() && idx.dims().ndim() == 2
             && (idx.dims().rows() == 1 || idx.dims().cols() == 1);
         Dims shape = (!mvIsNonScalarVec || !ixIsVec)
             ? idx.dims()
-            : Dims((dims().cols() == 1 && dims().rows() > 1) ? count : 1u,
-                   (dims().cols() == 1 && dims().rows() > 1) ? 1u : count);
-        return sparseIndexGet1D(*this, ids.data(), count, shape, mr);
+            : Dims((self.dims().cols() == 1 && self.dims().rows() > 1) ? count : 1u,
+                   (self.dims().cols() == 1 && self.dims().rows() > 1) ? 1u : count);
+        return sparseIndexGet1D(self, ids.data(), count, shape, mr);
     }
     const keel::usize count = idx.numel();
-    const bool mvIsNonScalarVec = !dims().is3D() && dims().ndim() == 2
-        && ((dims().rows() == 1 && dims().cols() > 1)
-            || (dims().cols() == 1 && dims().rows() > 1));
+    const bool mvIsNonScalarVec = !self.dims().is3D() && self.dims().ndim() == 2
+        && ((self.dims().rows() == 1 && self.dims().cols() > 1)
+            || (self.dims().cols() == 1 && self.dims().rows() > 1));
     const bool ixIsVec = !idx.dims().is3D() && idx.dims().ndim() == 2
         && (idx.dims().rows() == 1 || idx.dims().cols() == 1);
 
     auto allocOut = [&](ValueType vt) -> Value {
         if (!mvIsNonScalarVec || !ixIsVec)
             return Value::forDimsUninit(idx.dims(), vt, mr);
-        const bool colResult = (dims().cols() == 1 && dims().rows() > 1);
+        const bool colResult = (self.dims().cols() == 1 && self.dims().rows() > 1);
         return Value::matrixUninit(colResult ? count : 1u, colResult ? 1u : count, vt, mr);
     };
 
     const keel::f64 *ixd    = idx.doubleData();
-    const keel::usize limit = numel();
+    const keel::usize limit = self.numel();
     const keel::f64 limit_d = keel::as<keel::f64>(limit);
     auto checkSlow = [limit](keel::f64 v) -> keel::usize {
-        keel::usize ii = Value::checkedScalarIndex(v);
+        keel::usize ii = checkedScalarIndex(v);
         if (ii >= limit)
             throw numkit::Error("Index exceeds array dimensions");
         return ii;
@@ -198,23 +198,23 @@ Value Value::indexGetByDouble(const Value &idx, keel::Allocator *mr) const
         }
     };
 
-    if (type() == ValueType::DOUBLE) {
+    if (self.type() == ValueType::DOUBLE) {
         Value result = allocOut(ValueType::DOUBLE);
-        const keel::f64 *src = doubleData();
+        const keel::f64 *src = self.doubleData();
         keel::f64 *dst       = result.doubleDataMut();
         gatherRealSpan(dst, src, 0u, count);
         return result;
     }
-    if (type() == ValueType::SINGLE) {
+    if (self.type() == ValueType::SINGLE) {
         Value result = allocOut(ValueType::SINGLE);
-        const keel::f32 *src = singleData();
+        const keel::f32 *src = self.singleData();
         keel::f32 *dst       = result.singleDataMut();
         gatherRealSpan(dst, src, 0u, count);
         return result;
     }
-    if (type() == ValueType::LOGICAL) {
+    if (self.type() == ValueType::LOGICAL) {
         Value result = allocOut(ValueType::LOGICAL);
-        const keel::u8 *src = logicalData();
+        const keel::u8 *src = self.logicalData();
         keel::u8 *dst       = result.logicalDataMut();
         gatherRealSpan(dst, src, 0u, count);
         return result;
@@ -222,7 +222,7 @@ Value Value::indexGetByDouble(const Value &idx, keel::Allocator *mr) const
 
     auto runComplex1D = [&]<class C, class RealT, ValueType ComplexVT, ValueType RealVT>() -> Value {
         Value result = allocOut(ComplexVT);
-        const C *src = data<C>();
+        const C *src = self.data<C>();
         C *dst       = result.dataMut<C>();
         bool anyImag = false;
         keel::usize i = 0u;
@@ -268,66 +268,66 @@ Value Value::indexGetByDouble(const Value &idx, keel::Allocator *mr) const
         for (keel::usize k = 0u; k < count; ++k) o[k] = dst[k].real();
         return realRes;
     };
-    if (type() == ValueType::COMPLEX_SINGLE)
+    if (self.type() == ValueType::COMPLEX_SINGLE)
         return runComplex1D.template operator()<keel::c32, keel::f32, ValueType::COMPLEX_SINGLE, ValueType::SINGLE>();
     return runComplex1D.template operator()<keel::c64, keel::f64, ValueType::COMPLEX, ValueType::DOUBLE>();
 }
 
 // 2D slice: extract sub-matrix at given row/col indices (nullptr = full 0..n-1).
-Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
+Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows,
                           const keel::usize *colIdx, keel::usize ncols,
-                          keel::Allocator *mr) const
+                          keel::Allocator *mr)
 {
-    if (isSparse())
-        return sparseIndexGet2D(*this, rowIdx, nrows, colIdx, ncols, mr);
+    if (self.isSparse())
+        return sparseIndexGet2D(self, rowIdx, nrows, colIdx, ncols, mr);
     // Scalar shortcut for non-CELL types
-    if (nrows == 1 && ncols == 1 && type() != ValueType::CELL) {
-        keel::usize idx = dims().sub2ind(subIdx(rowIdx, 0), subIdx(colIdx, 0));
-        return narrowComplex(elemAt(idx, mr), mr);
+    if (nrows == 1 && ncols == 1 && self.type() != ValueType::CELL) {
+        keel::usize idx = self.dims().sub2ind(subIdx(rowIdx, 0), subIdx(colIdx, 0));
+        return narrowComplex(elemAt(self, idx, mr), mr);
     }
 
-    ValueType t = type();
+    ValueType t = self.type();
 
     if (t == ValueType::CELL) {
-        auto &d = dims();
+        auto &d = self.dims();
         auto result = Value::cell(nrows, ncols, mr);
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
-                result.cellAt(c * nrows + r) = cellAt(d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
+                result.cellAt(c * nrows + r) = self.cellAt(d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
         return result;
     }
     if (t == ValueType::STRING) {
-        auto &d = dims();
+        auto &d = self.dims();
         auto result = Value::stringArray(nrows, ncols, mr);
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
-                result.copyStringSlot(c * nrows + r, *this, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
+                result.copyStringSlot(c * nrows + r, self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
         return result;
     }
     if (t == ValueType::STRUCT) {
-        auto &d = dims();
+        auto &d = self.dims();
         auto result = Value::structArray(nrows, ncols, mr);
-        if (!heap_->structs().fieldOrder.empty()) {
-            result.heap_->structs().fieldOrder = heap_->structs().fieldOrder.clone(result.heap_->alloc);
+        if (!ValueInternalAccess::heap(self)->structs().fieldOrder.empty()) {
+            ValueInternalAccess::heap(result)->structs().fieldOrder = ValueInternalAccess::heap(self)->structs().fieldOrder.clone(ValueInternalAccess::heap(result)->alloc);
         } else {
-            auto fnms = fieldNamesInOrder();
-            result.heap_->structs().fieldOrder = fnms.clone(result.heap_->alloc);
+            auto fnms = self.fieldNamesInOrder();
+            ValueInternalAccess::heap(result)->structs().fieldOrder = fnms.clone(ValueInternalAccess::heap(result)->alloc);
         }
         for (keel::usize c = 0; c < ncols; ++c) {
             for (keel::usize r = 0; r < nrows; ++r) {
-                const auto &src = heap_->structs().elems[d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c))];
-                result.heap_->structs().elems[c * nrows + r] = src.clone(result.heap_->alloc);
+                const auto &src = ValueInternalAccess::heap(self)->structs().elems[d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c))];
+                ValueInternalAccess::heap(result)->structs().elems[c * nrows + r] = src.clone(ValueInternalAccess::heap(result)->alloc);
             }
         }
         return result;
     }
     if (t == ValueType::OBJECT) {
-        auto &d = dims();
+        auto &d = self.dims();
         keel::SmallArray<keel::usize, 32> src(nrows * ncols, mr ? mr : keel::default_allocator());
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
                 src[c * nrows + r] = d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c));
-        return objectGather(src.data(), Dims(nrows, ncols), mr);
+        return self.objectGather(src.data(), Dims(nrows, ncols), mr);
     }
 
     keel::usize es = elementSize(t);
@@ -335,7 +335,7 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
         throw numkit::Error(
             keel::format_small<96>("indexGet2D not supported for type '{}'", mtypeName(t)).c_str());
 
-    auto &d = dims();
+    auto &d = self.dims();
     const keel::usize srcRows = d.rows();
     if (nrows == 0 || ncols == 0)
         return Value::matrixUninit(nrows, ncols, t, mr);
@@ -343,12 +343,12 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
     // Zero-copy COW slice view when selecting contiguous full-height columns `A(:, c0:c1)`!
     if (rowIdx == nullptr && nrows == srcRows && isContiguousSubscript(colIdx, ncols)) {
         const keel::usize c0 = colIdx ? colIdx[0] : 0u;
-        return makeSliceView(Dims(nrows, ncols), c0 * srcRows, mr);
+        return makeSliceView(self, Dims(nrows, ncols), c0 * srcRows, mr);
     }
 
     auto result = Value::matrixUninit(nrows, ncols, t, mr);
 
-    const char *src = static_cast<const char *>(rawData());
+    const char *src = static_cast<const char *>(self.rawData());
     char *dst = static_cast<char *>(result.rawDataMut());
 
     // Non-contiguous column gather when all rows are selected
@@ -399,7 +399,7 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
 
     // Typed double fast path (avoids per-element memcpy call overhead)
     if (t == ValueType::DOUBLE) {
-        const keel::f64 *s = doubleData();
+        const keel::f64 *s = self.doubleData();
         keel::f64 *out = result.doubleDataMut();
         if (nrows == 1 && colIdx == nullptr) {
             const keel::usize r0 = subIdx(rowIdx, 0);
@@ -429,7 +429,7 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
     }
     if (t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE) {
         auto copyCx2D = [&]<class C, class RealT>() -> Value {
-            const C *s = data<C>();
+            const C *s = self.data<C>();
             C *out = result.dataMut<C>();
             bool anyImag = false;
             for (keel::usize c = 0; c < ncols; ++c) {
@@ -458,18 +458,18 @@ Value Value::indexGet2D(const keel::usize *rowIdx, keel::usize nrows,
 }
 
 // 3D slice: extract sub-array at given row/col/page indices (nullptr = full 0..n-1).
-Value Value::indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
+Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows,
                           const keel::usize *colIdx, keel::usize ncols,
                           const keel::usize *pageIdx, keel::usize npages,
-                          keel::Allocator *mr) const
+                          keel::Allocator *mr)
 {
     // Scalar shortcut for non-CELL types
-    if (nrows == 1 && ncols == 1 && npages == 1 && type() != ValueType::CELL) {
-        keel::usize idx = dims().sub2ind(subIdx(rowIdx, 0), subIdx(colIdx, 0), subIdx(pageIdx, 0));
-        return narrowComplex(elemAt(idx, mr), mr);
+    if (nrows == 1 && ncols == 1 && npages == 1 && self.type() != ValueType::CELL) {
+        keel::usize idx = self.dims().sub2ind(subIdx(rowIdx, 0), subIdx(colIdx, 0), subIdx(pageIdx, 0));
+        return narrowComplex(elemAt(self, idx, mr), mr);
     }
 
-    ValueType t = type();
+    ValueType t = self.type();
 
     // MATLAB convention: trailing singleton dims are stripped from a
     // slice (`A(:,:,k)` is 2-D, not [m,n,1]). Middle singletons stay
@@ -478,7 +478,7 @@ Value Value::indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
     const bool squeezePage = (npages == 1);
 
     if (t == ValueType::CELL) {
-        auto &d = dims();
+        auto &d = self.dims();
         auto result = squeezePage ? Value::cell(nrows, ncols, mr)
                                   : Value::cell3D(nrows, ncols, npages, mr);
         Dims rd(nrows, ncols, npages);
@@ -486,11 +486,11 @@ Value Value::indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
             for (keel::usize c = 0; c < ncols; ++c)
                 for (keel::usize r = 0; r < nrows; ++r)
                     result.cellAt(rd.sub2ind(r, c, p)) =
-                        cellAt(d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)));
+                        self.cellAt(d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)));
         return result;
     }
     if (t == ValueType::OBJECT) {
-        auto &d = dims();
+        auto &d = self.dims();
         Dims rd(nrows, ncols, npages);
         keel::SmallArray<keel::usize, 32> src(nrows * ncols * npages, mr ? mr : keel::default_allocator());
         for (keel::usize p = 0; p < npages; ++p)
@@ -499,7 +499,7 @@ Value Value::indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
                     src[rd.sub2ind(r, c, p)] =
                         d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p));
         Dims resD = squeezePage ? Dims(nrows, ncols) : Dims(nrows, ncols, npages);
-        return objectGather(src.data(), resD, mr);
+        return self.objectGather(src.data(), resD, mr);
     }
 
     keel::usize es = elementSize(t);
@@ -507,7 +507,7 @@ Value Value::indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
         throw numkit::Error(
             keel::format_small<96>("indexGet3D not supported for type '{}'", mtypeName(t)).c_str());
 
-    auto &d = dims();
+    auto &d = self.dims();
     if (nrows == 0 || ncols == 0 || npages == 0) {
         return squeezePage ? Value::matrixUninit(nrows, ncols, t, mr)
                            : Value::matrix3dUninit(nrows, ncols, npages, t, mr);
@@ -521,18 +521,18 @@ Value Value::indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
         if (c0 == 0u && ncols == d.cols() && isContiguousSubscript(pageIdx, npages)) {
             const keel::usize p0 = pageIdx ? pageIdx[0] : 0u;
             const Dims sd = squeezePage ? Dims(nrows, ncols) : Dims(nrows, ncols, npages);
-            return makeSliceView(sd, d.sub2ind(0u, 0u, p0), mr);
+            return makeSliceView(self, sd, d.sub2ind(0u, 0u, p0), mr);
         }
         if (npages == 1u) {
             const keel::usize p0 = pageIdx ? pageIdx[0] : 0u;
-            return makeSliceView(Dims(nrows, ncols), d.sub2ind(0u, c0, p0), mr);
+            return makeSliceView(self, Dims(nrows, ncols), d.sub2ind(0u, c0, p0), mr);
         }
     }
 
     auto result = squeezePage ? Value::matrixUninit(nrows, ncols, t, mr)
                               : Value::matrix3dUninit(nrows, ncols, npages, t, mr);
 
-    const char *src = static_cast<const char *>(rawData());
+    const char *src = static_cast<const char *>(self.rawData());
     char *dst = static_cast<char *>(result.rawDataMut());
 
     // Contiguous page, column-fiber, or 3-D sub-box fast paths
@@ -619,22 +619,22 @@ Value Value::indexGet3D(const keel::usize *rowIdx, keel::usize nrows,
 }
 
 // ND slice: extract sub-tensor at given per-dim indices.
-Value Value::indexGetND(const keel::usize *const *perDimIdx,
+Value indexGetND(const Value &self, const keel::usize *const *perDimIdx,
                           const keel::usize *perDimCount,
                           keel::i32 nd,
-                          keel::Allocator *mr) const
+                          keel::Allocator *mr)
 {
     if (nd <= 0) return Value();
-    if (nd == 1) return indexGet(perDimIdx[0], perDimCount[0], mr);
+    if (nd == 1) return indexGet(self, perDimIdx[0], perDimCount[0], mr);
     if (nd == 2)
-        return indexGet2D(perDimIdx[0], perDimCount[0],
+        return indexGet2D(self, perDimIdx[0], perDimCount[0],
                           perDimIdx[1], perDimCount[1], mr);
     if (nd == 3)
-        return indexGet3D(perDimIdx[0], perDimCount[0],
+        return indexGet3D(self, perDimIdx[0], perDimCount[0],
                           perDimIdx[1], perDimCount[1],
                           perDimIdx[2], perDimCount[2], mr);
 
-    ValueType t = type();
+    ValueType t = self.type();
     const bool isCell = (t == ValueType::CELL);
     const bool isObj = (t == ValueType::OBJECT);
     keel::usize es = (isCell || isObj) ? 0 : elementSize(t);
@@ -653,13 +653,13 @@ Value Value::indexGetND(const keel::usize *const *perDimIdx,
     while (outNd > 2 && perDimCount[outNd - 1] == 1) --outNd;
     if (totalOut == 0) {
         if (isObj)
-            return objectGather(nullptr, Dims(perDimCount, outNd), mr);
+            return self.objectGather(nullptr, Dims(perDimCount, outNd), mr);
         return isCell ? Value::cellND(perDimCount, outNd, mr)
                       : Value::matrixNDUninit(perDimCount, outNd, t, mr);
     }
 
     // Source strides (column-major) for the existing tensor's actual rank.
-    auto &srcDims = dims();
+    auto &srcDims = self.dims();
     constexpr keel::i32 kMaxNd = Dims::kMaxRank;
     keel::usize srcStrides[kMaxNd];
     if (srcDims.ndim() > kMaxNd)
@@ -703,7 +703,7 @@ Value Value::indexGetND(const keel::usize *const *perDimIdx,
                 keel::usize elemOff = 0u;
                 for (keel::i32 ax = startAx; ax < loopN; ++ax)
                     elemOff += subIdx(perDimIdx[ax], 0u) * srcStrides[ax];
-                return makeSliceView(Dims(perDimCount, outNd), elemOff, mr);
+                return makeSliceView(self, Dims(perDimCount, outNd), elemOff, mr);
             }
         }
     }
@@ -727,18 +727,18 @@ Value Value::indexGetND(const keel::usize *const *perDimIdx,
                 srcOff += subIdx(perDimIdx[i], coords[i]) * srcStrides[i];
             src[outIdx++] = srcOff;
         } while (incrementCoords(coords, outIter));
-        return objectGather(src.data(), Dims(perDimCount, outNd), mr);
+        return self.objectGather(src.data(), Dims(perDimCount, outNd), mr);
     }
     if (isCell) {
         do {
             keel::usize srcOff = 0;
             for (keel::i32 i = 0; i < loopN; ++i)
                 srcOff += subIdx(perDimIdx[i], coords[i]) * srcStrides[i];
-            result.cellAt(outIdx) = cellAt(srcOff);
+            result.cellAt(outIdx) = self.cellAt(srcOff);
             ++outIdx;
         } while (incrementCoords(coords, outIter));
     } else {
-        const char *src = static_cast<const char *>(rawData());
+        const char *src = static_cast<const char *>(self.rawData());
         char *dst = static_cast<char *>(result.rawDataMut());
 
         keel::i32 startAxis = 0;

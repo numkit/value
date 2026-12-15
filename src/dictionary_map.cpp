@@ -17,6 +17,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/table_payload.hpp>
+#include <numkit/value/subscripts.hpp>
 
 namespace numkit {
 namespace {
@@ -104,7 +105,7 @@ void extractSeq(const Value &v, keel::Array<Value> &out, keel::Allocator *mr)
     if (v.isCell())        for (keel::usize i = 0u; i < v.numel(); ++i) out.push_back(v.cellAt(i));
     else if (v.isString()) for (keel::usize i = 0u; i < v.numel(); ++i) out.push_back(Value::stringScalar(v.stringElemRef(i), mr));
     else if (v.isChar())   out.push_back(v);
-    else                   for (keel::usize i = 0u; i < v.numel(); ++i) out.push_back(v.elemAt(i, mr));
+    else                   for (keel::usize i = 0u; i < v.numel(); ++i) out.push_back(elemAt(v, i, mr));
 }
 
 keel::Array<keel::usize> outputOrder(const Value &m, const KVPayload *p, keel::Allocator *mr)

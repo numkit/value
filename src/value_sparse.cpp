@@ -117,22 +117,22 @@ bool f64Eq(keel::f64 a, keel::f64 b, bool nanEq) noexcept
 
 } // namespace
 
-keel::usize Value::sparseNnz() const
+keel::usize sparseNnz(const Value &v)
 {
-    return sparseCountNnz(*this);
+    return sparseCountNnz(v);
 }
 
-keel::usize Value::sparseNzmax() const
+keel::usize sparseNzmax(const Value &v)
 {
-    if (!isSparse())
-        return numel();
-    const SparseData *sd = SparseValueAccess::constData(*this);
+    if (!v.isSparse())
+        return v.numel();
+    const SparseData *sd = SparseValueAccess::constData(v);
     return sd ? sd->nzmax : 0u;
 }
 
-Value Value::toFull(keel::Allocator *alloc) const
+Value toFull(const Value &v, keel::Allocator *alloc)
 {
-    return SparseValueAccess::toFull(*this, alloc);
+    return SparseValueAccess::toFull(v, alloc);
 }
 
 SparseData *SparseValueAccess::mutableData(Value &v)

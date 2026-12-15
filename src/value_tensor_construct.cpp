@@ -19,6 +19,7 @@
 #include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/subscripts.hpp>
 
 namespace numkit {
 
@@ -199,7 +200,7 @@ Value eye(keel::usize rows, keel::usize cols, keel::Allocator *mr)
 {
     auto m = Value::matrix(rows, cols, ValueType::DOUBLE, mr);
     for (keel::usize i = 0u; i < keel::min(rows, cols); ++i)
-        m.elem(i, i) = 1.0;
+        doubleElemMut(m, i, i) = 1.0;
     return m;
 }
 
@@ -334,10 +335,10 @@ Value colon(keel::ArrayRef<Value> args, keel::Allocator *mr)
     argcheck::checkNargin(args.size(), 2u, 3u, "colon");
     if (args.size() == 2u) {
         const ValueType t = colonOutType(args.data(), 2u);
-        return Value::colonRangeTyped(args[0].toScalar(), args[1].toScalar(), t, mr);
+        return colonRangeTyped(args[0].toScalar(), args[1].toScalar(), t, mr);
     }
     const ValueType t = colonOutType(args.data(), 3u);
-    return Value::colonRangeTyped(args[0].toScalar(), args[1].toScalar(), args[2].toScalar(), t, mr);
+    return colonRangeTyped(args[0].toScalar(), args[1].toScalar(), args[2].toScalar(), t, mr);
 }
 
 Value size(const Value &x, keel::Allocator *mr)

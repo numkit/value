@@ -11,6 +11,7 @@
 #include <keel/vmath.h>
 
 #include <numkit/value/error.hpp>
+#include <numkit/value/subscripts.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 
@@ -65,7 +66,7 @@ inline Value makeFilledReductionScalar(ValueType t, keel::f64 fillVal, keel::All
     if (t == ValueType::COMPLEX_SINGLE)
         return Value::complexSingleScalar(keel::as<keel::f32>(fillVal), 0.0f, mr);
     Value v = Value::matrix(1u, 1u, t, mr);
-    v.indexSet(nullptr, 1u, Value::scalar(fillVal, mr));
+    indexSet(v, nullptr, 1u, Value::scalar(fillVal, mr));
     return v;
 }
 
@@ -92,7 +93,7 @@ inline Value emptyReductionResult(const Value &x, keel::i32 dimArg, ValueType ou
         else if (outType == ValueType::LOGICAL)
             keel::fill_n(out.logicalDataMut(), n, keel::u8{1u});
         else
-            out.indexSet(nullptr, n, Value::scalar(fillVal, mr));
+            indexSet(out, nullptr, n, Value::scalar(fillVal, mr));
     }
     return out;
 }

@@ -1,11 +1,15 @@
 #pragma once
 
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/dims.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/detail/heap_object.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/shape_ops.hpp>
+#include <numkit/value/subscripts.hpp>
+#include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 #include <numkit/value/vm_fast.hpp>
 
 #include <keel/algo.h>
@@ -67,13 +71,33 @@ inline keel::c64 readElemAsComplex(const Value &v, keel::usize idx)
     case ValueType::SINGLE:
     case ValueType::INT8: case ValueType::INT16: case ValueType::INT32: case ValueType::INT64:
     case ValueType::UINT8: case ValueType::UINT16: case ValueType::UINT32: case ValueType::UINT64:
-        return v.elemAsComplex(idx);
+        return elemAsComplex(v, idx);
     default:
         throw numkit::Error(
             keel::format_small<96>("Cannot read element as complex from type '{}'",
                                    mtypeName(v.type())).c_str());
     }
 }
+
+struct ValueInternalAccess
+{
+    [[nodiscard]] static HeapObject *heap(const Value &v) noexcept { return v.heap_; }
+    [[nodiscard]] static HeapObject *&heapMut(Value &v) noexcept { return v.heap_; }
+    [[nodiscard]] static keel::f64 scalar(const Value &v) noexcept { return v.scalar_; }
+    [[nodiscard]] static keel::f64 &scalarMut(Value &v) noexcept { return v.scalar_; }
+    [[nodiscard]] static bool isHeap(const Value &v) noexcept { return v.isHeap(); }
+    [[nodiscard]] static bool isTag(const Value &v) noexcept { return v.isTag(); }
+    static void detach(Value &v) { v.detach(); }
+    static void releaseHeap(Value &v) noexcept { v.releaseHeap(); }
+    [[nodiscard]] static HeapObject *emptyTag() noexcept { return Value::emptyTag(); }
+    [[nodiscard]] static HeapObject *deletedTag() noexcept { return Value::deletedTag(); }
+    [[nodiscard]] static HeapObject *logicalTrueTag() noexcept { return Value::logicalTrueTag(); }
+    [[nodiscard]] static HeapObject *logicalFalseTag() noexcept { return Value::logicalFalseTag(); }
+    [[nodiscard]] static Value concatStructs(const Value *elems, keel::usize count, bool vertical,
+                                             keel::Allocator *alloc);
+    [[nodiscard]] static Value concatObjects(const Value *elems, keel::usize count, bool vertical,
+                                             keel::Allocator *alloc);
+};
 
 inline keel::c32 readElemAsComplexSingle(const Value &v, keel::usize idx)
 {
