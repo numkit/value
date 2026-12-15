@@ -97,7 +97,7 @@ keel::String debugString(const Value &v, keel::Allocator *alloc)
         }
     }
     if (t == ValueType::FUNC_HANDLE)
-        keel::format_into(os, " = @{}", v.funcHandleNameRef());
+        keel::format_into(os, " = @{}", fn_handle::nameRef(v));
     if (t == ValueType::CELL && v.numel() > 0) {
         os.append(" {");
         for (keel::usize i = 0; i < v.numel() && i < 10; ++i) {
@@ -484,7 +484,7 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
         break;
     }
     case ValueType::FUNC_HANDLE:
-        keel::format_into(os, "   @{}\n", v.funcHandleNameRef());
+        keel::format_into(os, "   @{}\n", fn_handle::nameRef(v));
         break;
     case ValueType::CELL: {
         auto &d = v.dims();

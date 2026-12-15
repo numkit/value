@@ -23,6 +23,7 @@
 #include <numkit/value/shape_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/object.hpp>
 
 namespace numkit {
 
@@ -179,7 +180,7 @@ Value catDim3(const Value *values, keel::usize count, keel::Allocator *mr)
     if (!anchored) return Value();
 
     if (outType == ValueType::OBJECT)
-        return Value::objectConcatN(values, count, Dims(R, C, totalPages), mr);
+        return objects::concatN(values, count, Dims(R, C, totalPages), mr);
 
     const bool isCell = (outType == ValueType::CELL);
     Value r = isCell ? Value::cell3D(R, C, totalPages, mr)
@@ -299,7 +300,7 @@ Value reshape(const Value &x, keel::usize rows, keel::usize cols, keel::usize pa
     DimsArg d{rows, cols, pages};
     if (x.isObject()) {
         Dims nd = (d.pages > 0u) ? Dims(d.rows, d.cols, d.pages) : Dims(d.rows, d.cols);
-        return x.objectReshape(nd, mr);
+        return objects::reshape(x, nd, mr);
     }
 
     if (x.type() == ValueType::CELL || x.type() == ValueType::STRING) {

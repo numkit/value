@@ -16,6 +16,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/object.hpp>
 
 namespace numkit {
 
@@ -62,7 +63,7 @@ bool matchesClassSpec(const Value &val, keel::StringRef cls)
     if (cls.equals_ignore_ascii_case("function_handle"))
         return val.isFuncHandle();
     if (val.isObject())
-        return val.objectClassNameRef().equals_ignore_ascii_case(cls);
+        return objects::classNameRef(val).equals_ignore_ascii_case(cls);
     return keel::StringRef(mtypeName(val.type())).equals_ignore_ascii_case(cls);
 }
 

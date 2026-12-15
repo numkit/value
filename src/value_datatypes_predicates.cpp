@@ -19,6 +19,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/object.hpp>
 
 namespace numkit {
 namespace {
@@ -412,7 +413,7 @@ Value anynan(const Value &x, keel::Allocator *mr)
 Value classOf(const Value &x, keel::Allocator *mr)
 {
     if (x.isObject())
-        return Value::fromString(x.objectClassNameRef(), mr);
+        return Value::fromString(objects::classNameRef(x), mr);
     return Value::fromString(mtypeName(x.type()), mr);
 }
 

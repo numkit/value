@@ -78,7 +78,7 @@ Value permute(const Value &v, keel::ArrayRef<keel::i32> order1Based, keel::Alloc
     if (v.isObject()) {
         Dims outDimsObj(outDimsArr, inNd);
         if (v.numel() == 0u)
-            return v.objectGather(nullptr, outDimsObj, alloc);
+            return objects::gather(v, nullptr, outDimsObj, alloc);
         keel::usize inStrides[Dims::kMaxRank];
         computeStridesColMajor(Dims(inDims, inNd), inStrides);
         keel::ArenaTemp scratch = keel::get_scratch(alloc);
@@ -91,7 +91,7 @@ Value permute(const Value &v, keel::ArrayRef<keel::i32> order1Based, keel::Alloc
                 srcOff += outCoords[k] * inStrides[p[k] - 1];
             map[dstOff++] = srcOff;
         } while (incrementCoords(outCoords, outDimsObj));
-        return v.objectGather(map.data(), outDimsObj, alloc);
+        return objects::gather(v, map.data(), outDimsObj, alloc);
     }
 
     const ValueType t = v.type();
@@ -213,7 +213,7 @@ Value flip(const Value &v, keel::i32 dim1Based, keel::Allocator *alloc)
                 }
             }
         }
-        return v.objectGather(map.data(), d, alloc);
+        return objects::gather(v, map.data(), d, alloc);
     }
 
     if (t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE) {

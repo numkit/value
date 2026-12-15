@@ -13,7 +13,7 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
     if (self.numel() == 1)
         return self;  // 1x1 reshape is a no-op (matrix(1,1,DOUBLE) is inline, no buffer)
     if (self.isObject())
-        return self.objectReshape(Dims(rows, cols), mr);
+        return objects::reshape(self, Dims(rows, cols), mr);
     if (self.dims().ndim() == 2 && self.dims().rows() == rows && self.dims().cols() == cols
         && (!mr || (ValueInternalAccess::isHeap(self) && ValueInternalAccess::heap(self)->alloc == mr))) {
         return self;
@@ -82,7 +82,7 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
     if (self.numel() == 1)
         return self;
     if (self.isObject())
-        return self.objectReshape(newDims, mr);
+        return objects::reshape(self, newDims, mr);
     if (self.dims() == newDims && (!mr || (ValueInternalAccess::isHeap(self) && ValueInternalAccess::heap(self)->alloc == mr)))
         return self;
     if (self.type() == ValueType::CELL || self.type() == ValueType::STRING) {

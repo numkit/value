@@ -427,53 +427,6 @@ Value Value::structArray(keel::usize rows, keel::usize cols, keel::Allocator *mr
     m.heap_ = h.release();
     return m;
 }
-Value Value::funcHandle(keel::StringRef name, keel::Allocator *mr)
-{
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::FuncHandle, ValueType::FUNC_HANDLE, mr));
-    h->dims = {1, 1};
-    h->funcHandle().name = keel::String(name, h->alloc);
-    m.heap_ = h.release();
-    return m;
-}
-Value Value::object(keel::StringRef className,
-                    keel::Arc<ObjectState> state, bool isHandle,
-                    keel::Allocator *mr)
-{
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Object, ValueType::OBJECT, mr));
-    h->dims = {1, 1}; // scalar object = 1×1 array of one state
-    h->object().className = keel::String(className, h->alloc);
-    if (state && state->className.empty())
-        state->className = keel::String::from(className, h->alloc);
-    h->object().states.push_back(keel::move(state));
-    h->object().isHandle = isHandle;
-    m.heap_ = h.release();
-    return m;
-}
-Value Value::objectArray(keel::StringRef className, const Dims &dims,
-                         keel::Array<keel::Arc<ObjectState>> states, bool isHandle,
-                         keel::Allocator *mr)
-{
-    Value m;
-    HeapGuard h(HeapObject::create(StorageKind::Object, ValueType::OBJECT, mr));
-    h->dims = dims;
-    h->object().className = keel::String(className, h->alloc);
-    for (auto &s : states) {
-        if (s && s->className.empty())
-            s->className = keel::String::from(className, h->alloc);
-    }
-    if (states.allocator() == h->alloc) {
-        h->object().states = keel::move(states);
-    } else {
-        h->object().states.reserve(states.size());
-        for (auto &s : states)
-            h->object().states.push_back(keel::move(s));
-    }
-    h->object().isHandle = isHandle;
-    m.heap_ = h.release();
-    return m;
-}
 
 Value Value::complexScalar(keel::c64 v, keel::Allocator *mr)
 {
@@ -702,10 +655,11 @@ keel::usize deepBytesDepth(const Value &val, keel::i32 depth)
         return total;
     }
     if (val.isObject()) {
+        ConstObjectView ov(val);
         keel::usize total = 0u;
-        const keel::usize n = val.objectCount();
+        const keel::usize n = ov.count();
         for (keel::usize i = 0u; i < n; ++i) {
-            const ObjectState *st = val.objectStateAt(i);
+            const ObjectState *st = ov.stateAt(i);
             if (st == nullptr || st->deleted)
                 continue;
             if (st->native)
@@ -729,6 +683,20 @@ keel::usize Value::deepBytes() const
     return deepBytesDepth(*this, 0);
 }
 
+
+bool Value::sharesStorageWith(const Value &other) const noexcept
+{
+    if (isHeap() && other.isHeap() && heap_ == other.heap_)
+        return true;
+    if (isScalar() || other.isScalar())
+        return false;
+    if (type() == other.type() && isComplex() == other.isComplex()
+        && (isNumeric() || isLogical() || isChar()) && rawData() != nullptr) {
+        return rawData() == other.rawData();
+    }
+    return isObject() && other.isObject() && objects::stateConst(*this) != nullptr
+        && objects::stateConst(*this) == objects::stateConst(other);
+}
 
 void *Value::rawDataMut()
 {

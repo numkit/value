@@ -10,7 +10,6 @@
 #include <keel/md_ref.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
-#include <keel/smart_ptr.h>
 #include <keel/string.h>
 #include <keel/tuple.h>
 
@@ -19,8 +18,6 @@
 namespace numkit {
 
 struct HeapObject;
-struct ObjectState;
-struct NativePayload;
 
 namespace detail {
 /// Compile-time map from C++ element type -> `numkit::ValueType`.
@@ -226,13 +223,6 @@ public:
     static Value structure(keel::Allocator *alloc = nullptr);
     static Value structArray(keel::usize rows, keel::usize cols,
                              keel::Allocator *alloc = nullptr);
-    static Value funcHandle(keel::StringRef name, keel::Allocator *alloc = nullptr);
-    static Value object(keel::StringRef className,
-                        keel::Arc<ObjectState> state, bool isHandle,
-                        keel::Allocator *alloc = nullptr);
-    static Value objectArray(keel::StringRef className, const Dims &dims,
-                             keel::Array<keel::Arc<ObjectState>> states, bool isHandle,
-                             keel::Allocator *alloc = nullptr);
     static Value deleted();
 
     // ── Factories — complex scalars ──────────────────────────
@@ -281,35 +271,7 @@ public:
     [[nodiscard]] bool isUniquelyOwnedDense() const noexcept;
     [[nodiscard]] bool isUniquelyOwnedDense(ValueType expectedType) const noexcept;
 
-    // ── OBJECT accessors (see object.hpp) ────────────────────
-    keel::StringRef objectClassNameRef() const;
-    keel::String objectClassName(keel::Allocator *alloc = nullptr) const;
-    bool objectIsHandle() const;
-    keel::usize objectCount() const;
-    const ObjectState *objectStateConst() const;
-    ObjectState *objectStateMut();
-    const ObjectState *objectStateAt(keel::usize i) const;
-    ObjectState *objectStateMutAt(keel::usize i);
-    keel::Arc<ObjectState> objectStateArcAt(keel::usize i) const;
-    /// Attach class-level native metadata preserved even on 0-element object arrays.
-    void setObjectMeta(keel::Arc<NativePayload> meta);
-    /// Return immutable class-level native metadata attached to this object array, or `nullptr`.
-    [[nodiscard]] const NativePayload *objectMetaConst() const noexcept;
-
-    Value objectSubArray(keel::ArrayRef<keel::usize> idxs,
-                         keel::Allocator *alloc = nullptr) const;
-    Value objectReshape(const Dims &newDims, keel::Allocator *alloc = nullptr) const;
-    Value objectTranspose(keel::Allocator *alloc = nullptr) const;
-    Value objectGather(const keel::usize *srcLinear, const Dims &resultDims,
-                       keel::Allocator *alloc = nullptr) const;
-    static Value objectConcatN(const Value *parts, keel::usize count, const Dims &outDims,
-                               keel::Allocator *alloc = nullptr);
-    void objectAssignLinear(keel::ArrayRef<keel::usize> pos, const Value &rhs,
-                            const Value &fill, keel::Allocator *alloc = nullptr);
-    void objectAssignND(keel::ArrayRef<keel::Array<keel::usize>> perDim, const Value &rhs,
-                        const Value &fill, keel::Allocator *alloc = nullptr);
-
-    // ── Const raw access ─────────────────────────────────────
+    // ── Const raw storage ────────────────────────────────────
     const void *rawData() const;
     keel::usize rawBytes() const;
     keel::usize deepBytes() const;
@@ -374,19 +336,7 @@ public:
 
     // ── Const raw storage views & identity ───────────────────
     /// Test whether two non-scalar Values alias the same underlying array or object storage.
-    [[nodiscard]] bool sharesStorageWith(const Value &other) const noexcept
-    {
-        if (isHeap() && other.isHeap() && heap_ == other.heap_)
-            return true;
-        if (isScalar() || other.isScalar())
-            return false;
-        if (type() == other.type() && isComplex() == other.isComplex()
-            && (isNumeric() || isLogical() || isChar()) && rawData() != nullptr) {
-            return rawData() == other.rawData();
-        }
-        return isObject() && other.isObject() && objectStateConst() != nullptr
-            && objectStateConst() == other.objectStateConst();
-    }
+    [[nodiscard]] bool sharesStorageWith(const Value &other) const noexcept;
     /// Immutable contiguous byte view over raw element storage (empty for scalars/empties without backing buffer).
     [[nodiscard]] keel::ByteRef byteView() const noexcept
     {
@@ -514,16 +464,6 @@ public:
                                   keel::Allocator *alloc = nullptr);
     const keel::HashMap<keel::String, Value> &structArrayElem(keel::usize i) const;
 
-    // ── Func handle ──────────────────────────────────────────
-    keel::StringRef funcHandleNameRef() const;
-    keel::String funcHandleName(keel::Allocator *alloc = nullptr) const;
-    keel::StringRef funcHandleSourceRef() const;
-    keel::String funcHandleSource(keel::Allocator *alloc = nullptr) const;
-    void setFuncHandleSource(keel::StringRef source);
-    keel::usize funcHandleCaptureCount() const;
-    const Value &funcHandleCapture(keel::usize i) const;
-    void setFuncHandleCaptures(const Value *captures, keel::usize count);
-
 private:
     // ── 16-byte layout ───────────────────────────────────────
     keel::f64 scalar_ = 0.0;
@@ -546,7 +486,6 @@ private:
     void releaseHeap() noexcept;
     void detach();
     HeapObject *mutableHeap();
-    void objectEnsureArrayLike(const Value &proto, keel::Allocator *alloc);
 
     static const Dims sScalarDims;
     static const Dims sEmptyDims;
@@ -562,10 +501,6 @@ private:
     friend struct ValueInternalAccess;
     friend struct SparseValueAccess;
     friend struct VmValueAccess;
-    friend void findUnreachableHandleCycles(ObjectState *liveHead,
-                                            keel::ArrayRef<keel::Arc<ObjectState>> finalizerRefs,
-                                            keel::Array<keel::Arc<ObjectState>> &outGarbage,
-                                            keel::Allocator *scratchAlloc);
 };
 
 Value narrowComplex(Value v, keel::Allocator *alloc = nullptr);

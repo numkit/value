@@ -273,17 +273,17 @@ struct TablePayload : NativePayload
 
 inline const TablePayload *tablePayloadConst(const Value &v)
 {
-    if (!v.isObject() || (v.objectClassNameRef() != "table" && v.objectClassNameRef() != "timetable"))
+    if (!v.isObject() || (objects::classNameRef(v) != "table" && objects::classNameRef(v) != "timetable"))
         return nullptr;
-    const auto *st = v.objectStateConst();
+    const auto *st = objects::stateConst(v);
     return st ? static_cast<const TablePayload *>(st->native.get()) : nullptr;
 }
 
 inline TablePayload *tablePayloadMut(Value &v)
 {
-    if (!v.isObject() || (v.objectClassNameRef() != "table" && v.objectClassNameRef() != "timetable"))
+    if (!v.isObject() || (objects::classNameRef(v) != "table" && objects::classNameRef(v) != "timetable"))
         return nullptr;
-    auto *st = v.objectStateMut();
+    auto *st = objects::stateMut(v);
     return st ? static_cast<TablePayload *>(st->native.get()) : nullptr;
 }
 
@@ -294,7 +294,7 @@ inline Value makeTableValue(keel::Arc<TablePayload> payload, keel::Allocator *mr
     auto st = keel::make_arc_in<ObjectState>(mr, mr);
     const char *clsName = (payload && payload->isTimetable) ? "timetable" : "table";
     st->native = keel::move(payload);
-    return Value::object(clsName, keel::move(st), false, mr);
+    return objects::create(clsName, keel::move(st), false, mr);
 }
 
 } // namespace numkit

@@ -17,6 +17,7 @@
 
 namespace numkit {
 
+struct HeapObject;
 struct CallContext;   // defined in sys/plugin.hpp or core/types.hpp
 struct UserFunction;  // defined in core/types.hpp
 
@@ -187,5 +188,110 @@ struct BuiltinClass
     keel::Array<keel::String> events;
     keel::HashMap<keel::String, keel::Arc<const UserFunction>> methodFns;
 };
+
+// ============================================================
+// ConstObjectView / MutObjectView — zero-cost typed views
+// ============================================================
+
+class ConstObjectView
+{
+public:
+    explicit ConstObjectView(const Value &v) noexcept;
+
+    [[nodiscard]] bool valid() const noexcept { return valid_; }
+    [[nodiscard]] explicit operator bool() const noexcept { return valid_; }
+
+    [[nodiscard]] keel::StringRef classNameRef() const noexcept { return className_; }
+    [[nodiscard]] keel::String className(keel::Allocator *alloc = nullptr) const
+    {
+        return keel::String(className_, alloc);
+    }
+    [[nodiscard]] bool isHandle() const noexcept { return isHandle_; }
+    [[nodiscard]] keel::usize count() const noexcept { return states_.size(); }
+    [[nodiscard]] const ObjectState *stateConst() const noexcept
+    {
+        return !states_.empty() ? states_[0u].get() : nullptr;
+    }
+    [[nodiscard]] const ObjectState *stateAt(keel::usize i) const noexcept
+    {
+        return i < states_.size() ? states_[i].get() : nullptr;
+    }
+    [[nodiscard]] keel::Arc<ObjectState> stateArcAt(keel::usize i) const noexcept
+    {
+        return i < states_.size() ? states_[i] : keel::Arc<ObjectState>{};
+    }
+    [[nodiscard]] const NativePayload *metaConst() const noexcept { return meta_; }
+
+private:
+    keel::ArrayRef<keel::Arc<ObjectState>> states_;
+    keel::StringRef                        className_;
+    const NativePayload *                  meta_ = nullptr;
+    bool                                   isHandle_ = false;
+    bool                                   valid_ = false;
+};
+
+class MutObjectView
+{
+public:
+    explicit MutObjectView(Value &v);
+
+    [[nodiscard]] bool valid() const noexcept { return heap_ != nullptr; }
+    [[nodiscard]] explicit operator bool() const noexcept { return valid(); }
+
+    [[nodiscard]] keel::usize count() const noexcept { return states_.size(); }
+    [[nodiscard]] ObjectState *stateMut() noexcept
+    {
+        return !states_.empty() ? states_[0u].get() : nullptr;
+    }
+    [[nodiscard]] ObjectState *stateMutAt(keel::usize i) noexcept
+    {
+        return i < states_.size() ? states_[i].get() : nullptr;
+    }
+    void setMeta(keel::Arc<NativePayload> meta);
+
+private:
+    HeapObject *                             heap_ = nullptr;
+    keel::MutArrayRef<keel::Arc<ObjectState>> states_;
+};
+
+// ============================================================
+// numkit::objects — free-function operations over ValueType::OBJECT
+// ============================================================
+namespace objects {
+
+[[nodiscard]] Value create(keel::StringRef className,
+                           keel::Arc<ObjectState> state, bool isHandle,
+                           keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value createArray(keel::StringRef className, const Dims &dims,
+                                keel::Array<keel::Arc<ObjectState>> states, bool isHandle,
+                                keel::Allocator *alloc = nullptr);
+
+[[nodiscard]] keel::StringRef classNameRef(const Value &v);
+[[nodiscard]] keel::String className(const Value &v, keel::Allocator *alloc = nullptr);
+[[nodiscard]] bool isHandle(const Value &v);
+[[nodiscard]] keel::usize count(const Value &v);
+[[nodiscard]] const ObjectState *stateConst(const Value &v);
+[[nodiscard]] ObjectState *stateMut(Value &v);
+[[nodiscard]] const ObjectState *stateAt(const Value &v, keel::usize i);
+[[nodiscard]] ObjectState *stateMutAt(Value &v, keel::usize i);
+[[nodiscard]] keel::Arc<ObjectState> stateArcAt(const Value &v, keel::usize i);
+void setMeta(Value &v, keel::Arc<NativePayload> meta);
+[[nodiscard]] const NativePayload *metaConst(const Value &v) noexcept;
+
+[[nodiscard]] Value subArray(const Value &v, keel::ArrayRef<keel::usize> idxs,
+                             keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value reshape(const Value &v, const Dims &newDims,
+                            keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value transpose(const Value &v, keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value gather(const Value &v, const keel::usize *srcLinear,
+                           const Dims &resultDims, keel::Allocator *alloc = nullptr);
+[[nodiscard]] Value concatN(const Value *parts, keel::usize count, const Dims &outDims,
+                            keel::Allocator *alloc = nullptr);
+void assignLinear(Value &v, keel::ArrayRef<keel::usize> pos, const Value &rhs,
+                  const Value &fill, keel::Allocator *alloc = nullptr);
+void assignND(Value &v, keel::ArrayRef<keel::Array<keel::usize>> perDim, const Value &rhs,
+              const Value &fill, keel::Allocator *alloc = nullptr);
+
+} // namespace objects
 
 } // namespace numkit

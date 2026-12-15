@@ -19,6 +19,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/shape_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/object.hpp>
 
 namespace numkit {
 
@@ -148,7 +149,7 @@ Value repelem2DByMap(const Value &x,
             for (keel::usize orow = 0u; orow < outR; ++orow)
                 map[oc * outR + orow] = srcCol * R + rowMap[orow];
         }
-        return x.objectGather(map.data(), Dims(outR, outC), mr);
+        return objects::gather(x, map.data(), Dims(outR, outC), mr);
     }
     const keel::usize es = elementSize(t);
     if (es == 0u)
@@ -220,7 +221,7 @@ Value flipNDAlongAxis(const Value &x, keel::i32 axis, const char *fn, keel::Allo
                         map[outerBase + i * B + b] = outerBase + (flipDim - 1u - i) * B + b;
             }
         }
-        return x.objectGather(map.data(), d, mr);
+        return objects::gather(x, map.data(), d, mr);
     }
     if (t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE)
         throw Error(keel::format("{}: ND fallback does not support type '{}'", fn, mtypeName(t)),
@@ -355,7 +356,7 @@ Value rot90(const Value &x, keel::i32 k, keel::Allocator *mr)
                     map[c + (R - 1u - rr) * C] = c * R + rr;
             }
         }
-        return x.objectGather(map.data(), outD, mr);
+        return objects::gather(x, map.data(), outD, mr);
     }
 
     if (nd >= 4) {
@@ -490,7 +491,7 @@ Value repmatND(const Value &x, keel::ArrayRef<keel::usize> tiles, keel::Allocato
                 srcMap[outIdx] = srcIdx;
             }
         }
-        return x.objectGather(srcMap.data(), outDims, mr);
+        return objects::gather(x, srcMap.data(), outDims, mr);
     }
 
     if (t == ValueType::STRING || t == ValueType::CELL || t == ValueType::STRUCT) {
@@ -744,7 +745,7 @@ Value transpose2D(const Value &x, const char *fnName, keel::Allocator *mr)
         return r;
     }
     if (t == ValueType::OBJECT)
-        return x.objectTranspose(mr);
+        return objects::transpose(x, mr);
     if (t == ValueType::STRING) {
         if (x.isScalar())
             return x;

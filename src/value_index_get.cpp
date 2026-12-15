@@ -65,7 +65,7 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
     }
     case ValueType::OBJECT:
         // Object-array slice: gather selected states into the result shape.
-        return self.objectGather(indices, Dims(rr, cc), mr);
+        return objects::gather(self, indices, Dims(rr, cc), mr);
     case ValueType::STRING: {
         // String-array slice: copy strings at the requested indices
         // into a fresh string array of the result shape. See BUGS.md #7.
@@ -327,7 +327,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
                 src[c * nrows + r] = d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c));
-        return self.objectGather(src.data(), Dims(nrows, ncols), mr);
+        return objects::gather(self, src.data(), Dims(nrows, ncols), mr);
     }
 
     keel::usize es = elementSize(t);
@@ -499,7 +499,7 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                     src[rd.sub2ind(r, c, p)] =
                         d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p));
         Dims resD = squeezePage ? Dims(nrows, ncols) : Dims(nrows, ncols, npages);
-        return self.objectGather(src.data(), resD, mr);
+        return objects::gather(self, src.data(), resD, mr);
     }
 
     keel::usize es = elementSize(t);
@@ -653,7 +653,7 @@ Value indexGetND(const Value &self, const keel::usize *const *perDimIdx,
     while (outNd > 2 && perDimCount[outNd - 1] == 1) --outNd;
     if (totalOut == 0) {
         if (isObj)
-            return self.objectGather(nullptr, Dims(perDimCount, outNd), mr);
+            return objects::gather(self, nullptr, Dims(perDimCount, outNd), mr);
         return isCell ? Value::cellND(perDimCount, outNd, mr)
                       : Value::matrixNDUninit(perDimCount, outNd, t, mr);
     }
@@ -727,7 +727,7 @@ Value indexGetND(const Value &self, const keel::usize *const *perDimIdx,
                 srcOff += subIdx(perDimIdx[i], coords[i]) * srcStrides[i];
             src[outIdx++] = srcOff;
         } while (incrementCoords(coords, outIter));
-        return self.objectGather(src.data(), Dims(perDimCount, outNd), mr);
+        return objects::gather(self, src.data(), Dims(perDimCount, outNd), mr);
     }
     if (isCell) {
         do {

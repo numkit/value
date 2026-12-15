@@ -3,6 +3,7 @@
 #include <numkit/value/coercions.hpp>
 #include <numkit/value/dims.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/fn_handle.hpp>
 #include <numkit/value/detail/heap_object.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/shape_ops.hpp>
@@ -87,6 +88,7 @@ struct ValueInternalAccess
     [[nodiscard]] static keel::f64 &scalarMut(Value &v) noexcept { return v.scalar_; }
     [[nodiscard]] static bool isHeap(const Value &v) noexcept { return v.isHeap(); }
     [[nodiscard]] static bool isTag(const Value &v) noexcept { return v.isTag(); }
+    [[nodiscard]] static Value fromHeap(HeapObject *h) noexcept { Value v; v.heap_ = h; return v; }
     static void detach(Value &v) { v.detach(); }
     static void releaseHeap(Value &v) noexcept { v.releaseHeap(); }
     [[nodiscard]] static HeapObject *emptyTag() noexcept { return Value::emptyTag(); }

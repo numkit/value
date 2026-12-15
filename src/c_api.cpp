@@ -5,6 +5,8 @@
 #include <numkit/value/c_api_bridge.hpp>
 #include <numkit/value/dims.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/fn_handle.hpp>
+#include <numkit/value/object.hpp>
 
 #include <keel/atomic.h>
 #include <keel/format.h>
@@ -199,7 +201,7 @@ numkit_val *numkit_val_char(const char *utf8)
 numkit_val *numkit_val_func_handle(const char *name)
 {
     try {
-        return boxValue(Value::funcHandle(name ? name : ""));
+        return boxValue(numkit::fn_handle::create(name ? name : ""));
     } catch (...) {
         return nullptr;
     }
@@ -466,7 +468,7 @@ size_t numkit_val_object_class(const numkit_val *v, char *buf, size_t buf_cap)
         return 0;
     }
     try {
-        return writeStrBuf(v->val.objectClassNameRef(), buf, buf_cap);
+        return writeStrBuf(numkit::objects::classNameRef(v->val), buf, buf_cap);
     } catch (...) {
         if (buf && buf_cap > 0) buf[0] = '\0';
         return 0;

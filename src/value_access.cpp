@@ -29,7 +29,7 @@ keel::f64 elemAsDouble(const Value &v, keel::usize idx)
     case ValueType::UINT32:  return keel::as<keel::f64>(v.uint32Data()[idx]);
     case ValueType::UINT64:  return keel::as<keel::f64>(v.uint64Data()[idx]);
     case ValueType::OBJECT: {
-        const auto *st = v.objectStateAt(idx);
+        const auto *st = objects::stateAt(v, idx);
         if (st && st->native)
             return st->native->asDouble();
         throw numkit::Error(
@@ -81,7 +81,7 @@ Value elemAt(const Value &v, keel::usize idx, keel::Allocator *mr)
     case ValueType::OBJECT: {
         // Object-array element → a 1×1 scalar object (value/handle rule).
         keel::usize s = idx;
-        return v.objectGather(&s, Dims(1, 1), mr);
+        return objects::gather(v, &s, Dims(1, 1), mr);
     }
     case ValueType::STRING:
         return v.stringIsMissing(idx)
@@ -185,7 +185,7 @@ keel::f64 Value::toScalar() const
         return SparseValueAccess::elemDouble(*this, 0u, 0u);
     }
     if (isHeap() && heap_->type == ValueType::OBJECT && heap_->dims.isScalar()) {
-        const auto *st = objectStateConst();
+        const auto *st = objects::stateConst(*this);
         if (st && st->native)
             return st->native->asDouble();
     }
@@ -341,58 +341,149 @@ keel::String Value::toString(keel::Allocator *alloc) const
 {
     return keel::String(asStringRef(), alloc);
 }
-keel::StringRef Value::funcHandleNameRef() const
+ConstFuncHandleView::ConstFuncHandleView(const Value &v) noexcept
 {
-    if (isHeap() && heap_->kind == StorageKind::FuncHandle)
-        return heap_->funcHandle().name.as_ref();
-    return {};
+    if (ValueInternalAccess::isHeap(v)) {
+        const HeapObject *h = ValueInternalAccess::heap(v);
+        if (h->kind == StorageKind::FuncHandle)
+            heap_ = h;
+    }
 }
-keel::String Value::funcHandleName(keel::Allocator *alloc) const
+
+keel::StringRef ConstFuncHandleView::nameRef() const
 {
-    return keel::String(funcHandleNameRef(), alloc);
+    return heap_ ? heap_->funcHandle().name.as_ref() : keel::StringRef{};
 }
-keel::StringRef Value::funcHandleSourceRef() const
+
+keel::String ConstFuncHandleView::name(keel::Allocator *alloc) const
 {
-    if (isHeap() && heap_->kind == StorageKind::FuncHandle)
-        return heap_->funcHandle().source.as_ref();
-    return {};
+    return keel::String(nameRef(), alloc);
 }
-keel::String Value::funcHandleSource(keel::Allocator *alloc) const
+
+keel::StringRef ConstFuncHandleView::sourceRef() const
 {
-    return keel::String(funcHandleSourceRef(), alloc);
+    return heap_ ? heap_->funcHandle().source.as_ref() : keel::StringRef{};
 }
-void Value::setFuncHandleSource(keel::StringRef source)
+
+keel::String ConstFuncHandleView::source(keel::Allocator *alloc) const
 {
-    if (!isHeap() || heap_->kind != StorageKind::FuncHandle) return;
-    detach();
-    heap_->funcHandle().source = keel::String(source, heap_->alloc);
+    return keel::String(sourceRef(), alloc);
 }
-keel::usize Value::funcHandleCaptureCount() const
+
+keel::usize ConstFuncHandleView::captureCount() const noexcept
 {
-    if (isHeap() && heap_->kind == StorageKind::FuncHandle)
-        return heap_->funcHandle().captures.size();
-    return 0;
+    return heap_ ? heap_->funcHandle().captures.size() : 0u;
 }
-const Value &Value::funcHandleCapture(keel::usize i) const
+
+const Value &ConstFuncHandleView::capture(keel::usize i) const
 {
-    if (!isHeap() || heap_->kind != StorageKind::FuncHandle
-        || i >= heap_->funcHandle().captures.size())
+    if (!heap_ || i >= heap_->funcHandle().captures.size())
         throw numkit::Error("funcHandleCapture: index out of range");
     return heap_->funcHandle().captures[i];
 }
-void Value::setFuncHandleCaptures(const Value *captures, keel::usize count)
+
+MutFuncHandleView::MutFuncHandleView(Value &v)
 {
-    if (!isHeap() || heap_->kind != StorageKind::FuncHandle)
+    if (ValueInternalAccess::isHeap(v)
+        && ValueInternalAccess::heap(v)->kind == StorageKind::FuncHandle) {
+        ValueInternalAccess::detach(v);
+        heap_ = ValueInternalAccess::heap(v);
+    }
+}
+
+keel::StringRef MutFuncHandleView::nameRef() const
+{
+    return heap_ ? heap_->funcHandle().name.as_ref() : keel::StringRef{};
+}
+
+keel::StringRef MutFuncHandleView::sourceRef() const
+{
+    return heap_ ? heap_->funcHandle().source.as_ref() : keel::StringRef{};
+}
+
+keel::usize MutFuncHandleView::captureCount() const noexcept
+{
+    return heap_ ? heap_->funcHandle().captures.size() : 0u;
+}
+
+const Value &MutFuncHandleView::capture(keel::usize i) const
+{
+    if (!heap_ || i >= heap_->funcHandle().captures.size())
+        throw numkit::Error("funcHandleCapture: index out of range");
+    return heap_->funcHandle().captures[i];
+}
+
+void MutFuncHandleView::setSource(keel::StringRef source)
+{
+    if (!heap_)
         return;
-    detach();
+    heap_->funcHandle().source = keel::String(source, heap_->alloc);
+}
+
+void MutFuncHandleView::setCaptures(const Value *captures, keel::usize count)
+{
+    if (!heap_)
+        return;
     auto &caps = heap_->funcHandle().captures;
     caps.clear();
-    if (count > 0 && captures) {
+    if (count > 0u && captures) {
         caps.reserve(count);
         for (keel::usize i = 0u; i < count; ++i)
             caps.push_back(captures[i]);
     }
 }
+
+namespace fn_handle {
+
+Value create(keel::StringRef name, keel::Allocator *mr)
+{
+    HeapGuard h(HeapObject::create(StorageKind::FuncHandle, ValueType::FUNC_HANDLE, mr));
+    h->dims = {1, 1};
+    h->funcHandle().name = keel::String(name, h->alloc);
+    return ValueInternalAccess::fromHeap(h.release());
+}
+
+keel::StringRef nameRef(const Value &v)
+{
+    return ConstFuncHandleView(v).nameRef();
+}
+
+keel::String name(const Value &v, keel::Allocator *alloc)
+{
+    return ConstFuncHandleView(v).name(alloc);
+}
+
+keel::StringRef sourceRef(const Value &v)
+{
+    return ConstFuncHandleView(v).sourceRef();
+}
+
+keel::String source(const Value &v, keel::Allocator *alloc)
+{
+    return ConstFuncHandleView(v).source(alloc);
+}
+
+void setSource(Value &v, keel::StringRef source)
+{
+    MutFuncHandleView(v).setSource(source);
+}
+
+keel::usize captureCount(const Value &v)
+{
+    return ConstFuncHandleView(v).captureCount();
+}
+
+const Value &capture(const Value &v, keel::usize i)
+{
+    return ConstFuncHandleView(v).capture(i);
+}
+
+void setCaptures(Value &v, const Value *captures, keel::usize count)
+{
+    MutFuncHandleView(v).setCaptures(captures, count);
+}
+
+} // namespace fn_handle
 
 const keel::c64 *Value::complexData() const
 {

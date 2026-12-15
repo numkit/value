@@ -1,4 +1,5 @@
 // src/heap_object.cpp
+#include "value_internal.hpp"
 #include <numkit/value/detail/heap_object.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
@@ -177,9 +178,9 @@ void findUnreachableHandleCycles(ObjectState *liveHead,
     while (!workValues.empty()) {
         const Value *vp = workValues.back();
         workValues.pop_back();
-        if (!vp || !vp->isHeap())
+        if (!vp || !ValueInternalAccess::isHeap(*vp))
             continue;
-        const HeapObject *h = vp->heap_;
+        const HeapObject *h = ValueInternalAccess::heap(*vp);
         if (h->kind != StorageKind::Cell && h->kind != StorageKind::Struct
             && h->kind != StorageKind::Object && h->kind != StorageKind::FuncHandle) {
             continue;
@@ -262,9 +263,9 @@ void findUnreachableHandleCycles(ObjectState *liveHead,
         while (!workValues.empty()) {
             const Value *vp = workValues.back();
             workValues.pop_back();
-            if (!vp || !vp->isHeap())
+            if (!vp || !ValueInternalAccess::isHeap(*vp))
                 continue;
-            const HeapObject *h = vp->heap_;
+            const HeapObject *h = ValueInternalAccess::heap(*vp);
             if (h->kind != StorageKind::Cell && h->kind != StorageKind::Struct
                 && h->kind != StorageKind::Object && h->kind != StorageKind::FuncHandle) {
                 continue;

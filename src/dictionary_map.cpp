@@ -88,14 +88,14 @@ struct KVPayload final : NativePayload {
 
 const KVPayload *requireConst(const Value &m)
 {
-    if (const auto *st = m.objectStateConst(); st && st->native && st->native->concreteClassName() == kKVPayloadClass)
+    if (const auto *st = objects::stateConst(m); st && st->native && st->native->concreteClassName() == kKVPayloadClass)
         return static_cast<const KVPayload *>(st->native.get());
     throw Error("expected a containers.Map or dictionary", 0, 0, "containers", "", "numkit:containers:invalidObject");
 }
 
 KVPayload *requireMut(Value &m)
 {
-    if (auto *st = m.objectStateMut(); st && st->native && st->native->concreteClassName() == kKVPayloadClass)
+    if (auto *st = objects::stateMut(m); st && st->native && st->native->concreteClassName() == kKVPayloadClass)
         return static_cast<KVPayload *>(st->native.get());
     throw Error("expected a containers.Map or dictionary", 0, 0, "containers", "", "numkit:containers:invalidObject");
 }
@@ -112,7 +112,7 @@ keel::Array<keel::usize> outputOrder(const Value &m, const KVPayload *p, keel::A
 {
     keel::Array<keel::usize> idx(mr); idx.resize(p->count());
     keel::iota(idx.begin(), idx.end(), keel::usize{0u});
-    if (m.objectClassNameRef() == "containers.Map")
+    if (objects::classNameRef(m) == "containers.Map")
         keel::sort(idx.begin(), idx.end(), [&](keel::usize a, keel::usize b) { return (p->keyKind == KVPayload::Num) ? (p->nkeys[a] < p->nkeys[b]) : (p->skeys[a] < p->skeys[b]); });
     return idx;
 }
@@ -124,7 +124,7 @@ Value makeContainer(keel::StringRef cls, bool isHandle, keel::Allocator *mr)
     keel::Allocator *a = mr ? mr : keel::default_allocator();
     auto st = keel::make_arc_in<ObjectState>(a, a);
     st->native = keel::make_arc_in<KVPayload>(a, a);
-    return Value::object(cls, keel::move(st), isHandle, a);
+    return objects::create(cls, keel::move(st), isHandle, a);
 }
 
 } // namespace
@@ -235,7 +235,7 @@ Value keys(const Value &m, keel::Allocator *mr)
     keel::Allocator *a = mr ? mr : keel::default_allocator();
     const KVPayload *p = requireConst(m);
     const auto ord = outputOrder(m, p, a);
-    if (m.objectClassNameRef() == "containers.Map") {
+    if (objects::classNameRef(m) == "containers.Map") {
         Value c = Value::cell(1u, p->count(), a);
         for (keel::usize i = 0u; i < ord.size(); ++i)
             c.cellAt(i) = (p->keyKind == KVPayload::Num) ? Value::scalar(p->nkeys[ord[i]], a) : Value::fromString(p->skeys[ord[i]].as_ref(), a);
@@ -256,7 +256,7 @@ Value values(const Value &m, keel::Allocator *mr)
     keel::Allocator *a = mr ? mr : keel::default_allocator();
     const KVPayload *p = requireConst(m);
     const auto ord = outputOrder(m, p, a);
-    if (m.objectClassNameRef() == "containers.Map") {
+    if (objects::classNameRef(m) == "containers.Map") {
         Value c = Value::cell(1u, p->count(), a);
         for (keel::usize i = 0u; i < ord.size(); ++i) c.cellAt(i) = p->vals[ord[i]];
         return c;

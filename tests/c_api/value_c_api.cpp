@@ -306,19 +306,19 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
     EXPECT_TRUE(vStrArr.stringElemRef(99).empty());
     EXPECT_TRUE(vChar.stringElemRef(0).empty());
 
-    Value vFh = Value::funcHandle("myfunc");
-    vFh.setFuncHandleSource("@(x) x + 1");
-    EXPECT_EQ(vFh.funcHandleNameRef(), "myfunc");
+    Value vFh = numkit::fn_handle::create("myfunc");
+    numkit::fn_handle::setSource(vFh, "@(x) x + 1");
+    EXPECT_EQ(numkit::fn_handle::nameRef(vFh), "myfunc");
     EXPECT_EQ(vFh.asStringRef(), "myfunc");
-    EXPECT_EQ(vFh.funcHandleSourceRef(), "@(x) x + 1");
-    EXPECT_TRUE(vChar.funcHandleNameRef().empty());
-    EXPECT_TRUE(vChar.funcHandleSourceRef().empty());
+    EXPECT_EQ(numkit::fn_handle::sourceRef(vFh), "@(x) x + 1");
+    EXPECT_TRUE(numkit::fn_handle::nameRef(vChar).empty());
+    EXPECT_TRUE(numkit::fn_handle::sourceRef(vChar).empty());
 
     auto objState = keel::make_arc_in<numkit::ObjectState>(
         keel::default_allocator(), keel::default_allocator());
-    Value vObj = Value::object("datetime", objState, false);
-    EXPECT_EQ(vObj.objectClassNameRef(), "datetime");
-    EXPECT_TRUE(vChar.objectClassNameRef().empty());
+    Value vObj = numkit::objects::create("datetime", objState, false);
+    EXPECT_EQ(numkit::objects::classNameRef(vObj), "datetime");
+    EXPECT_TRUE(numkit::objects::classNameRef(vChar).empty());
 
     EXPECT_THROW((void)Value::scalar(1.0).asStringRef(), numkit::Error);
 
@@ -340,19 +340,19 @@ TEST(NumkitValueCApi, ZeroAllocStringRefsAndAllocatorRouting)
         EXPECT_GT(arena.used(), before);
 
         before = arena.used();
-        keel::String s3 = vObj.objectClassName(alloc);
+        keel::String s3 = numkit::objects::className(vObj, alloc);
         EXPECT_EQ(s3.as_ref(), "datetime");
         EXPECT_EQ(s3.allocator(), alloc);
         EXPECT_GT(arena.used(), before);
 
         before = arena.used();
-        keel::String s4 = vFh.funcHandleName(alloc);
+        keel::String s4 = numkit::fn_handle::name(vFh, alloc);
         EXPECT_EQ(s4.as_ref(), "myfunc");
         EXPECT_EQ(s4.allocator(), alloc);
         EXPECT_GT(arena.used(), before);
 
         before = arena.used();
-        keel::String s5 = vFh.funcHandleSource(alloc);
+        keel::String s5 = numkit::fn_handle::source(vFh, alloc);
         EXPECT_EQ(s5.as_ref(), "@(x) x + 1");
         EXPECT_EQ(s5.allocator(), alloc);
         EXPECT_GT(arena.used(), before);

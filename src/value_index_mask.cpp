@@ -194,7 +194,7 @@ Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen,
         for (keel::usize i = 0; i < n; ++i)
             if (mask[i])
                 sel.push_back(i);
-        return self.objectGather(sel.data(), Dims(rr, cc), mr);
+        return objects::gather(self, sel.data(), Dims(rr, cc), mr);
     }
     // Typed integer / single: raw memcpy per selected element.
     case ValueType::INT8: case ValueType::INT16: case ValueType::INT32: case ValueType::INT64:
@@ -372,7 +372,7 @@ void indexDelete(Value &self, const keel::usize *indices, keel::usize count, kee
             if (!del[i])
                 kept.push_back(i);
         Dims rd = isRow ? Dims(keel::usize{1}, remaining) : Dims(remaining, keel::usize{1});
-        self = self.objectGather(kept.data(), rd, mr);
+        self = objects::gather(self, kept.data(), rd, mr);
         return;
     }
 
@@ -433,7 +433,7 @@ void indexDelete2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                 for (keel::usize r = 0; r < R; ++r)
                     if (!delR[r])
                         kept.push_back(c * R + r);
-            self = self.objectGather(kept.data(), Dims(newR, C), mr);
+            self = objects::gather(self, kept.data(), Dims(newR, C), mr);
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix(newR, C, t, mr);
@@ -481,7 +481,7 @@ void indexDelete2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                 if (!delC[c])
                     for (keel::usize r = 0; r < R; ++r)
                         kept.push_back(c * R + r);
-            self = self.objectGather(kept.data(), Dims(R, newC), mr);
+            self = objects::gather(self, kept.data(), Dims(R, newC), mr);
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix(R, newC, t, mr);

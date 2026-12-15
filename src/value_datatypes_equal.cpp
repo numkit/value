@@ -262,13 +262,13 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
         return true;
     }
     if (t == ValueType::OBJECT) {
-        if (a.objectClassNameRef() != b.objectClassNameRef()
-            || a.objectIsHandle() != b.objectIsHandle())
+        if (objects::classNameRef(a) != objects::classNameRef(b)
+            || objects::isHandle(a) != objects::isHandle(b))
             return false;
-        const bool isHandle = a.objectIsHandle();
+        const bool isHandle = objects::isHandle(a);
         for (keel::usize i = 0u; i < n; ++i) {
-            const ObjectState *sa = a.objectStateAt(i);
-            const ObjectState *sb = b.objectStateAt(i);
+            const ObjectState *sa = objects::stateAt(a, i);
+            const ObjectState *sb = objects::stateAt(b, i);
             if (isHandle) {
                 if (sa != sb)
                     return false;
