@@ -1,10 +1,10 @@
-// src/value_tensor_find.cpp
+// src/tensor_find.cpp
 //
 // Pure L0 find, nnz, and nonzeros operations over numkit::Value.
 
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/sparse_ops.hpp>
-#include "value_tensor_internal.hpp"
+#include "tensor_internal.hpp"
 
 #include <keel/algo.h>
 #include <keel/arena.h>

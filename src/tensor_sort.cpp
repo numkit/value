@@ -1,10 +1,10 @@
-// src/value_tensor_sort.cpp
+// src/tensor_sort.cpp
 //
 // Pure L0 sort, sortValues, and issorted over numkit::Value
 // using keel::radix_sort, keel::radix_sort_by_key, and keel::stable_sort.
 
 #include <numkit/value/tensor_ops.hpp>
-#include "value_tensor_internal.hpp"
+#include "tensor_internal.hpp"
 
 #include <keel/algo.h>
 #include <keel/arena.h>

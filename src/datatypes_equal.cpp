@@ -1,4 +1,4 @@
-// src/value_datatypes_equal.cpp
+// src/datatypes_equal.cpp
 //
 // Deep structural & numerical equality (valuesEqual, isequal, isequaln).
 

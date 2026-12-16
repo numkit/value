@@ -1,4 +1,4 @@
-// src/value_tensor_pad.cpp
+// src/tensor_pad.cpp
 //
 // Pure L0 paddata, trimdata, resize, head, and tail operations over numkit::Value.
 

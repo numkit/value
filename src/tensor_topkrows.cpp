@@ -1,9 +1,9 @@
-// src/value_tensor_topkrows.cpp
+// src/tensor_topkrows.cpp
 //
 // Pure L0 topkrows over numkit::Value.
 
 #include <numkit/value/tensor_ops.hpp>
-#include "value_tensor_internal.hpp"
+#include "tensor_internal.hpp"
 
 #include <keel/algo.h>
 #include <keel/arena.h>

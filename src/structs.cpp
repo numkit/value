@@ -1,4 +1,4 @@
-// src/value_structs.cpp
+// src/structs.cpp
 //
 // Struct array factories, zero-cost ConstStructView/MutStructView, and numkit::structs ops.
 

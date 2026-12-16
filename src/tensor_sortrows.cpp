@@ -1,9 +1,9 @@
-// src/value_tensor_sortrows.cpp
+// src/tensor_sortrows.cpp
 //
 // Pure L0 sortrows, issortedrows, and topkrows over numkit::Value.
 
 #include <numkit/value/tensor_ops.hpp>
-#include "value_tensor_internal.hpp"
+#include "tensor_internal.hpp"
 
 #include <keel/algo.h>
 #include <keel/arena.h>

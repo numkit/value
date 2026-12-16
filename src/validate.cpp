@@ -1,4 +1,4 @@
-// src/value_validate.cpp
+// src/validate.cpp
 //
 // Pure L0 validateattributes implementation over numkit::Value.
 

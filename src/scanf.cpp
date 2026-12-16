@@ -1,4 +1,4 @@
-// src/value_scanf.cpp
+// src/scanf.cpp
 //
 // Pure L0 scanf-cycle formatting parser and read-size parser (zero <cstdlib>).
 

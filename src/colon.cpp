@@ -1,4 +1,4 @@
-// src/value_colon.cpp
+// src/colon.cpp
 // Colon sequence builders and struct concatenation over numkit::Value.
 
 #include "value_internal.hpp"

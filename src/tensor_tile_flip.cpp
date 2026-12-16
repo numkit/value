@@ -1,10 +1,10 @@
-// src/value_tensor_tile_flip.cpp
+// src/tensor_tile_flip.cpp
 //
 // Pure L0 flip, fliplr, flipud, rot90, repmat, and repelem operations over numkit::Value.
 
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/sparse_ops.hpp>
-#include "value_tensor_internal.hpp"
+#include "tensor_internal.hpp"
 
 #include <keel/arena.h>
 #include <keel/array.h>

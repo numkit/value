@@ -1,4 +1,4 @@
-// src/value_tensor_shape.cpp
+// src/tensor_shape.cpp
 //
 // Pure L0 reshape, squeeze, shiftdim, permute, ipermute, cat/horzcat/vertcat,
 // sub2ind, and ind2sub operations over numkit::Value.

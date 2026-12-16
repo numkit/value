@@ -1,4 +1,4 @@
-// src/value_tensor_construct.cpp
+// src/tensor_construct.cpp
 //
 // Pure L0 array construction and shape-query operations over numkit::Value.
 

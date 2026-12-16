@@ -1,6 +1,6 @@
-// src/value_tensor_internal.hpp
+// src/tensor_internal.hpp
 //
-// Private shared L0 tensor helpers for modules/value/src/value_tensor_*.cpp.
+// Private shared L0 tensor helpers for modules/value/src/tensor_*.cpp.
 #pragma once
 
 #include <keel/algo.h>

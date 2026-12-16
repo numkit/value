@@ -101,51 +101,51 @@ add_library(numkit_value STATIC
     src/arg_parser.cpp
     src/argcheck.cpp
     src/argcheck_scalars.cpp
+    src/casts_text.cpp
+    src/cell_struct.cpp
+    src/colon.cpp
+    src/concat.cpp
+    src/containers.cpp
     src/data_buffer.cpp
+    src/datatypes_casts.cpp
+    src/datatypes_equal.cpp
+    src/datatypes_limits.cpp
+    src/datatypes_predicates.cpp
     src/dictionary_map.cpp
     src/dims.cpp
     src/heap_object.cpp
+    src/index_get.cpp
+    src/index_mask.cpp
+    src/index_set.cpp
+    src/index_set_nd.cpp
+    src/marshal.cpp
+    src/object.cpp
+    src/permute.cpp
+    src/printf.cpp
+    src/scanf.cpp
+    src/shape.cpp
+    src/sparse.cpp
+    src/sparse_graph.cpp
+    src/sparse_index.cpp
+    src/sparse_linalg.cpp
+    src/sparse_ops.cpp
+    src/sparse_reduce.cpp
+    src/structs.cpp
+    src/tensor_construct.cpp
+    src/tensor_find.cpp
+    src/tensor_issorted.cpp
+    src/tensor_pad.cpp
+    src/tensor_shape.cpp
+    src/tensor_sort.cpp
+    src/tensor_sortrows.cpp
+    src/tensor_sparse.cpp
+    src/tensor_tile_flip.cpp
+    src/tensor_topkrows.cpp
+    src/text_format.cpp
+    src/validate.cpp
     src/value_access.cpp
-    src/value_casts_text.cpp
-    src/value_cell_struct.cpp
-    src/value_colon.cpp
-    src/value_concat.cpp
-    src/value_containers.cpp
     src/value_core.cpp
-    src/value_datatypes_casts.cpp
-    src/value_datatypes_equal.cpp
-    src/value_datatypes_limits.cpp
-    src/value_datatypes_predicates.cpp
-    src/value_format.cpp
-    src/value_index_get.cpp
-    src/value_index_mask.cpp
-    src/value_index_set.cpp
-    src/value_index_set_nd.cpp
-    src/value_marshal.cpp
-    src/value_object.cpp
-    src/value_permute.cpp
-    src/value_printf.cpp
-    src/value_scanf.cpp
-    src/value_shape.cpp
-    src/value_sparse.cpp
-    src/value_sparse_graph.cpp
-    src/value_sparse_index.cpp
-    src/value_sparse_linalg.cpp
-    src/value_sparse_ops.cpp
-    src/value_sparse_reduce.cpp
-    src/value_structs.cpp
-    src/value_tensor_construct.cpp
-    src/value_tensor_find.cpp
-    src/value_tensor_pad.cpp
-    src/value_tensor_shape.cpp
-    src/value_tensor_issorted.cpp
-    src/value_tensor_sort.cpp
-    src/value_tensor_sortrows.cpp
-    src/value_tensor_topkrows.cpp
-    src/value_tensor_sparse.cpp
-    src/value_tensor_tile_flip.cpp
     src/value_type.cpp
-    src/value_validate.cpp
 )
 
 add_library(numkit::value ALIAS numkit_value)

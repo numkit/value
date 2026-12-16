@@ -1,9 +1,9 @@
-// src/value_tensor_issorted.cpp
+// src/tensor_issorted.cpp
 //
 // Pure L0 issorted and issortedrows over numkit::Value.
 
 #include <numkit/value/tensor_ops.hpp>
-#include "value_tensor_internal.hpp"
+#include "tensor_internal.hpp"
 
 #include <keel/arena.h>
 #include <keel/array.h>
