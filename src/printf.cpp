@@ -393,8 +393,8 @@ keel::String formatPass(keel::StringRef fmt, keel::ArrayRef<Value> args,
                 if (ai >= args.size()) return false;
                 const Value &cur = args[ai];
                 if (!wholeStr && cur.isChar()) {
-                    const char *cd = cur.data<char>();
-                    chVal = (cur.numel() == 0u || !cd) ? ' ' : cd[ci++];
+                    const keel::ArrayRef<char> cd = cur.span<char>();
+                    chVal = cd.empty() ? ' ' : cd[ci++];
                     if (ci >= cur.numel()) { ++ai; ci = 0u; }
                     hasCh = true;
                     return true;

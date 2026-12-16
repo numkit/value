@@ -82,7 +82,7 @@ inline constexpr keel::u32 kElementwiseMaxWorkers = 6u;
 }
 
 inline void validateBroadcastDimsOrThrow(const Value &a, const Value &b, Dims &outD,
-                                         const char *lineTag = "broadcast")
+                                         keel::StringRef lineTag = "broadcast")
 {
     if (broadcastDimsND(a.dims(), b.dims(), outD))
         return;

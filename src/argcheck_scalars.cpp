@@ -445,7 +445,7 @@ void requireClassSet(const Value &x, ClassMask accept, keel::StringRef fn,
     const Class c = classBitOf(x.type());
     if (maskAccepts(accept, c))
         return;
-    const char *got = mtypeName(x.type());
+    const keel::StringRef got = mtypeName(x.type());
     if (c == ClsCpx && !voice.complexRejected.empty())
         detail::fail(keel::format_small<192>(
                          "{}: {} must be real (got a complex array).", fn, argName),

@@ -155,7 +155,7 @@ DataBuffer *DataBuffer::createSlice(DataBuffer *parent, keel::usize byteOffset,
     if (!root->owns_) {
         // Non-owning external view: copy into owning buffer so external lifetime is unaffected.
         DataBuffer *copyBuf = create(bytes, alloc);
-        keel::mem_copy(copyBuf->data(), static_cast<const char *>(parent->data()) + byteOffset, bytes);
+        keel::mem_copy(copyBuf->data(), static_cast<const keel::u8 *>(parent->data()) + byteOffset, bytes);
         return copyBuf;
     }
 
@@ -171,7 +171,7 @@ DataBuffer *DataBuffer::createSlice(DataBuffer *parent, keel::usize byteOffset,
         parent->lockSlices();
         root = parent;
     }
-    void *slicePtr = static_cast<char *>(parent->data_) + byteOffset;
+    void *slicePtr = static_cast<keel::u8 *>(parent->data_) + byteOffset;
     auto *s = ::new (mem) DataBuffer(SliceTag{}, root, slicePtr, bytes, a);
     s->nextSlice_ = root->sliceHead_;
     if (root->sliceHead_)

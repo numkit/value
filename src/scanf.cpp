@@ -24,7 +24,7 @@
 
 namespace numkit {
 
-SizeSpec parseReadSize(const Value &sz, const char *fn)
+SizeSpec parseReadSize(const Value &sz, keel::StringRef fn)
 {
     if (sz.isScalar()) {
         const keel::f64 s = sz.toScalar();

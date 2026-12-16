@@ -19,7 +19,7 @@
 namespace numkit {
 namespace {
 
-inline keel::String readTypeName(const Value &t, const char *def)
+inline keel::String readTypeName(const Value &t, keel::StringRef def)
 {
     if (t.isEmpty()) return keel::String::from(def);
     if (!t.isText())
@@ -37,7 +37,7 @@ inline Value typedScalar(ValueType vt, T v, keel::Allocator *mr)
     return r;
 }
 
-inline keel::String readLikeClass(const Value &t, const Value &proto, bool expectInt, const char *fn)
+inline keel::String readLikeClass(const Value &t, const Value &proto, bool expectInt, keel::StringRef fn)
 {
     if (!t.isText() || t.toString() != "like")
         throw Error("Expected 'like' followed by prototype", 0, 0, fn, "", "numkit:invalidClassName");

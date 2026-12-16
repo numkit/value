@@ -104,7 +104,7 @@ inline Dims parseEmptyDims(keel::ArrayRef<Value> args, keel::StringRef fnName, k
 
 inline Value makeEmptyOfType(ValueType t, keel::ArrayRef<Value> args, keel::Allocator *mr)
 {
-    const char *tn = mtypeName(t);
+    const keel::StringRef tn = mtypeName(t);
     keel::SmallString<64> fnName;
     keel::format_into(fnName, "{}.empty", tn);
     const Dims d = parseEmptyDims(args, fnName.as_ref(), mr);

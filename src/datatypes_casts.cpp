@@ -38,19 +38,19 @@ keel::f64 parseStringNum(keel::StringRef raw) noexcept
     while (e > b && isWs(raw[e - 1u])) --e;
     if (b >= e) return keel::Limits<keel::f64>::quiet_nan();
     const keel::StringRef t = raw.substr(b, e - b);
-    auto lowerEq = [](keel::StringRef s, const char *lit, keel::usize len) noexcept {
-        if (s.size() != len) return false;
-        for (keel::usize i = 0u; i < len; ++i) {
+    auto lowerEq = [](keel::StringRef s, keel::StringRef lit) noexcept {
+        if (s.size() != lit.size()) return false;
+        for (keel::usize i = 0u; i < lit.size(); ++i) {
             const char c = (s[i] >= 'A' && s[i] <= 'Z') ? static_cast<char>(s[i] + ('a' - 'A')) : s[i];
             if (c != lit[i]) return false;
         }
         return true;
     };
-    if (lowerEq(t, "inf", 3u) || lowerEq(t, "+inf", 4u))
+    if (lowerEq(t, "inf") || lowerEq(t, "+inf"))
         return keel::Limits<keel::f64>::infinity();
-    if (lowerEq(t, "-inf", 4u))
+    if (lowerEq(t, "-inf"))
         return -keel::Limits<keel::f64>::infinity();
-    if (lowerEq(t, "nan", 3u) || lowerEq(t, "+nan", 4u) || lowerEq(t, "-nan", 4u))
+    if (lowerEq(t, "nan") || lowerEq(t, "+nan") || lowerEq(t, "-nan"))
         return keel::Limits<keel::f64>::quiet_nan();
     auto r = keel::parse_f64(t);
     return r.is_ok() ? r.value() : keel::Limits<keel::f64>::quiet_nan();

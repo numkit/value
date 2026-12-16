@@ -35,7 +35,7 @@ inline ValueType denseProtoType(const ProtoSpec &spec) noexcept
 
 inline Value buildSparseProto(keel::usize rows, keel::usize cols, const ProtoSpec &spec,
                               keel::f64 fillVal, bool diagOnly,
-                              const char *fn, keel::Allocator *mr)
+                              keel::StringRef fn, keel::Allocator *mr)
 {
     const bool isLogical = (spec.type == ValueType::LOGICAL);
     if (!isLogical && spec.type != ValueType::DOUBLE) {

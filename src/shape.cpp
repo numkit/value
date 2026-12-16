@@ -183,7 +183,7 @@ Value makeSliceView(const Value &self, const Dims &sliceDims, keel::usize elemOf
     }
 
     Value copyOut = Value::forDimsUninit(sliceDims, t, mr);
-    keel::mem_copy(copyOut.rawDataMut(), static_cast<const char *>(self.rawData()) + byteOffset, sliceBytes);
+    keel::mem_copy(copyOut.rawDataMut(), static_cast<const keel::u8 *>(self.rawData()) + byteOffset, sliceBytes);
     return copyOut;
 }
 
@@ -270,8 +270,8 @@ void resize2D(Value &self, keel::usize newRows, keel::usize newCols, keel::Alloc
         keel::mem_set(nb2->data(), keel::u8{0}, nb);
     DataBuffer *oldBuf = ValueInternalAccess::heap(self)->dense().buffer;
     if (oldBuf && nb2 && cr > 0 && cc > 0) {
-        const char *s = oldBuf->as<char>();
-        char *d = nb2->as<char>();
+        const keel::u8 *s = oldBuf->as<keel::u8>();
+        keel::u8 *d = nb2->as<keel::u8>();
         for (keel::usize c = 0; c < cc; ++c)
             keel::mem_copy(d + c * newRows * es, s + c * oldR * es, cr * es);
     }
@@ -338,8 +338,8 @@ void resize3D(Value &self, keel::usize nr, keel::usize nc, keel::usize np, keel:
         keel::mem_set(nb2->data(), keel::u8{0}, nb);
     DataBuffer *oldBuf = ValueInternalAccess::heap(self)->dense().buffer;
     if (oldBuf && nb2 && cr > 0 && cc > 0 && cp > 0) {
-        const char *s = oldBuf->as<char>();
-        char *d = nb2->as<char>();
+        const keel::u8 *s = oldBuf->as<keel::u8>();
+        keel::u8 *d = nb2->as<keel::u8>();
         for (keel::usize p = 0; p < cp; ++p)
             for (keel::usize c = 0; c < cc; ++c)
                 keel::mem_copy(d + (p * nr * nc + c * nr) * es,
@@ -441,8 +441,8 @@ void resizeND(Value &self, const keel::usize *newDims, keel::i32 nd, keel::Alloc
         keel::mem_set(nb2->data(), keel::u8{0}, nb);
     DataBuffer *oldBuf = ValueInternalAccess::heap(self)->dense().buffer;
     if (oldBuf && nb2 && commonTotal > 0) {
-        const char *src = oldBuf->as<char>();
-        char *dst = nb2->as<char>();
+        const keel::u8 *src = oldBuf->as<keel::u8>();
+        keel::u8 *dst = nb2->as<keel::u8>();
         Dims commonD(commonDims, commonNd);
         keel::usize coords[kMaxNd] = {0};
         do {

@@ -105,7 +105,7 @@ Value elemAt(const Value &v, keel::usize idx, keel::Allocator *mr)
         keel::usize es = elementSize(t);
         Value r = Value::matrix(1, 1, t, mr);
         keel::mem_copy(r.rawDataMut(),
-                       static_cast<const char *>(v.rawData()) + idx * es, es);
+                       static_cast<const keel::u8 *>(v.rawData()) + idx * es, es);
         return r;
     }
     default:
@@ -653,7 +653,7 @@ keel::String charRow(const Value &v, keel::usize r, keel::Allocator *alloc)
     auto &d = v.dims();
     if (r >= d.rows())
         throw numkit::Error("charRow: row index out of bounds");
-    const char *cd = v.data<char>();
+    const keel::ArrayRef<char> cd = v.span<char>();
     keel::usize R = d.rows(), C = d.cols();
     keel::String s = keel::String::with_capacity(C, alloc);
     for (keel::usize c = 0; c < C; ++c)

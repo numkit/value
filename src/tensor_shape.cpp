@@ -100,7 +100,7 @@ keel::Array<keel::i32> permFromValue(const Value &v, keel::Allocator *mr)
     return p;
 }
 
-inline ValueType promoteCatOutType(const Value *values, keel::usize count, const char *ctxMsg)
+inline ValueType promoteCatOutType(const Value *values, keel::usize count, keel::StringRef ctxMsg)
 {
     bool hasObj = false, hasCell = false, hasChar = false, hasInt = false;
     bool hasComplex = false, hasSingle = false, hasDouble = false, hasLogical = false;
@@ -205,7 +205,7 @@ Value catDim3(const Value *values, keel::usize count, keel::Allocator *mr)
         return r;
     }
     const keel::usize es = elementSize(outType);
-    char *dst = static_cast<char *>(r.rawDataMut());
+    keel::u8 *dst = static_cast<keel::u8 *>(r.rawDataMut());
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::usize pageOff = 0u;
     for (keel::usize i = 0u; i < count; ++i) {
@@ -214,7 +214,7 @@ Value catDim3(const Value *values, keel::usize count, keel::Allocator *mr)
         const Value cv = castCatOperand(v, outType, scratch.allocator());
         const keel::usize P = v.dims().is3D() ? v.dims().pages() : 1u;
         keel::mem_copy(dst + pageOff * R * C * es,
-                       static_cast<const char *>(cv.rawData()), R * C * P * es);
+                       static_cast<const keel::u8 *>(cv.rawData()), R * C * P * es);
         pageOff += P;
     }
     return r;

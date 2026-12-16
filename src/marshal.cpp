@@ -439,7 +439,7 @@ void copyAsDouble(const Value &v, keel::f64 *dst)
         return;
     }
     case ValueType::CHAR: {
-        const char *s = v.data<char>();
+        const keel::ArrayRef<char> s = v.span<char>();
         for (keel::usize i = 0u; i < n; ++i) dst[i] = keel::as<keel::f64>(keel::as<keel::u8>(s[i]));
         return;
     }

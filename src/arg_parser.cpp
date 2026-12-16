@@ -319,9 +319,9 @@ keel::i32 matchOptKey(keel::StringRef optName, keel::StringRef optAlias,
 void checkScalarStruct(const Value &st, keel::i32 stPos, keel::StringRef fn, bool nvContext)
 {
     if (st.numel() != 1u) {
-        const char *fmt = nvContext
-            ? "{}: options structure at argument {} must be a 1x1 struct (argument is {})."
-            : "{}: options structure at argument {} must be a scalar 1x1 struct (argument is {}).";
+        const keel::StringRef fmt = nvContext
+            ? keel::StringRef("{}: options structure at argument {} must be a 1x1 struct (argument is {}).")
+            : keel::StringRef("{}: options structure at argument {} must be a scalar 1x1 struct (argument is {}).");
         fail(keel::format_small<192>(fmt, fn, stPos, dimsStr(st)),
              fn, keel::format_small<96>("numkit:{}:badStruct", fn));
     }

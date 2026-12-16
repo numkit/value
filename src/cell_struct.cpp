@@ -44,7 +44,7 @@ Value singleStructFromArrayElem(const Value &arr, keel::usize idx, keel::Allocat
     return single;
 }
 
-keel::usize resolveCellSubscriptLinear(const Value &cur, const Value &cellSub, const char *fn)
+keel::usize resolveCellSubscriptLinear(const Value &cur, const Value &cellSub, keel::StringRef fn)
 {
     const keel::usize nSub = cellSub.numel();
     if (nSub == 0u) return 0u;
@@ -146,7 +146,7 @@ Value num2cellDim(const Value &x, keel::ArrayRef<keel::i32> dims, keel::Allocato
     return out;
 }
 
-keel::Array<keel::String> extractFieldNames(const Value &fields, const char *fn, keel::Allocator *alloc)
+keel::Array<keel::String> extractFieldNames(const Value &fields, keel::StringRef fn, keel::Allocator *alloc)
 {
     keel::Array<keel::String> out(alloc);
     if (fields.isCell()) {
@@ -165,7 +165,7 @@ keel::Array<keel::String> extractFieldNames(const Value &fields, const char *fn,
     if (fields.isChar()) {
         const keel::usize nr = fields.dims().rows(), nc = fields.dims().cols();
         if (nr <= 1u) { out.push_back(keel::String(fields.asStringRef(), alloc)); return out; }
-        const char *src = fields.data<char>();
+        const keel::ArrayRef<char> src = fields.span<char>();
         out.reserve(nr);
         for (keel::usize r = 0u; r < nr; ++r) {
             keel::String row(alloc); row.reserve(nc);
@@ -178,7 +178,7 @@ keel::Array<keel::String> extractFieldNames(const Value &fields, const char *fn,
     throw Error(keel::format("{}: fields must be text or cell array", fn), 0, 0, fn, "", keel::format_small<96>("numkit:{}:fieldsType", fn).c_str());
 }
 
-void parsePartitionSizes(const Value &v, keel::Array<keel::usize> &out, const char *fn, keel::ArenaTemp &scratch)
+void parsePartitionSizes(const Value &v, keel::Array<keel::usize> &out, keel::StringRef fn, keel::ArenaTemp &scratch)
 {
     const auto dv = coerce::viewDouble(v, scratch);
     out.reserve(dv.size());
@@ -361,7 +361,7 @@ Value cellstr(const Value &x, keel::Allocator *mr)
             cells::atMut(c, 0u) = x.isEmpty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : x;
             return c;
         }
-        const char *src = x.data<char>();
+        const keel::ArrayRef<char> src = x.span<char>();
         Value out = cells::create(nr, 1u, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::String row(scratch.allocator()); row.reserve(nc);

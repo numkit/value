@@ -8,6 +8,7 @@
 #include <keel/core.h>
 #include <keel/format.h>
 #include <keel/memory.h>
+#include <keel/ref.h>
 #include <keel/vmath.h>
 
 #include <numkit/value/coercions.hpp>
@@ -28,7 +29,7 @@ inline keel::i32 firstNonSingletonDim(const Value &x)
     return 1;
 }
 
-inline keel::i32 validateDim(const Value &x, keel::i32 dim, const char *fn)
+inline keel::i32 validateDim(const Value &x, keel::i32 dim, keel::StringRef fn)
 {
     if (dim < 1) {
         throw Error(keel::format("{}: dim must be a positive integer", fn),
@@ -225,7 +226,7 @@ Value applyAlongDim(const Value &x, keel::i32 dim, F &&f, keel::Allocator *mr = 
     return out;
 }
 
-inline keel::i32 resolveDim(const Value &x, keel::i32 explicitDim, const char *fn)
+inline keel::i32 resolveDim(const Value &x, keel::i32 explicitDim, keel::StringRef fn)
 {
     if (explicitDim > 0) return validateDim(x, explicitDim, fn);
     return firstNonSingletonDim(x);

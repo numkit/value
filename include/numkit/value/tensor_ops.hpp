@@ -148,14 +148,14 @@ void ind2sub(const Value &siz,
 
 [[nodiscard]] Value flipCellStr(const Value &x,
                                 keel::i32 axis,
-                                const char *fn,
+                                keel::StringRef fn,
                                 keel::Allocator *mr = nullptr);
 [[nodiscard]] Value flipNDAlongAxis(const Value &x,
                                     keel::i32 axis,
-                                    const char *fn,
+                                    keel::StringRef fn,
                                     keel::Allocator *mr = nullptr);
 [[nodiscard]] Value transpose2D(const Value &x,
-                                const char *fnName = "transpose",
+                                keel::StringRef fnName = "transpose",
                                 keel::Allocator *mr = nullptr);
 [[nodiscard]] Value flip(const Value &x, keel::i32 dim1Based = 0, keel::Allocator *mr = nullptr);
 [[nodiscard]] Value flip(const Value &x, const Value &dim, keel::Allocator *mr = nullptr);

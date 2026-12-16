@@ -2,6 +2,7 @@
 #pragma once
 
 #include <keel/core.h>
+#include <keel/ref.h>
 
 namespace numkit {
 
@@ -33,7 +34,7 @@ enum class ValueType : keel::u8 {
              // s.field expansion that splicing contexts flatten. Reuses HeapObject::cellData.
 };
 
-const char *mtypeName(ValueType t);
+[[nodiscard]] keel::StringRef mtypeName(ValueType t) noexcept;
 keel::usize elementSize(ValueType t);
 bool isIntegerType(ValueType t);
 bool isFloatType(ValueType t); // double or single

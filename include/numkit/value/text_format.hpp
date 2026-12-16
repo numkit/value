@@ -100,7 +100,7 @@ struct SizeSpec {
 };
 
 /// Parse a read-size specification (`n`, `Inf`, `[m n]`, or `[m Inf]`).
-[[nodiscard]] SizeSpec parseReadSize(const Value &sz, const char *fn);
+[[nodiscard]] SizeSpec parseReadSize(const Value &sz, keel::StringRef fn);
 
 /// Summary of a cyclic scanf parse pass.
 struct ScanfOut {

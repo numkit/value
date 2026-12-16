@@ -201,7 +201,7 @@ void find(const Value &x, keel::usize k, bool fromLast, keel::MutArrayRef<Value>
         }
         case ValueType::CHAR: {
             Value valV = mk(ValueType::CHAR);
-            const char *src = x.data<char>();
+            const keel::ArrayRef<char> src = x.span<char>();
             char *vd = valV.dataMut<char>();
             for (keel::usize t = 0u; t < count; ++t) vd[t] = src[lin[start + t]];
             outs[2] = keel::move(valV);

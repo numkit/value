@@ -233,7 +233,7 @@ inline bool isSortNvKey(const Value &v)
     return s == "missingplacement" || s == "comparisonmethod";
 }
 
-inline NanPlace parseNanPlacementVal(const Value &v, const char *fn)
+inline NanPlace parseNanPlacementVal(const Value &v, keel::StringRef fn)
 {
     if (!v.isText() || (v.isString() && !v.isScalar()))
         throw Error(keel::format("{}: MissingPlacement must be 'auto', 'first', or 'last'", fn),
@@ -246,7 +246,7 @@ inline NanPlace parseNanPlacementVal(const Value &v, const char *fn)
                 0, 0, fn, "", keel::format("numkit:{}:badMissingPlacement", fn));
 }
 
-inline SortCmp parseCmpMethodVal(const Value &v, const char *fn)
+inline SortCmp parseCmpMethodVal(const Value &v, keel::StringRef fn)
 {
     if (!v.isText() || (v.isString() && !v.isScalar()))
         throw Error(keel::format("{}: ComparisonMethod must be 'auto', 'real', or 'abs'", fn),

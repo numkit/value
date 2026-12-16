@@ -58,7 +58,7 @@ Value toString(const Value &x, keel::Allocator *mr)
         keel::ArenaTemp scratch = keel::get_scratch(p);
         keel::String row(scratch.allocator());
         row.reserve(nc);
-        const char *cd = x.data<char>();
+        const keel::ArrayRef<char> cd = x.span<char>();
         auto result = strings::array(nr, 1u, p);
         for (keel::usize r = 0u; r < nr; ++r) {
             row.clear();
@@ -351,7 +351,7 @@ Value charArray(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
             continue;
         }
         if (c > 0u) {
-            const char *src = cv.data<char>();
+            const keel::ArrayRef<char> src = cv.span<char>();
             for (keel::usize cc = 0u; cc < c; ++cc) {
                 for (keel::usize rr = 0u; rr < r; ++rr)
                     dst[cc * totalRows + (rowOff + rr)] = src[cc * r + rr];
@@ -388,7 +388,7 @@ Value strvcat(keel::ArrayRef<Value> args, keel::Allocator *mr)
         const keel::usize r = c.dims().rows();
         const keel::usize col = c.dims().cols();
         if (r == 0u || col == 0u) return;
-        const char *cd = c.data<char>();
+        const keel::ArrayRef<char> cd = c.span<char>();
         maxCols = keel::max(maxCols, col);
         for (keel::usize ri = 0u; ri < r; ++ri) {
             keel::String s(sa);

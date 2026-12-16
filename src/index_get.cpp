@@ -33,8 +33,8 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
     case ValueType::COMPLEX_SINGLE: {
         auto result = Value::matrixUninit(rr, cc, t, mr);
         const keel::usize es = elementSize(t);
-        const char *src = static_cast<const char *>(self.rawData());
-        char *dst = static_cast<char *>(result.rawDataMut());
+        const auto *src = static_cast<const keel::u8 *>(self.rawData());
+        auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
         for (keel::usize i = 0; i < count; ++i)
             keel::mem_copy(dst + i * es, src + indices[i] * es, es);
         return coerce::narrowComplex(keel::move(result), mr);
@@ -51,7 +51,7 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
         auto result = Value::matrixUninit(1, count, ValueType::CHAR, mr);
         if (count > 0) {
             char *dst = result.dataMut<char>();
-            const char *src = self.data<char>();
+            const keel::ArrayRef<char> src = self.span<char>();
             for (keel::usize i = 0; i < count; ++i)
                 dst[i] = src[indices[i]];
         }
@@ -94,8 +94,8 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
     case ValueType::SINGLE: {
         keel::usize es = elementSize(t);
         auto result = Value::matrix(rr, cc, t, mr);
-        const char *src = static_cast<const char *>(self.rawData());
-        char *dst = static_cast<char *>(result.rawDataMut());
+        const auto *src = static_cast<const keel::u8 *>(self.rawData());
+        auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
         for (keel::usize i = 0; i < count; ++i)
             keel::mem_copy(dst + i * es, src + indices[i] * es, es);
         return result;
@@ -348,8 +348,8 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
 
     auto result = Value::matrixUninit(nrows, ncols, t, mr);
 
-    const char *src = static_cast<const char *>(self.rawData());
-    char *dst = static_cast<char *>(result.rawDataMut());
+    const auto *src = static_cast<const keel::u8 *>(self.rawData());
+    auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
 
     // Non-contiguous column gather when all rows are selected
     if (rowIdx == nullptr && nrows == srcRows) {
@@ -378,7 +378,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
         const keel::usize r0 = rowIdx ? rowIdx[0] : 0;
         const keel::usize colBytes = nrows * es;
         const keel::usize srcStrideBytes = srcRows * es;
-        const char *srcRowBase = src + r0 * es;
+        const keel::u8 *srcRowBase = src + r0 * es;
         if (colBytes * ncols >= (keel::usize{1} << 20) && ncols >= 8) {
             const keel::usize grain = keel::max<keel::usize>(1, (keel::usize{1} << 18) / colBytes);
             keel::parallel_for(ncols, grain,
@@ -532,8 +532,8 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
     auto result = squeezePage ? Value::matrixUninit(nrows, ncols, t, mr)
                               : Value::matrix3dUninit(nrows, ncols, npages, t, mr);
 
-    const char *src = static_cast<const char *>(self.rawData());
-    char *dst = static_cast<char *>(result.rawDataMut());
+    const auto *src = static_cast<const keel::u8 *>(self.rawData());
+    auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
 
     // Contiguous page, column-fiber, or 3-D sub-box fast paths
     if (isContiguousSubscript(rowIdx, nrows)) {
@@ -545,7 +545,7 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
             const keel::usize c0 = colIdx ? colIdx[0] : 0;
             if (c0 == 0 && ncols == d.cols() && isContiguousSubscript(pageIdx, npages)) {
                 const keel::usize p0 = pageIdx ? pageIdx[0] : 0;
-                const char *srcStart = src + d.sub2ind(0, 0, p0) * es;
+                const keel::u8 *srcStart = src + d.sub2ind(0, 0, p0) * es;
                 if (totalBytes >= (keel::usize{1} << 20)) {
                     keel::parallel_for(totalBytes, keel::usize{1} << 19,
                                        [dst, srcStart](keel::usize s, keel::usize e) noexcept {
@@ -738,8 +738,8 @@ Value indexGetND(const Value &self, const keel::usize *const *perDimIdx,
             ++outIdx;
         } while (incrementCoords(coords, outIter));
     } else {
-        const char *src = static_cast<const char *>(self.rawData());
-        char *dst = static_cast<char *>(result.rawDataMut());
+        const auto *src = static_cast<const keel::u8 *>(self.rawData());
+        auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
 
         keel::i32 startAxis = 0;
         const keel::usize contigElems =
@@ -768,7 +768,7 @@ Value indexGetND(const Value &self, const keel::usize *const *perDimIdx,
             const keel::usize n0 = perDimCount[0];
             forEachOuterSlabOffset(1, nd, loopN, perDimIdx, perDimCount, srcStrides,
                                    [&](keel::usize baseOff) {
-                                       const char *srcCol = src + baseOff * es;
+                                       const keel::u8 *srcCol = src + baseOff * es;
                                        for (keel::usize r = 0; r < n0; ++r) {
                                            keel::mem_copy(dst + outIdx * es, srcCol + idx0[r] * es, es);
                                            ++outIdx;

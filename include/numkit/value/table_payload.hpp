@@ -16,6 +16,7 @@
 #include <keel/array.h>
 #include <keel/core.h>
 #include <keel/format.h>
+#include <keel/ref.h>
 #include <keel/smart_ptr.h>
 #include <keel/string.h>
 
@@ -110,7 +111,7 @@ struct TablePayload : NativePayload
         return -1;
     }
 
-    static keel::Array<keel::String> extractNames(const Value &v, const char *fn, const char *argName,
+    static keel::Array<keel::String> extractNames(const Value &v, keel::StringRef fn, keel::StringRef argName,
                                                   keel::Allocator *alloc = keel::default_allocator())
     {
         keel::Array<keel::String> out(alloc);
@@ -121,7 +122,7 @@ struct TablePayload : NativePayload
                 if (v.numel() > 0)
                     out.push_back(keel::String::from(v.toString().as_ref(), alloc));
             } else {
-                const char *cd = v.data<char>();
+                const keel::ArrayRef<char> cd = v.span<char>();
                 keel::usize r = v.dims().rows(), c = v.dims().cols();
                 for (keel::usize i = 0; i < r; ++i) {
                     keel::String s(alloc);
@@ -157,8 +158,8 @@ struct TablePayload : NativePayload
 
     static void validateUniqueNames(const keel::Array<keel::String> &names,
                                     keel::usize expectedCount,
-                                    const char *fn,
-                                    const char *kind)
+                                    keel::StringRef fn,
+                                    keel::StringRef kind)
     {
         if (names.size() != expectedCount) {
             throw Error(keel::format("{}: number of {} ({}) must match expected count ({})",
@@ -308,7 +309,7 @@ inline Value makeTableValue(keel::Arc<TablePayload> payload, keel::Allocator *mr
     if (!mr)
         mr = keel::default_allocator();
     auto st = keel::make_arc_in<ObjectState>(mr, mr);
-    const char *clsName = (payload && payload->isTimetable) ? "timetable" : "table";
+    const keel::StringRef clsName = (payload && payload->isTimetable) ? "timetable" : "table";
     st->native = keel::move(payload);
     return objects::create(clsName, keel::move(st), false, mr);
 }

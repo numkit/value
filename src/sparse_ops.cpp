@@ -1,6 +1,7 @@
 #include <numkit/value/sparse_ops.hpp>
 
 #include <keel/math.h>
+#include <keel/ref.h>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/struct_ops.hpp>
@@ -14,7 +15,7 @@ keel::Allocator *pickAlloc(keel::Allocator *a) noexcept
     return a ? a : keel::default_allocator();
 }
 
-keel::usize checkNonnegSize(const Value &v, const char *fn, keel::usize pos, const char *arg)
+keel::usize checkNonnegSize(const Value &v, keel::StringRef fn, keel::usize pos, keel::StringRef arg)
 {
     keel::f64 dv = argcheck::expectedReal(v, keel::as<keel::i32>(pos), arg, fn);
     if (!v.isScalar() || !keel::is_finite(dv) || dv < 0.0 || dv != keel::floor(dv))
@@ -22,7 +23,7 @@ keel::usize checkNonnegSize(const Value &v, const char *fn, keel::usize pos, con
     return keel::as<keel::usize>(dv);
 }
 
-keel::i64 checkPositiveSub(keel::f64 dv, const char *fn)
+keel::i64 checkPositiveSub(keel::f64 dv, keel::StringRef fn)
 {
     if (!keel::is_finite(dv) || dv < 1.0 || dv != keel::floor(dv))
         throw Error("Sparse subscripts must be positive integers.", 0, 0, fn, "", "numkit:badsubscript");

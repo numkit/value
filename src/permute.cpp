@@ -7,13 +7,14 @@
 #include <keel/array.h>
 #include <keel/format.h>
 #include <keel/math.h>
+#include <keel/ref.h>
 #include <keel/tensor_layout.h>
 
 namespace numkit {
 
 namespace {
 
-void validatePermOrder(const keel::i32 *perm, keel::usize n, keel::i32 arrNdims, const char *fn)
+void validatePermOrder(const keel::i32 *perm, keel::usize n, keel::i32 arrNdims, keel::StringRef fn)
 {
     if (n == 0u) {
         throw Error(keel::format("{}: perm vector must not be empty", fn),

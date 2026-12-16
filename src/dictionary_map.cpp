@@ -24,7 +24,7 @@
 namespace numkit {
 namespace {
 
-inline constexpr const char *kKVPayloadClass = "numkit.KVPayload";
+inline constexpr keel::StringRef kKVPayloadClass = "numkit.KVPayload";
 
 struct KVPayload final : NativePayload {
     enum KeyKind : keel::u8 { None = 0u, Str = 1u, Num = 2u };

@@ -3,7 +3,7 @@
 
 namespace numkit {
 
-const char *mtypeName(ValueType t)
+keel::StringRef mtypeName(ValueType t) noexcept
 {
     switch (t) {
     case ValueType::EMPTY:        return "empty";

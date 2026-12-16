@@ -2,6 +2,7 @@
 
 #include <keel/arena.h>
 #include <keel/math.h>
+#include <keel/ref.h>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/detail/heap_object.hpp>
 #include <numkit/value/error.hpp>
@@ -28,7 +29,7 @@ Value toRowVec1(keel::ArrayRef<keel::i64> arr, bool oneBased, keel::Allocator *m
 }
 
 template <typename Fn>
-auto withSparsePattern(const Value &a, const char *fn, keel::Allocator *mr, Fn &&cb)
+auto withSparsePattern(const Value &a, keel::StringRef fn, keel::Allocator *mr, Fn &&cb)
 {
     if (a.dims().ndim() > 2)
         throw Error("Sparse operation supports only 2-D inputs.", 0, 0, fn, "", "numkit:not2D");

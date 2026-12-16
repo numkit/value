@@ -104,8 +104,8 @@ void sortWithIndicesBnoF64(const keel::f64 *src, keel::usize B, keel::usize N, k
 }
 
 using SortCmp = tensor_detail::SortCmp;
-inline NanPlace parseNanPlacementVal(const Value &v, const char *fn) { return tensor_detail::parseNanPlacementVal(v, fn); }
-inline SortCmp parseCmpMethodVal(const Value &v, const char *fn) { return tensor_detail::parseCmpMethodVal(v, fn); }
+inline NanPlace parseNanPlacementVal(const Value &v, keel::StringRef fn) { return tensor_detail::parseNanPlacementVal(v, fn); }
+inline SortCmp parseCmpMethodVal(const Value &v, keel::StringRef fn) { return tensor_detail::parseCmpMethodVal(v, fn); }
 
 template <typename C>
 void sortComplexBno(const C *src, keel::usize B, keel::usize N, keel::usize O,
@@ -234,7 +234,7 @@ void sortAbsRealBno(const Value &x, keel::i32 dim, bool descend, NanPlace nanPla
         break;
     }
     case ValueType::CHAR: {
-        const char *sp = x.data<char>();
+        const keel::ArrayRef<char> sp = x.span<char>();
         char *dp = outVal.dataMut<char>();
         for (keel::usize i = 0u; i < x.numel(); ++i) dp[i] = sp[permOut[i]];
         break;

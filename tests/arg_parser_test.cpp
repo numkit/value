@@ -479,8 +479,8 @@ TEST(ValueHelpersTest, DimsAndStructAndArgcheckHelpers)
     EXPECT_EQ(dRep2.dim(1), 8u);
     EXPECT_EQ(dRep2.dim(2), 4u);
 
-    const char *const kFields[] = {"AbsTol", "MaxStep", "RelTol"};
-    Value s = numkit::structs::createWithFields(keel::ArrayRef<const char *const>(kFields, 3u), Value::Empty, mr);
+    const keel::StringRef kFields[] = {"AbsTol", "MaxStep", "RelTol"};
+    Value s = numkit::structs::createWithFields(keel::ArrayRef<keel::StringRef>(kFields, 3u), Value::Empty, mr);
     EXPECT_NE(numkit::structs::tryField(s, "MaxStep"), nullptr);
     EXPECT_EQ(numkit::structs::tryField(s, "maxstep"), nullptr);
     numkit::structs::fieldMut(s, "RelTol") = Value::scalar(1e-5, mr);
@@ -491,19 +491,19 @@ TEST(ValueHelpersTest, DimsAndStructAndArgcheckHelpers)
     Value patch = numkit::structs::create(mr);
     numkit::structs::fieldMut(patch, "MaxStep") = Value::scalar(0.25, mr);
     numkit::structs::fieldMut(patch, "ExtraIgnored") = Value::scalar(99.0, mr);
-    numkit::structs::mergeFields(s, patch, keel::ArrayRef<const char *const>(kFields, 3u), false);
+    numkit::structs::mergeFields(s, patch, keel::ArrayRef<keel::StringRef>(kFields, 3u), false);
     EXPECT_DOUBLE_EQ(numkit::structs::field(s, "MaxStep").toScalar(), 0.25);
     EXPECT_EQ(numkit::structs::tryField(s, "ExtraIgnored"), nullptr);
 
     keel::usize idx = 99u, sec = 99u;
     EXPECT_EQ(numkit::argcheck::resolvePrefixChoice(
-                  "maxs", keel::ArrayRef<const char *const>(kFields, 3u), idx, &sec),
+                  "maxs", keel::ArrayRef<keel::StringRef>(kFields, 3u), idx, &sec),
               PrefixMatchStatus::ExactOrUnique);
     EXPECT_EQ(idx, 1u);
 
-    const char *const kAmb[] = {"MaxFunEvals", "MaxIter"};
+    const keel::StringRef kAmb[] = {"MaxFunEvals", "MaxIter"};
     EXPECT_EQ(numkit::argcheck::resolvePrefixChoice(
-                  "max", keel::ArrayRef<const char *const>(kAmb, 2u), idx, &sec),
+                  "max", keel::ArrayRef<keel::StringRef>(kAmb, 2u), idx, &sec),
               PrefixMatchStatus::Ambiguous);
     EXPECT_EQ(idx, 0u);
     EXPECT_EQ(sec, 1u);

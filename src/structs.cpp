@@ -206,14 +206,14 @@ void MutStructView::mergeFields(const Value &src, bool skipEmpty)
     }
 }
 
-void MutStructView::mergeFields(const Value &src, keel::ArrayRef<const char *const> allowedNames,
+void MutStructView::mergeFields(const Value &src, keel::ArrayRef<keel::StringRef> allowedNames,
                                 bool skipEmpty)
 {
     if (!src.isStruct())
         return;
     ConstStructView sv(src);
     for (keel::usize i = 0u; i < allowedNames.size(); ++i) {
-        const char *name = allowedNames[i];
+        const keel::StringRef name = allowedNames[i];
         if (const Value *vp = sv.tryField(name)) {
             if (!skipEmpty || !vp->isEmpty())
                 field(name) = *vp;
@@ -244,7 +244,7 @@ Value createArray(keel::usize rows, keel::usize cols, keel::Allocator *mr)
     return ValueInternalAccess::fromHeap(h.release());
 }
 
-Value createWithFields(keel::ArrayRef<const char *const> names, const Value &fill,
+Value createWithFields(keel::ArrayRef<keel::StringRef> names, const Value &fill,
                        keel::Allocator *alloc)
 {
     Value s = create(alloc);
@@ -347,7 +347,7 @@ void mergeFields(Value &dst, const Value &src, bool skipEmpty)
     MutStructView(dst).mergeFields(src, skipEmpty);
 }
 
-void mergeFields(Value &dst, const Value &src, keel::ArrayRef<const char *const> allowedNames,
+void mergeFields(Value &dst, const Value &src, keel::ArrayRef<keel::StringRef> allowedNames,
                  bool skipEmpty)
 {
     MutStructView(dst).mergeFields(src, allowedNames, skipEmpty);

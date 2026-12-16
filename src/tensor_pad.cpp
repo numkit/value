@@ -34,7 +34,7 @@ struct ResizeOpts {
     Value fillValue;
 };
 
-ResizeOpts parseResizeOpts(keel::ArrayRef<Value> opts, bool allowFill, const char *fn)
+ResizeOpts parseResizeOpts(keel::ArrayRef<Value> opts, bool allowFill, keel::StringRef fn)
 {
     ResizeOpts out;
     if (opts.empty()) return out;
@@ -43,7 +43,7 @@ ResizeOpts parseResizeOpts(keel::ArrayRef<Value> opts, bool allowFill, const cha
             argcheck::checkNargin(2u + opts.size(), 3u, 4u, fn);
         out.dim = argcheck::dimArg(opts[0], fn);
         if (opts.size() >= 2u) {
-            static const char *const kSides[] = {"trailing", "leading", "both", "right", "left"};
+            static constexpr keel::StringRef kSides[] = {"trailing", "leading", "both", "right", "left"};
             const keel::usize sideIdx = argcheck::expectedChoice(
                 opts[1], {"trailing", "leading", "both", "right", "left"}, 4, "Side", fn);
             out.side.assign(kSides[sideIdx]);
@@ -71,14 +71,14 @@ ResizeOpts parseResizeOpts(keel::ArrayRef<Value> opts, bool allowFill, const cha
                 argcheck::expectedPositive(dv, valPos, "Dimension", fn);
             }
         } else if (keyIdx == 1u) {
-            static const char *const kSides[] = {"trailing", "leading", "both", "right", "left"};
+            static constexpr keel::StringRef kSides[] = {"trailing", "leading", "both", "right", "left"};
             const keel::usize sideIdx = argcheck::expectedChoice(
                 val, {"trailing", "leading", "both", "right", "left"}, valPos, "Side", fn);
             out.side.assign(kSides[sideIdx]);
         } else if (keyIdx == 2u) {
             out.fillValue = val;
         } else if (keyIdx == 3u) {
-            static const char *const kPats[] = {"constant", "edge", "circular", "flip", "reflect"};
+            static constexpr keel::StringRef kPats[] = {"constant", "edge", "circular", "flip", "reflect"};
             const keel::usize patIdx = argcheck::expectedChoice(
                 val, {"constant", "edge", "circular", "flip", "reflect"}, valPos, "Pattern", fn);
             out.pattern.assign(kPats[patIdx]);
@@ -87,7 +87,7 @@ ResizeOpts parseResizeOpts(keel::ArrayRef<Value> opts, bool allowFill, const cha
     return out;
 }
 
-keel::Array<keel::usize> parseTargetLengths(const Value &len, const char *fn, keel::Allocator *alloc)
+keel::Array<keel::usize> parseTargetLengths(const Value &len, keel::StringRef fn, keel::Allocator *alloc)
 {
     if (!(len.isNumeric() || len.isLogical()) || len.isComplex() || len.isEmpty()
         || !isVectorLike(len)) {
@@ -130,7 +130,7 @@ keel::usize samplePatternIdx(keel::i64 rel, keel::usize curLen, keel::StringRef 
 Value padTrimSingleAxis(const Value &v, keel::usize n, keel::i32 opDim,
                         keel::StringRef side, keel::StringRef pattern,
                         const Value &fillValue, bool allowPad, bool allowTrim,
-                        const char *fn, keel::Allocator *mr)
+                        keel::StringRef fn, keel::Allocator *mr)
 {
     const ValueType vt = v.type();
     if (!v.isEmpty() && vt != ValueType::DOUBLE && vt != ValueType::SINGLE && vt != ValueType::STRING)
@@ -232,7 +232,7 @@ Value padTrimSingleAxis(const Value &v, keel::usize n, keel::i32 opDim,
 }
 
 Value padTrimValue(const Value &x, const Value &len, keel::ArrayRef<Value> opts,
-                   bool allowPad, bool allowTrim, bool allowFill, const char *fn, keel::Allocator *mr)
+                   bool allowPad, bool allowTrim, bool allowFill, keel::StringRef fn, keel::Allocator *mr)
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::Array<keel::usize> lens = parseTargetLengths(len, fn, scratch.allocator());
@@ -350,8 +350,8 @@ Value head(const Value &x, keel::usize k, keel::Allocator *mr)
     auto out = Value::matrix(r, C, x.type(), mr);
     if (elemSize > 0u && x.rawData() != nullptr) {
         for (keel::usize c = 0u; c < C; ++c) {
-            const char *srcCol = static_cast<const char *>(x.rawData()) + c * R * elemSize;
-            char *dstCol = static_cast<char *>(out.rawDataMut()) + c * r * elemSize;
+            const keel::u8 *srcCol = static_cast<const keel::u8 *>(x.rawData()) + c * R * elemSize;
+            keel::u8 *dstCol = static_cast<keel::u8 *>(out.rawDataMut()) + c * r * elemSize;
             keel::mem_copy(dstCol, srcCol, r * elemSize);
         }
     }
@@ -377,8 +377,8 @@ Value tail(const Value &x, keel::usize k, keel::Allocator *mr)
     auto out = Value::matrix(r, C, x.type(), mr);
     if (elemSize > 0u && x.rawData() != nullptr) {
         for (keel::usize c = 0u; c < C; ++c) {
-            const char *srcCol = static_cast<const char *>(x.rawData()) + (c * R + startRow) * elemSize;
-            char *dstCol = static_cast<char *>(out.rawDataMut()) + c * r * elemSize;
+            const keel::u8 *srcCol = static_cast<const keel::u8 *>(x.rawData()) + (c * R + startRow) * elemSize;
+            keel::u8 *dstCol = static_cast<keel::u8 *>(out.rawDataMut()) + c * r * elemSize;
             keel::mem_copy(dstCol, srcCol, r * elemSize);
         }
     }

@@ -36,7 +36,7 @@ keel::SmallString<128> describeClassMask(ClassMask m)
 
     struct Entry {
         Class bit;
-        const char *label;
+        keel::StringRef label;
     };
     static constexpr Entry kNames[] = {
         {ClsDbl, "double"}, {ClsSgl, "single"}, {ClsCpx, "complex"},

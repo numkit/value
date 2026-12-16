@@ -2,6 +2,7 @@
 
 #include <keel/sparse.h>
 #include <keel/array.h>
+#include <keel/ref.h>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 
@@ -173,7 +174,7 @@ struct SparseValueAccess {
 
     template <typename T>
     [[nodiscard]] static keel::sparse::SparseMatrix<T> unwrap(
-        keel::Result<keel::sparse::SparseMatrix<T>> res, const char *fn = "sparse")
+        keel::Result<keel::sparse::SparseMatrix<T>> res, keel::StringRef fn = "sparse")
     {
         if (!res.is_ok())
             throw Error("Sparse operation failed.", 0, 0, fn, "", "numkit:sparse:failed");
@@ -184,7 +185,7 @@ struct SparseValueAccess {
     [[nodiscard]] static keel::sparse::SparseMatrix<T> triplets(
         keel::usize m, keel::usize n,
         keel::ArrayRef<keel::i64> r, keel::ArrayRef<keel::i64> c, keel::ArrayRef<T> v,
-        keel::Allocator *a = nullptr, const char *fn = "sparse")
+        keel::Allocator *a = nullptr, keel::StringRef fn = "sparse")
     {
         return unwrap(keel::sparse::from_triplets<T>(m, n, r, c, v, true, a), fn);
     }

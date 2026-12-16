@@ -561,7 +561,7 @@ Value vertcat(keel::ArrayRef<Value> values, keel::Allocator *mr)
             keel::usize eR, eC, eP;
             getElemDims(elems[i], eR, eC, eP);
             if (elems[i].type() == ValueType::CHAR) {
-                const char *src = elems[i].data<char>();
+                const keel::ArrayRef<char> src = elems[i].span<char>();
                 for (keel::usize c = 0; c < eC; ++c)
                     for (keel::usize r = 0; r < eR; ++r)
                         dst[c * totalRows + rowOff + r] = src[c * eR + r];

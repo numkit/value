@@ -14,7 +14,7 @@ void gatherMaskedRange(const T *src, const keel::u8 *mask, T *dst, keel::usize s
     }
 }
 
-void gatherMaskedBytes(const char *src, const keel::u8 *mask, char *dst,
+void gatherMaskedBytes(const keel::u8 *src, const keel::u8 *mask, keel::u8 *dst,
                        keel::usize s, keel::usize e, keel::usize es) noexcept
 {
     switch (es) {
@@ -99,8 +99,8 @@ Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen,
             return result;
 
         const keel::usize es = elementSize(t);
-        const char *src = static_cast<const char *>(self.rawData());
-        char *dst       = static_cast<char *>(result.rawDataMut());
+        const auto *src = static_cast<const keel::u8 *>(self.rawData());
+        auto *dst       = static_cast<keel::u8 *>(result.rawDataMut());
 
         keel::parallel_for(nChunks, 2u, [&](keel::usize c0, keel::usize c1) {
             for (keel::usize c = c0; c < c1; ++c) {
@@ -203,8 +203,8 @@ Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen,
         keel::usize es = elementSize(t);
         auto result = Value::matrixUninit(rr, cc, t, mr);
         if (selected > 0)
-            gatherMaskedBytes(static_cast<const char *>(self.rawData()), mask,
-                              static_cast<char *>(result.rawDataMut()), 0, n, es);
+            gatherMaskedBytes(static_cast<const keel::u8 *>(self.rawData()), mask,
+                              static_cast<keel::u8 *>(result.rawDataMut()), 0, n, es);
         return result;
     }
     default:
@@ -380,8 +380,8 @@ void indexDelete(Value &self, const keel::usize *indices, keel::usize count, kee
     auto result = isRow ? Value::matrix(1, remaining, t, mr)
                         : Value::matrix(remaining, 1, t, mr);
     if (remaining > 0 && es > 0) {
-        const char *src = static_cast<const char *>(self.rawData());
-        char *dst = static_cast<char *>(result.rawDataMut());
+        const auto *src = static_cast<const keel::u8 *>(self.rawData());
+        auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
         keel::usize j = 0;
         for (keel::usize i = 0; i < n; ++i)
             if (!del[i])
@@ -438,8 +438,8 @@ void indexDelete2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
             keel::usize es = elementSize(t);
             auto result = Value::matrix(newR, C, t, mr);
             if (newR > 0 && es > 0) {
-                const char *src = static_cast<const char *>(self.rawData());
-                char *dst = static_cast<char *>(result.rawDataMut());
+                const auto *src = static_cast<const keel::u8 *>(self.rawData());
+                auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
                 keel::usize ri = 0;
                 for (keel::usize r = 0; r < R; ++r)
                     if (!delR[r]) {
@@ -486,8 +486,8 @@ void indexDelete2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
             keel::usize es = elementSize(t);
             auto result = Value::matrix(R, newC, t, mr);
             if (newC > 0 && es > 0) {
-                const char *src = static_cast<const char *>(self.rawData());
-                char *dst = static_cast<char *>(result.rawDataMut());
+                const auto *src = static_cast<const keel::u8 *>(self.rawData());
+                auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
                 keel::usize ci = 0;
                 for (keel::usize c = 0; c < C; ++c)
                     if (!delC[c]) {
@@ -551,8 +551,8 @@ void indexDelete3D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
             keel::usize es = elementSize(t);
             auto result = Value::matrix3d(R, C, newP, t, mr);
             keel::usize sliceBytes = R * C * es;
-            const char *src = static_cast<const char *>(self.rawData());
-            char *dst = static_cast<char *>(result.rawDataMut());
+            const auto *src = static_cast<const keel::u8 *>(self.rawData());
+            auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
             keel::usize pi = 0;
             for (keel::usize p = 0; p < P; ++p)
                 if (!delP[p])
@@ -586,8 +586,8 @@ void indexDelete3D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix3d(newR, C, P, t, mr);
-            const char *src = static_cast<const char *>(self.rawData());
-            char *dst = static_cast<char *>(result.rawDataMut());
+            const auto *src = static_cast<const keel::u8 *>(self.rawData());
+            auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
             for (keel::usize p = 0; p < P; ++p) {
                 keel::usize ri = 0;
                 for (keel::usize r = 0; r < R; ++r)
@@ -628,8 +628,8 @@ void indexDelete3D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
         } else {
             keel::usize es = elementSize(t);
             auto result = Value::matrix3d(R, newC, P, t, mr);
-            const char *src = static_cast<const char *>(self.rawData());
-            char *dst = static_cast<char *>(result.rawDataMut());
+            const auto *src = static_cast<const keel::u8 *>(self.rawData());
+            auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
             for (keel::usize p = 0; p < P; ++p) {
                 keel::usize ci = 0;
                 for (keel::usize c = 0; c < C; ++c)
@@ -735,8 +735,8 @@ void indexDeleteND(Value &self, const keel::usize *const *perDimIdx,
             if (!delMask[i]) remap[i] = j++;
     }
 
-    char *dstRaw = isCell ? nullptr : static_cast<char *>(result.rawDataMut());
-    const char *srcRaw = isCell ? nullptr : static_cast<const char *>(self.rawData());
+    auto *dstRaw = isCell ? nullptr : static_cast<keel::u8 *>(result.rawDataMut());
+    const auto *srcRaw = isCell ? nullptr : static_cast<const keel::u8 *>(self.rawData());
 
     keel::usize coords[kMaxNd] = {0};
     do {

@@ -64,8 +64,8 @@ void indexSet2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                     if (totalBytes >= (keel::usize{1} << 20)) {
                         keel::parallel_for(totalBytes, keel::usize{1} << 19,
                                            [dst, src](keel::usize s, keel::usize e) noexcept {
-                                               keel::mem_copy(reinterpret_cast<char *>(dst) + s,
-                                                              reinterpret_cast<const char *>(src) + s,
+                                               keel::mem_copy(reinterpret_cast<keel::u8 *>(dst) + s,
+                                                              reinterpret_cast<const keel::u8 *>(src) + s,
                                                               e - s);
                                            });
                     } else {
@@ -85,8 +85,8 @@ void indexSet2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
                         const keel::usize c0 = colIdx ? colIdx[0] : 0;
                         if (r0 == 0 && nrows == dstRows) {
                             const keel::usize totalBytes = colBytes * ncols;
-                            char *dstStart = reinterpret_cast<char *>(dst + c0 * dstRows);
-                            const char *srcBytes = reinterpret_cast<const char *>(src);
+                            auto *dstStart = reinterpret_cast<keel::u8 *>(dst + c0 * dstRows);
+                            const auto *srcBytes = reinterpret_cast<const keel::u8 *>(src);
                             keel::parallel_for(totalBytes, keel::usize{1} << 19,
                                                [dstStart, srcBytes](keel::usize s, keel::usize e) noexcept {
                                                    keel::mem_copy(dstStart + s, srcBytes + s, e - s);

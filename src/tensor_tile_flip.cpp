@@ -174,7 +174,7 @@ Value repelem2DByMap(const Value &x,
 
 } // namespace
 
-Value flipCellStr(const Value &x, keel::i32 axis, const char *fn, keel::Allocator *mr)
+Value flipCellStr(const Value &x, keel::i32 axis, keel::StringRef fn, keel::Allocator *mr)
 {
     const auto &d = x.dims();
     if (d.ndim() > 2)
@@ -200,7 +200,7 @@ Value flipCellStr(const Value &x, keel::i32 axis, const char *fn, keel::Allocato
     return r;
 }
 
-Value flipNDAlongAxis(const Value &x, keel::i32 axis, const char *fn, keel::Allocator *mr)
+Value flipNDAlongAxis(const Value &x, keel::i32 axis, keel::StringRef fn, keel::Allocator *mr)
 {
     const ValueType t = x.type();
     if (tensor_detail::isCellOrString(t)) return flipCellStr(x, axis, fn, mr);
@@ -380,8 +380,8 @@ Value rot90(const Value &x, keel::i32 k, keel::Allocator *mr)
         auto r = Value::matrixND(outDims, nd, t, mr);
         if (x.numel() == 0u) return r;
         const keel::usize es = elementSize(t);
-        const char *src = static_cast<const char *>(x.rawData());
-        char *dst = static_cast<char *>(r.rawDataMut());
+        const keel::u8 *src = static_cast<const keel::u8 *>(x.rawData());
+        keel::u8 *dst = static_cast<keel::u8 *>(r.rawDataMut());
         const keel::usize pageElems = R * C;
         if (kMod == 0) {
             keel::mem_copy(dst, src, x.numel() * es);
@@ -405,8 +405,8 @@ Value rot90(const Value &x, keel::i32 k, keel::Allocator *mr)
                   : Value::matrix(outR, outC, t, mr);
     if (x.numel() == 0u) return r;
 
-    const char *src = static_cast<const char *>(x.rawData());
-    char *dst = static_cast<char *>(r.rawDataMut());
+    const keel::u8 *src = static_cast<const keel::u8 *>(x.rawData());
+    keel::u8 *dst = static_cast<keel::u8 *>(r.rawDataMut());
     for (keel::usize pp = 0u; pp < P; ++pp) {
         rot90Bytes2D(src + pp * R * C * es,
                      dst + pp * R * C * es,
@@ -582,8 +582,8 @@ Value repmatND(const Value &x, keel::ArrayRef<keel::usize> tiles, keel::Allocato
     if (r.numel() == 0u || x.numel() == 0u) return r;
 
     const keel::usize es = elementSize(t);
-    const char *src = static_cast<const char *>(x.rawData());
-    char *dst = static_cast<char *>(r.rawDataMut());
+    const keel::u8 *src = static_cast<const keel::u8 *>(x.rawData());
+    keel::u8 *dst = static_cast<keel::u8 *>(r.rawDataMut());
 
     if (outNdim == 1) {
         for (keel::usize k = 0u; k < tilesPadded[0]; ++k)
@@ -726,7 +726,7 @@ Value repelem(const Value &x, const Value &rCounts, const Value &cCounts, keel::
     return repelem2DByMap(x, rowMap.as_ref(), colMap.as_ref(), mr);
 }
 
-Value transpose2D(const Value &x, const char *fnName, keel::Allocator *mr)
+Value transpose2D(const Value &x, keel::StringRef fnName, keel::Allocator *mr)
 {
     if (x.dims().is3D() || x.dims().ndim() > 3)
         throw Error("transpose is not defined for N-D arrays",

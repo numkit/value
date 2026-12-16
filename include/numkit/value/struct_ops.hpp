@@ -64,7 +64,7 @@ public:
     void setFieldAll(keel::StringRef name, const Value &v);
     void removeField(keel::StringRef name);
     void mergeFields(const Value &src, bool skipEmpty = false);
-    void mergeFields(const Value &src, keel::ArrayRef<const char *const> allowedNames,
+    void mergeFields(const Value &src, keel::ArrayRef<keel::StringRef> allowedNames,
                      bool skipEmpty = false);
 
 private:
@@ -80,7 +80,7 @@ namespace structs {
 [[nodiscard]] Value create(keel::Allocator *alloc = nullptr);
 [[nodiscard]] Value createArray(keel::usize rows, keel::usize cols,
                                 keel::Allocator *alloc = nullptr);
-[[nodiscard]] Value createWithFields(keel::ArrayRef<const char *const> names, const Value &fill,
+[[nodiscard]] Value createWithFields(keel::ArrayRef<keel::StringRef> names, const Value &fill,
                                      keel::Allocator *alloc = nullptr);
 
 [[nodiscard]] const Value &field(const Value &v, keel::StringRef name);
@@ -97,7 +97,7 @@ void removeField(Value &v, keel::StringRef name);
 [[nodiscard]] keel::Array<keel::String> fieldNamesInOrder(const Value &v,
                                                           keel::Allocator *alloc = nullptr);
 void mergeFields(Value &dst, const Value &src, bool skipEmpty = false);
-void mergeFields(Value &dst, const Value &src, keel::ArrayRef<const char *const> allowedNames,
+void mergeFields(Value &dst, const Value &src, keel::ArrayRef<keel::StringRef> allowedNames,
                  bool skipEmpty = false);
 
 [[nodiscard]] bool isArray(const Value &v);
