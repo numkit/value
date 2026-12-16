@@ -31,7 +31,7 @@ if(NOT TARGET keel::keel)
         FetchContent_Declare(
             keel
             GIT_REPOSITORY https://github.com/keelcpp/keel.git
-            GIT_TAG        2714eebb64c58fbcd5ca1da3249ca150557042a1
+            GIT_TAG        8fe93d397292dd3cb61f788c90e9f77fad3e4608
         )
         FetchContent_MakeAvailable(keel)
     endif()
@@ -92,7 +92,7 @@ if(NOT TARGET keel::sparse)
     FetchContent_Declare(
         keel_sparse
         GIT_REPOSITORY https://github.com/keelcpp/sparse.git
-        GIT_TAG        dae0271476238ff99d9b2dcf9c5d996bdd8f7645
+        GIT_TAG        72720600e410224bdae4e57d0b3929c5843d18fd
     )
     FetchContent_MakeAvailable(keel_sparse)
 endif()
