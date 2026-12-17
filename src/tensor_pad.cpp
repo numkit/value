@@ -63,7 +63,7 @@ ResizeOpts parseResizeOpts(keel::ArrayRef<Value> opts, bool allowFill, keel::Str
         const Value &val = opts[i + 1u];
         if (keyIdx == 0u) {
             if (val.isText()) {
-                argcheck::expectedChoice(val, {"auto"}, valPos, "Dimension", fn);
+                keel::discard(argcheck::expectedChoice(val, {"auto"}, valPos, "Dimension", fn));
                 out.dim = 0;
             } else {
                 const keel::f64 dv = argcheck::expectedReal(val, valPos, "Dimension", fn);
