@@ -31,7 +31,7 @@ if(NOT TARGET keel::keel)
         FetchContent_Declare(
             keel
             GIT_REPOSITORY https://github.com/keelcpp/keel.git
-            GIT_TAG        ffc0b82b0a55fbe262db18165edffe1beef98b2a
+            GIT_TAG        9fca13f46feece480aee6e5325fdb56726d644b5
         )
         FetchContent_MakeAvailable(keel)
     endif()
@@ -63,7 +63,7 @@ if(NOT TARGET keel::vmath)
     FetchContent_Declare(
         keel_vmath
         GIT_REPOSITORY https://github.com/keelcpp/vmath.git
-        GIT_TAG        e93731343664fe955d9923d4d4caa55f49d656a9
+        GIT_TAG        a6891835dc253b6fab9368fa8db8f1fa2d3313b4
     )
     FetchContent_MakeAvailable(keel_vmath)
 endif()
@@ -190,19 +190,21 @@ if(COMMAND keel_enforce_guidelines)
     )
 endif()
 
-# Shared C-ABI library owning `numkit_val*` allocations across all modules
-add_library(numkit_value_c SHARED
-    src/c_api.cpp
-)
-add_library(numkit::value_c ALIAS numkit_value_c)
+if(NOT EMSCRIPTEN)
+    # Shared C-ABI library owning `numkit_val*` allocations across all modules
+    add_library(numkit_value_c SHARED
+        src/c_api.cpp
+    )
+    add_library(numkit::value_c ALIAS numkit_value_c)
 
-target_compile_definitions(numkit_value_c PRIVATE NUMKIT_VALUE_C_BUILD=1)
-target_link_libraries(numkit_value_c PUBLIC numkit_value)
+    target_compile_definitions(numkit_value_c PRIVATE NUMKIT_VALUE_C_BUILD=1)
+    target_link_libraries(numkit_value_c PUBLIC numkit_value)
 
-if(MSVC)
-    target_compile_options(numkit_value_c PRIVATE /W4 /MP /bigobj)
-else()
-    target_compile_options(numkit_value_c PRIVATE -Wall -Wextra -fPIC)
+    if(MSVC)
+        target_compile_options(numkit_value_c PRIVATE /W4 /MP /bigobj)
+    else()
+        target_compile_options(numkit_value_c PRIVATE -Wall -Wextra -fPIC)
+    endif()
 endif()
 
 # Installation rules
@@ -213,12 +215,14 @@ install(TARGETS numkit_value
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT sdk
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk
 )
-install(TARGETS numkit_value_c
-    EXPORT numkit_value_targets
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT runtime NAMELINK_COMPONENT sdk
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT sdk
-)
+if(TARGET numkit_value_c)
+    install(TARGETS numkit_value_c
+        EXPORT numkit_value_targets
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT runtime NAMELINK_COMPONENT sdk
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT sdk
+    )
+endif()
 
 install(DIRECTORY include/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}

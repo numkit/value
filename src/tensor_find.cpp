@@ -34,9 +34,9 @@ Value collectTypedNonzeros(const Value &x, ValueType outType, Reader read, keel:
     if (!vals.empty()) {
         T *dst = nullptr;
         if constexpr (keel::IsSame<T, keel::u8>) {
-            dst = (outType == ValueType::LOGICAL) ? r.logicalSpanMut().data() : r.dataMut<keel::u8>();
+            dst = (outType == ValueType::LOGICAL) ? r.logicalSpanMut().data() : r.template dataMut<keel::u8>();
         } else {
-            dst = r.dataMut<T>();
+            dst = r.template dataMut<T>();
         }
         keel::mem_copy(dst, vals.data(), vals.size() * sizeof(T));
     }
