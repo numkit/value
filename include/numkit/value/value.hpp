@@ -216,6 +216,10 @@ public:
     [[nodiscard]] keel::u8 nkRank() const noexcept;
     void stampNkMatrix(keel::u8 logicalRank = 0u);
     DataBuffer *detachForElementBorrow();
+    static void pinBorrowBuffer(DataBuffer *buf) noexcept;
+    static void unpinBorrowBuffer(DataBuffer *buf) noexcept;
+    static void *pinnedBufferData(DataBuffer *buf) noexcept;
+    [[nodiscard]] bool hasUniquePinnedBuffer(const DataBuffer *buf) const noexcept;
     [[nodiscard]] Value materializeForThreadSend() const;
     bool isComplex() const;  bool isLogical() const;    bool isChar() const;
     bool isCell() const;     bool isStruct() const;     bool isFuncHandle() const;

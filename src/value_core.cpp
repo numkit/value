@@ -158,6 +158,15 @@ DataBuffer *Value::detachForElementBorrow()
     }
     return buf;
 }
+void Value::pinBorrowBuffer(DataBuffer *buf) noexcept { if (buf) buf->pinBorrow(); }
+void Value::unpinBorrowBuffer(DataBuffer *buf) noexcept { if (buf) buf->unpinBorrow(); }
+void *Value::pinnedBufferData(DataBuffer *buf) noexcept { return buf ? buf->data() : nullptr; }
+bool Value::hasUniquePinnedBuffer(const DataBuffer *buf) const noexcept
+{
+    return isHeap() && heap_->loadRefCount() == 1 && buf != nullptr
+        && heap_->denseBufferOrNull() == buf && buf->owns()
+        && buf->refCount() == 1 && !buf->hasActiveSlices();
+}
 HeapObject *Value::mutableHeap()
 {
     detach();
