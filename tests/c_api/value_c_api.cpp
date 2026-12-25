@@ -531,3 +531,34 @@ TEST(NumkitValueCApi, ComplexSingleDtype)
     numkit_val_release(v);
     EXPECT_EQ(numkit_debug_live_values(), base);
 }
+
+TEST(NumkitValueCApi, NoneDtypeAndLifecycle)
+{
+    const keel::i64 base = numkit_debug_live_values();
+    numkit_error err{};
+
+    numkit_val *vn = numkit_val_none();
+    ASSERT_NE(vn, nullptr);
+    EXPECT_EQ(numkit_val_type(vn), NUMKIT_DTYPE_NONE);
+    EXPECT_EQ(numkit_val_is_none(vn), 1);
+    EXPECT_EQ(numkit_val_is_empty(vn), 0);
+    EXPECT_EQ(numkit_val_is_scalar(vn), 0);
+    EXPECT_EQ(numkit_val_raw_data(vn), nullptr);
+    EXPECT_EQ(numkit_val_raw_bytes(vn), 0u);
+    EXPECT_EQ(numkit_val_is_none(nullptr), 0);
+
+    numkit_val *ve = numkit_val_empty();
+    ASSERT_NE(ve, nullptr);
+    EXPECT_EQ(numkit_val_is_none(ve), 0);
+    EXPECT_EQ(numkit_val_is_empty(ve), 1);
+
+    keel::usize dims[2] = {1u, 1u};
+    void *mutPtr = nullptr;
+    EXPECT_EQ(numkit_val_alloc_array(NUMKIT_DTYPE_NONE, dims, 2, &mutPtr, &err), nullptr);
+    EXPECT_NE(err.code, 0);
+    EXPECT_EQ(mutPtr, nullptr);
+
+    numkit_val_release(ve);
+    numkit_val_release(vn);
+    EXPECT_EQ(numkit_debug_live_values(), base);
+}

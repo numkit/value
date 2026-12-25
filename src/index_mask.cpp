@@ -51,7 +51,7 @@ void gatherMaskedBytes(const keel::u8 *src, const keel::u8 *mask, keel::u8 *dst,
 } // namespace
 
 // Logical indexing: extract elements where mask is true → row vector of same type.
-Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen, keel::Allocator *mr)
+static Value logicalIndexImpl(const Value &self, const keel::u8 *mask, keel::usize maskLen, keel::Allocator *mr)
 {
     // Check for true values beyond array bounds
     for (keel::usize i = self.numel(); i < maskLen; ++i)
@@ -211,6 +211,14 @@ Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen,
         throw numkit::Error(
             keel::format_small<96>("logicalIndex not supported for type '{}'", mtypeName(t)).c_str());
     }
+}
+
+Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen, keel::Allocator *mr)
+{
+    Value out = logicalIndexImpl(self, mask, maskLen, mr);
+    if (self.isNkMatrix() && !out.isObject())
+        out.stampNkMatrix(2u);
+    return out;
 }
 
 // ============================================================

@@ -73,6 +73,8 @@ void copyAsInt32(const Value &v, keel::MutArrayRef<keel::i32> dst);
 /// Demote COMPLEX to DOUBLE (or COMPLEX_SINGLE to SINGLE) when all imaginary parts are zero.
 [[nodiscard]] inline Value narrowComplex(const Value &v, keel::Allocator *mr = nullptr)
 {
+    if (v.isNkMatrix())
+        return v;
     if (v.type() == ValueType::COMPLEX_SINGLE) {
         const keel::usize n = v.numel();
         if (n == 0u)
@@ -80,6 +82,8 @@ void copyAsInt32(const Value &v, keel::MutArrayRef<keel::i32> dst);
         const keel::c32 *cs = v.data<keel::c32>();
         if (!keel::vmath::all_imag_zero(cs, n))
             return v;
+        if (v.isScalar())
+            return Value::singleScalar(cs[0].real(), mr);
         Value out = Value::forDimsUninit(v.dims(), ValueType::SINGLE, mr);
         keel::vmath::real(cs, out.dataMut<keel::f32>(), n);
         return out;

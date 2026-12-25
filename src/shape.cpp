@@ -10,16 +10,31 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
         throw numkit::Error("reshape: number of elements must not change");
     if (self.isSparse())
         return sparseReshape(self, rows, cols, mr);
-    if (self.numel() == 1)
+    if (self.numel() == 1) {
+        if (self.isNkMatrix() && self.nkRank() != 2u) {
+            Value r = self;
+            r.stampNkMatrix(2u);
+            return r;
+        }
         return self;  // 1x1 reshape is a no-op (matrix(1,1,DOUBLE) is inline, no buffer)
+    }
     if (self.isObject())
         return objects::reshape(self, Dims(rows, cols), mr);
     if (self.dims().ndim() == 2 && self.dims().rows() == rows && self.dims().cols() == cols
         && (!mr || (ValueInternalAccess::isHeap(self) && ValueInternalAccess::heap(self)->alloc == mr))) {
+        if (self.isNkMatrix() && self.nkRank() != 2u) {
+            Value r = self;
+            r.stampNkMatrix(2u);
+            return r;
+        }
         return self;
     }
     if (self.type() == ValueType::STRUCT) {
         Value r = structs::createArray(rows, cols, mr);
+        if (self.isNkMatrix()) {
+            ValueInternalAccess::heap(r)->isNkMatrix = true;
+            ValueInternalAccess::heap(r)->nkRank = 2u;
+        }
         ValueInternalAccess::heap(r)->structs().fieldOrder = ValueInternalAccess::heap(self)->structs().fieldOrder.clone(ValueInternalAccess::heap(r)->alloc);
         const auto &src = ValueInternalAccess::heap(self)->structs().elems;
         auto &dst = ValueInternalAccess::heap(r)->structs().elems;
@@ -30,6 +45,10 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
     if (self.type() == ValueType::CELL || self.type() == ValueType::STRING) {
         Value r = (self.type() == ValueType::CELL) ? cells::create(rows, cols, mr)
                                               : strings::array(rows, cols, mr);
+        if (self.isNkMatrix()) {
+            ValueInternalAccess::heap(r)->isNkMatrix = true;
+            ValueInternalAccess::heap(r)->nkRank = 2u;
+        }
         const auto &src = cells::items(self);
         MutCellView dst(r);
         for (keel::usize i = 0; i < src.size() && i < dst.size(); ++i)
@@ -39,25 +58,31 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
     if (ValueInternalAccess::isHeap(self) && ValueInternalAccess::heap(self)->isDense() && ValueInternalAccess::heap(self)->dense().buffer
         && (!mr || ValueInternalAccess::heap(self)->dense().buffer->allocator() == mr)) {
         DataBuffer *srcBuf = ValueInternalAccess::heap(self)->dense().buffer;
-        if (srcBuf->owns()) {
+        if (srcBuf->owns() && !srcBuf->isBorrowPinned()) {
             Value r;
             HeapGuard h(HeapObject::createDense(self.type(), mr ? mr : ValueInternalAccess::heap(self)->alloc));
+            h->isNkMatrix = self.isNkMatrix();
+            h->nkRank = self.isNkMatrix() ? 2u : 0u;
             h->dims = {rows, cols};
             h->dense().buffer = srcBuf;
             srcBuf->addRef();
             ValueInternalAccess::heapMut(r) = h.release();
             return r;
         }
-        if (srcBuf->isSlice()) {
+        if (srcBuf->isSlice() && !srcBuf->isBorrowPinned()) {
             Value r;
             HeapGuard h(HeapObject::createDense(self.type(), mr ? mr : ValueInternalAccess::heap(self)->alloc));
+            h->isNkMatrix = self.isNkMatrix();
+            h->nkRank = self.isNkMatrix() ? 2u : 0u;
             h->dims = {rows, cols};
             h->dense().buffer = DataBuffer::createSlice(srcBuf, 0u, self.rawBytes(), h->alloc);
             ValueInternalAccess::heapMut(r) = h.release();
             return r;
         }
     }
-    Value r = Value::matrixUninit(rows, cols, self.type(), mr);  // numel>1 -> heap-backed
+    Value r = self.isNkMatrix()
+                  ? Value::nkMatrixUninit(Dims{rows, cols}, self.type(), 2u, mr)
+                  : Value::matrixUninit(rows, cols, self.type(), mr);  // numel>1 -> heap-backed
     if (self.rawBytes() > 0)
         keel::mem_copy(r.rawDataMut(), self.rawData(), self.rawBytes());
     return r;
@@ -79,11 +104,22 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
         return reshape2D(self, newDims.rows(), newDims.cols(), mr);
     if (self.isSparse())
         throw numkit::Error("Sparse arrays are strictly 2-D.");
-    if (self.numel() == 1)
+    const keel::u8 outNkRank = self.isNkMatrix()
+                                   ? keel::as<keel::u8>(keel::max<keel::i32>(2, newDims.ndim()))
+                                   : 0u;
+    if (self.numel() == 1) {
+        if (self.isNkMatrix() && self.nkRank() != outNkRank) {
+            Value r = self;
+            r.stampNkMatrix(outNkRank);
+            return r;
+        }
         return self;
+    }
     if (self.isObject())
         return objects::reshape(self, newDims, mr);
-    if (self.dims() == newDims && (!mr || (ValueInternalAccess::isHeap(self) && ValueInternalAccess::heap(self)->alloc == mr)))
+    if (self.dims() == newDims
+        && (!self.isNkMatrix() || self.nkRank() == outNkRank)
+        && (!mr || (ValueInternalAccess::isHeap(self) && ValueInternalAccess::heap(self)->alloc == mr)))
         return self;
     if (self.type() == ValueType::CELL || self.type() == ValueType::STRING) {
         keel::usize dbuf[Dims::kMaxRank];
@@ -95,6 +131,10 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
                        : cells::createND(dbuf, nd, mr))
             : (nd == 3 ? strings::array3D(newDims.rows(), newDims.cols(), newDims.pages(), mr)
                        : strings::arrayND(dbuf, nd, mr));
+        if (self.isNkMatrix()) {
+            ValueInternalAccess::heap(r)->isNkMatrix = true;
+            ValueInternalAccess::heap(r)->nkRank = outNkRank;
+        }
         const auto &src = cells::items(self);
         MutCellView dst(r);
         for (keel::usize i = 0; i < src.size() && i < dst.size(); ++i)
@@ -105,30 +145,38 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
         Value r = self;
         ValueInternalAccess::detach(r);
         ValueInternalAccess::heap(r)->dims = newDims;
+        if (self.isNkMatrix())
+            ValueInternalAccess::heap(r)->nkRank = outNkRank;
         return r;
     }
     if (ValueInternalAccess::isHeap(self) && ValueInternalAccess::heap(self)->isDense() && ValueInternalAccess::heap(self)->dense().buffer
         && (!mr || ValueInternalAccess::heap(self)->dense().buffer->allocator() == mr)) {
         DataBuffer *srcBuf = ValueInternalAccess::heap(self)->dense().buffer;
-        if (srcBuf->owns()) {
+        if (srcBuf->owns() && !srcBuf->isBorrowPinned()) {
             Value r;
             HeapGuard h(HeapObject::createDense(self.type(), mr ? mr : ValueInternalAccess::heap(self)->alloc));
+            h->isNkMatrix = self.isNkMatrix();
+            h->nkRank = outNkRank;
             h->dims = newDims;
             h->dense().buffer = srcBuf;
             srcBuf->addRef();
             ValueInternalAccess::heapMut(r) = h.release();
             return r;
         }
-        if (srcBuf->isSlice()) {
+        if (srcBuf->isSlice() && !srcBuf->isBorrowPinned()) {
             Value r;
             HeapGuard h(HeapObject::createDense(self.type(), mr ? mr : ValueInternalAccess::heap(self)->alloc));
+            h->isNkMatrix = self.isNkMatrix();
+            h->nkRank = outNkRank;
             h->dims = newDims;
             h->dense().buffer = DataBuffer::createSlice(srcBuf, 0u, self.rawBytes(), h->alloc);
             ValueInternalAccess::heapMut(r) = h.release();
             return r;
         }
     }
-    Value r = Value::forDimsUninit(newDims, self.type(), mr);
+    Value r = self.isNkMatrix()
+                  ? Value::nkMatrixUninit(newDims, self.type(), outNkRank, mr)
+                  : Value::forDimsUninit(newDims, self.type(), mr);
     if (self.rawBytes() > 0)
         keel::mem_copy(r.rawDataMut(), self.rawData(), self.rawBytes());
     return r;
@@ -137,14 +185,16 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
 Value makeSliceView(const Value &self, const Dims &sliceDims, keel::usize elemOffset, keel::Allocator *mr)
 {
     const ValueType t = self.type();
+    const bool nk = self.isNkMatrix();
+    const keel::u8 outRank = nk ? keel::as<keel::u8>(keel::max<keel::i32>(2, sliceDims.ndim())) : 0u;
     const keel::usize total = sliceDims.numel();
     if (total == 0)
-        return Value::forDimsUninit(sliceDims, t, mr);
+        return nk ? Value::nkMatrixUninit(sliceDims, t, outRank, mr) : Value::forDimsUninit(sliceDims, t, mr);
     if (total == 1 && t != ValueType::CELL)
-        return coerce::narrowComplex(elemAt(self, elemOffset, mr), mr);
+        return elemAt(self, elemOffset, mr);
 
     const keel::usize es = elementSize(t);
-    if (t == ValueType::COMPLEX_SINGLE) {
+    if (!nk && t == ValueType::COMPLEX_SINGLE) {
         const keel::c32 *csrc = self.data<keel::c32>() + elemOffset;
         bool hasImag = false;
         for (keel::usize i = 0; i < total; ++i) {
@@ -156,7 +206,7 @@ Value makeSliceView(const Value &self, const Dims &sliceDims, keel::usize elemOf
             for (keel::usize i = 0; i < total; ++i) dst[i] = csrc[i].real();
             return realOut;
         }
-    } else if (t == ValueType::COMPLEX) {
+    } else if (!nk && t == ValueType::COMPLEX) {
         const keel::c64 *csrc = self.data<keel::c64>() + elemOffset;
         bool hasImag = false;
         for (keel::usize i = 0; i < total; ++i) {
@@ -173,16 +223,18 @@ Value makeSliceView(const Value &self, const Dims &sliceDims, keel::usize elemOf
     const keel::usize byteOffset = elemOffset * es;
     const keel::usize sliceBytes = total * es;
     DataBuffer *srcBuf = ValueInternalAccess::isHeap(self) ? ValueInternalAccess::heap(self)->denseBufferOrNull() : nullptr;
-    if (total >= 32u && srcBuf && (srcBuf->owns() || srcBuf->isSlice())) {
+    if (total >= 32u && srcBuf && (srcBuf->owns() || srcBuf->isSlice()) && !srcBuf->isBorrowPinned()) {
         Value v;
         HeapGuard h(HeapObject::createDense(t, mr ? mr : ValueInternalAccess::heap(self)->alloc));
+        h->isNkMatrix = nk;
+        h->nkRank = outRank;
         h->dims = sliceDims;
         h->dense().buffer = DataBuffer::createSlice(srcBuf, byteOffset, sliceBytes, h->alloc);
         ValueInternalAccess::heapMut(v) = h.release();
         return v;
     }
 
-    Value copyOut = Value::forDimsUninit(sliceDims, t, mr);
+    Value copyOut = nk ? Value::nkMatrixUninit(sliceDims, t, outRank, mr) : Value::forDimsUninit(sliceDims, t, mr);
     keel::mem_copy(copyOut.rawDataMut(), static_cast<const keel::u8 *>(self.rawData()) + byteOffset, sliceBytes);
     return copyOut;
 }
@@ -190,23 +242,14 @@ Value makeSliceView(const Value &self, const Dims &sliceDims, keel::usize elemOf
 
 void resize2D(Value &self, keel::usize newRows, keel::usize newCols, keel::Allocator *mr)
 {
-    if (ValueInternalAccess::heap(self) == nullptr) {
-        keel::f64 v = ValueInternalAccess::scalar(self);
-        HeapGuard h(HeapObject::createDense(ValueType::DOUBLE, mr));
-        h->dims = {1, 1};
-        h->dense().buffer = DataBuffer::create(sizeof(keel::f64), h->alloc);
-        *h->dense().buffer->as<keel::f64>() = v;
-        ValueInternalAccess::heapMut(self) = h.release();
-    }
+    if (self.isNone())
+        throw numkit::Error("Cannot resize none value");
     if (ValueInternalAccess::heap(self) == ValueInternalAccess::emptyTag() || ValueInternalAccess::heap(self) == ValueInternalAccess::deletedTag()) {
         self = Value::matrix(newRows, newCols, ValueType::DOUBLE, mr);
         return;
     }
-    if (!ValueInternalAccess::isHeap(self)) {
-        bool lv = vm::isLogicalTrue(self);
-        self = Value::matrix(1, 1, ValueType::LOGICAL, mr);
-        *self.logicalSpanMut().data() = lv ? 1 : 0;
-    }
+    if (ValueInternalAccess::isInlineScalarTag(self))
+        ValueInternalAccess::promoteInlineScalarToHeap(self, mr);
     if (ValueInternalAccess::heap(self)->dims.ndim() > 3) {
         keel::usize ndBuf[Dims::kMaxRank];
         const keel::i32 nd = ValueInternalAccess::heap(self)->dims.ndim();
@@ -288,23 +331,14 @@ void resize3D(Value &self, keel::usize nr, keel::usize nc, keel::usize np, keel:
         resize2D(self, nr, nc, mr);
         return;
     }
-    if (ValueInternalAccess::heap(self) == nullptr) {
-        keel::f64 v = ValueInternalAccess::scalar(self);
-        HeapGuard h(HeapObject::createDense(ValueType::DOUBLE, mr));
-        h->dims = {1, 1};
-        h->dense().buffer = DataBuffer::create(sizeof(keel::f64), h->alloc);
-        *h->dense().buffer->as<keel::f64>() = v;
-        ValueInternalAccess::heapMut(self) = h.release();
-    }
+    if (self.isNone())
+        throw numkit::Error("Cannot resize none value");
     if (ValueInternalAccess::heap(self) == ValueInternalAccess::emptyTag() || ValueInternalAccess::heap(self) == ValueInternalAccess::deletedTag()) {
         self = Value::matrix3d(nr, nc, np, ValueType::DOUBLE, mr);
         return;
     }
-    if (!ValueInternalAccess::isHeap(self)) {
-        bool lv = vm::isLogicalTrue(self);
-        self = Value::matrix(1, 1, ValueType::LOGICAL, mr);
-        *self.logicalSpanMut().data() = lv ? 1 : 0;
-    }
+    if (ValueInternalAccess::isInlineScalarTag(self))
+        ValueInternalAccess::promoteInlineScalarToHeap(self, mr);
     ValueInternalAccess::detach(self);
     if (!mr)
         mr = ValueInternalAccess::heap(self)->alloc;
@@ -362,16 +396,8 @@ void resizeND(Value &self, const keel::usize *newDims, keel::i32 nd, keel::Alloc
     if (nd == 2) { resize2D(self, newDims[0], newDims[1], mr); return; }
     if (nd == 3) { resize3D(self, newDims[0], newDims[1], newDims[2], mr); return; }
 
-    // Promote scalar (no heap_) to a 1×1 DOUBLE array so the rest can
-    // assume heap_ is set and detach() is meaningful.
-    if (ValueInternalAccess::heap(self) == nullptr) {
-        keel::f64 v = ValueInternalAccess::scalar(self);
-        HeapGuard h(HeapObject::createDense(ValueType::DOUBLE, mr));
-        h->dims = {1, 1};
-        h->dense().buffer = DataBuffer::create(sizeof(keel::f64), h->alloc);
-        *h->dense().buffer->as<keel::f64>() = v;
-        ValueInternalAccess::heapMut(self) = h.release();
-    }
+    if (self.isNone())
+        throw numkit::Error("Cannot resize none value");
     // Empty (tag) → fresh DOUBLE heap with the requested shape; no
     // existing data to preserve. Same path is used for the auto-grow
     // case `A(i,j,k,l) = v` when A doesn't exist yet.
@@ -379,11 +405,8 @@ void resizeND(Value &self, const keel::usize *newDims, keel::i32 nd, keel::Alloc
         self = Value::matrixND(newDims, nd, ValueType::DOUBLE, mr);
         return;
     }
-    if (!ValueInternalAccess::isHeap(self)) {
-        bool lv = vm::isLogicalTrue(self);
-        self = Value::matrix(1, 1, ValueType::LOGICAL, mr);
-        *self.logicalSpanMut().data() = lv ? 1 : 0;
-    }
+    if (ValueInternalAccess::isInlineScalarTag(self))
+        ValueInternalAccess::promoteInlineScalarToHeap(self, mr);
     ValueInternalAccess::detach(self);
     if (!mr) mr = ValueInternalAccess::heap(self)->alloc;
 
@@ -463,18 +486,15 @@ void resizeND(Value &self, const keel::usize *newDims, keel::i32 nd, keel::Alloc
 
 void ensureSize(Value &self, keel::usize idx, keel::Allocator *mr)
 {
-    if (ValueInternalAccess::heap(self) == ValueInternalAccess::emptyTag() || ValueInternalAccess::heap(self) == ValueInternalAccess::deletedTag() || (ValueInternalAccess::heap(self) == nullptr && idx > 0)) {
-        keel::f64 old = (ValueInternalAccess::heap(self) == nullptr) ? ValueInternalAccess::scalar(self) : 0.0;
-        self = Value::matrix(1, idx + 1, ValueType::DOUBLE, mr);
-        if (old != 0.0)
-            ValueInternalAccess::heap(self)->dense().buffer->as<keel::f64>()[0] = old;
+    if (self.isNone())
+        throw numkit::Error("Cannot resize none value");
+    if (ValueInternalAccess::isInlineScalarTag(self) && idx > 0) {
+        ValueInternalAccess::promoteInlineScalarToHeap(self, mr);
+        resize2D(self, 1, idx + 1, mr);
         return;
     }
-    if (vm::isLogicalScalar(self) && idx > 0) {
-        const bool old = vm::isLogicalTrue(self);
-        self = Value::matrix(1, idx + 1, ValueType::LOGICAL, mr);
-        if (old)
-            ValueInternalAccess::heap(self)->dense().buffer->as<keel::u8>()[0] = 1;
+    if (ValueInternalAccess::heap(self) == ValueInternalAccess::emptyTag() || ValueInternalAccess::heap(self) == ValueInternalAccess::deletedTag()) {
+        self = Value::matrix(1, idx + 1, ValueType::DOUBLE, mr);
         return;
     }
     keel::usize need = idx + 1;

@@ -62,6 +62,7 @@ typedef enum numkit_dtype {
     NUMKIT_DTYPE_FUNC_HANDLE    = 16,
     NUMKIT_DTYPE_OBJECT         = 17,
     NUMKIT_DTYPE_COMPLEX_SINGLE = 18, /* interleaved float (re, im) pairs */
+    NUMKIT_DTYPE_NONE           = 19,
     NUMKIT_DTYPE_UNKNOWN        = 255
 } numkit_dtype;
 
@@ -97,6 +98,9 @@ NUMKIT_VALUE_API int64_t numkit_debug_live_values(void);
 
 /* Construct an empty 0x0 double matrix `[]`. */
 NUMKIT_VALUE_API numkit_val *numkit_val_empty(void);
+
+/* Construct a `none` sentinel value (distinct from empty 0x0 `[]`). */
+NUMKIT_VALUE_API numkit_val *numkit_val_none(void);
 
 /* Construct a 1x1 double scalar (inline representation, no array heap alloc). */
 NUMKIT_VALUE_API numkit_val *numkit_val_scalar(double v);
@@ -155,6 +159,7 @@ NUMKIT_VALUE_API size_t       numkit_val_numel(const numkit_val *v);
 NUMKIT_VALUE_API size_t       numkit_val_ndims(const numkit_val *v);
 NUMKIT_VALUE_API size_t       numkit_val_dims(const numkit_val *v, size_t *out_dims, size_t max_dims);
 NUMKIT_VALUE_API int          numkit_val_is_empty(const numkit_val *v);
+NUMKIT_VALUE_API int          numkit_val_is_none(const numkit_val *v);
 NUMKIT_VALUE_API int          numkit_val_is_scalar(const numkit_val *v);
 
 /* Return a const pointer to the contiguous column-major buffer of `v`

@@ -67,10 +67,14 @@ Value elemAt(const Value &v, keel::usize idx, keel::Allocator *mr)
     switch (t) {
     case ValueType::DOUBLE:
         return Value::scalar(v.data<keel::f64>()[idx], mr);
-    case ValueType::COMPLEX:
-        return coerce::narrowComplex(Value::complexScalar(v.data<keel::c64>()[idx], mr), mr);
-    case ValueType::COMPLEX_SINGLE:
-        return coerce::narrowComplex(Value::complexSingleScalar(v.data<keel::c32>()[idx], mr), mr);
+    case ValueType::COMPLEX: {
+        Value sc = Value::complexScalar(v.data<keel::c64>()[idx], mr);
+        return v.isNkMatrix() ? sc : coerce::narrowComplex(keel::move(sc), mr);
+    }
+    case ValueType::COMPLEX_SINGLE: {
+        Value sc = Value::complexSingleScalar(v.data<keel::c32>()[idx], mr);
+        return v.isNkMatrix() ? sc : coerce::narrowComplex(keel::move(sc), mr);
+    }
     case ValueType::LOGICAL:
         return Value::logicalScalar(v.logicalSpan().data()[idx] != 0, mr);
     case ValueType::CHAR: {
@@ -99,15 +103,15 @@ Value elemAt(const Value &v, keel::usize idx, keel::Allocator *mr)
     // Typed integer / single return a 1×1 array of the same type so the
     // user's type sticks through indexing. Raw memcpy from the source
     // buffer keeps the representation byte-exact.
-    case ValueType::INT8: case ValueType::INT16: case ValueType::INT32: case ValueType::INT64:
-    case ValueType::UINT8: case ValueType::UINT16: case ValueType::UINT32: case ValueType::UINT64:
-    case ValueType::SINGLE: {
-        keel::usize es = elementSize(t);
-        Value r = Value::matrix(1, 1, t, mr);
-        keel::mem_copy(r.rawDataMut(),
-                       static_cast<const keel::u8 *>(v.rawData()) + idx * es, es);
-        return r;
-    }
+    case ValueType::INT8:   return Value::intScalar(v.data<keel::i8>()[idx], mr);
+    case ValueType::INT16:  return Value::intScalar(v.data<keel::i16>()[idx], mr);
+    case ValueType::INT32:  return Value::intScalar(v.data<keel::i32>()[idx], mr);
+    case ValueType::INT64:  return Value::intScalar(v.data<keel::i64>()[idx], mr);
+    case ValueType::UINT8:  return Value::intScalar(v.data<keel::u8>()[idx], mr);
+    case ValueType::UINT16: return Value::intScalar(v.data<keel::u16>()[idx], mr);
+    case ValueType::UINT32: return Value::intScalar(v.data<keel::u32>()[idx], mr);
+    case ValueType::UINT64: return Value::intScalar(v.data<keel::u64>()[idx], mr);
+    case ValueType::SINGLE: return Value::singleScalar(v.data<keel::f32>()[idx], mr);
     default:
         throw numkit::Error(
             keel::format_small<96>("elemAt not supported for type '{}'", mtypeName(t)).c_str());
@@ -135,17 +139,10 @@ namespace {
 
 const void *Value::checkedDataPtr(ValueType expected) const
 {
-    if (heap_ == nullptr && expected == ValueType::DOUBLE)
-        return &scalar_;
-    if (expected == ValueType::LOGICAL) {
-        if (heap_ == logicalTrueTag()) {
-            static const keel::u8 t = 1u;
-            return &t;
-        }
-        if (heap_ == logicalFalseTag()) {
-            static const keel::u8 f = 0u;
-            return &f;
-        }
+    if (isInlineScalarTag()) {
+        if (type() != expected)
+            throwNotArrayOfType(expected);
+        return rawData();
     }
     if (!isHeap() || heap_->type != expected || !heap_->isDense())
         throwNotArrayOfType(expected);
@@ -155,13 +152,12 @@ const void *Value::checkedDataPtr(ValueType expected) const
 void *Value::checkedDataMutPtr(ValueType expected)
 {
     if (heap_ == nullptr && expected == ValueType::DOUBLE)
-        return &scalar_;
-    if (expected == ValueType::LOGICAL && (heap_ == logicalTrueTag() || heap_ == logicalFalseTag())) {
-        const bool v = (heap_ == logicalTrueTag());
-        *this = matrixUninit(1u, 1u, ValueType::LOGICAL);
-        auto *p = heap_->dense().buffer->as<keel::u8>();
-        p[0] = v ? 1u : 0u;
-        return p;
+        return &scalar_.f64Val;
+    if (isInlineScalarTag()) {
+        if (type() != expected)
+            throwNotArrayOfType(expected);
+        promoteInlineScalarToHeap(nullptr);
+        return heap_->dense().buffer ? heap_->dense().buffer->as<keel::u8>() : nullptr;
     }
     if (!isHeap() || heap_->type != expected || !heap_->isDense())
         throwNotArrayOfType(expected);
@@ -221,12 +217,23 @@ void Value::copyLayoutRightToColMajor(const void *src, void *dst,
 }
 keel::f64 Value::toScalar() const
 {
-    if (heap_ == nullptr)
-        return scalar_;
-    if (heap_ == logicalTrueTag())
-        return 1.0;
-    if (heap_ == logicalFalseTag())
-        return 0.0;
+    if (heap_ == nullptr) return scalar_.f64Val;
+    if (heap_ == logicalTrueTag()) return 1.0;
+    if (heap_ == logicalFalseTag()) return 0.0;
+    if (heap_ == singleTag()) return keel::as<keel::f64>(scalar_.f32Val);
+    if (heap_ == complexSingleTag()) {
+        if (scalar_.c32Val.imag() != 0.0f)
+            throw numkit::Error("Cannot convert complex with nonzero imaginary part to double scalar");
+        return keel::as<keel::f64>(scalar_.c32Val.real());
+    }
+    if (heap_ == int8Tag())   return keel::as<keel::f64>(scalar_.i8Val);
+    if (heap_ == int16Tag())  return keel::as<keel::f64>(scalar_.i16Val);
+    if (heap_ == int32Tag())  return keel::as<keel::f64>(scalar_.i32Val);
+    if (heap_ == int64Tag())  return keel::as<keel::f64>(scalar_.i64Val);
+    if (heap_ == uint8Tag())  return keel::as<keel::f64>(scalar_.u8Val);
+    if (heap_ == uint16Tag()) return keel::as<keel::f64>(scalar_.u16Val);
+    if (heap_ == uint32Tag()) return keel::as<keel::f64>(scalar_.u32Val);
+    if (heap_ == uint64Tag()) return keel::as<keel::f64>(scalar_.u64Val);
     if (isSparse()) {
         if (numel() != 1u)
             throw numkit::Error("Matrix must be scalar");
@@ -274,7 +281,10 @@ keel::f64 Value::toScalar() const
 keel::c64 Value::toComplexScalar() const
 {
     if (heap_ == nullptr)
-        return keel::c64(scalar_, 0.0);
+        return keel::c64(scalar_.f64Val, 0.0);
+    if (heap_ == complexSingleTag())
+        return keel::c64(keel::as<keel::f64>(scalar_.c32Val.real()),
+                         keel::as<keel::f64>(scalar_.c32Val.imag()));
     if (heap_ == logicalTrueTag())
         return keel::c64(1.0, 0.0);
     if (heap_ == logicalFalseTag())
@@ -317,16 +327,30 @@ bool Value::toBool() const
         throw numkit::Error("NaN values cannot be converted to logicals.");
     };
     if (heap_ == nullptr) {
-        if (keel::is_nan(scalar_))
+        if (keel::is_nan(scalar_.f64Val))
             nanErr();
-        return scalar_ != 0.0;
+        return scalar_.f64Val != 0.0;
+    }
+    if (heap_ == singleTag()) {
+        if (keel::is_nan(scalar_.f32Val))
+            nanErr();
+        return scalar_.f32Val != 0.0f;
+    }
+    if (heap_ == complexSingleTag()) {
+        if (keel::is_nan(scalar_.c32Val.real()) || keel::is_nan(scalar_.c32Val.imag()))
+            nanErr();
+        if (scalar_.c32Val.imag() != 0.0f)
+            throw numkit::Error("Complex values cannot be converted to logicals.");
+        return scalar_.c32Val.real() != 0.0f;
     }
     if (heap_ == logicalTrueTag())
         return true;
     if (heap_ == logicalFalseTag())
         return false;
-    if (heap_ == emptyTag() || heap_ == deletedTag())
-        throw numkit::Error("Cannot convert empty to bool");
+    if (isInlineScalarTag())
+        return scalar_.bits != 0ULL;
+    if (heap_ == emptyTag() || heap_ == deletedTag() || heap_ == noneTag())
+        throw numkit::Error("Cannot convert empty/none to bool");
     auto *h = heap_;
     DataBuffer *buf = h->denseBufferOrNull();
     if (buf) {
@@ -583,6 +607,10 @@ void promoteToComplex(Value &v, keel::Allocator *mr)
         v = Value::complexScalar(keel::c64(ValueInternalAccess::scalar(v), 0.0), mr);
         return;
     }
+    if (ValueInternalAccess::heap(v) && !ValueInternalAccess::isHeap(v) && t == ValueType::SINGLE) {
+        v = Value::complexSingleScalar(keel::c32(v.data<keel::f32>()[0], 0.0f), mr);
+        return;
+    }
     if (!ValueInternalAccess::isHeap(v) || !ValueInternalAccess::heap(v)->isDense())
         throw numkit::Error("Cannot promote to complex");
     ValueInternalAccess::detach(v);
@@ -682,6 +710,11 @@ Value Value::forDims(const Dims &d, ValueType t, keel::Allocator *alloc)
         if (nd == 3) return cells::create3D(d.rows(), d.cols(), d.pages(), alloc);
         return cells::create(d.rows(), d.cols(), alloc);
     }
+    if (t == ValueType::STRUCT) {
+        Value s = structs::createArray(1u, d.numel(), alloc);
+        ValueInternalAccess::heap(s)->dims = d;
+        return s;
+    }
     if (nd >= 4) {
         keel::usize buf[Dims::kMaxRank];
         for (keel::i32 i = 0; i < nd; ++i) buf[i] = d.dim(i);
@@ -693,6 +726,8 @@ Value Value::forDims(const Dims &d, ValueType t, keel::Allocator *alloc)
 
 Value Value::forDimsUninit(const Dims &d, ValueType t, keel::Allocator *alloc)
 {
+    if (t == ValueType::STRING || t == ValueType::CELL || t == ValueType::STRUCT)
+        return forDims(d, t, alloc);
     const keel::i32 nd = d.ndim();
     if (nd >= 4) {
         keel::usize buf[Dims::kMaxRank];

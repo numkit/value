@@ -3,6 +3,17 @@
 
 namespace numkit {
 
+namespace {
+inline Value finalizeSlice(const Value &src, Value out, keel::Allocator *mr)
+{
+    if (src.isNkMatrix()) {
+        out.stampNkMatrix(keel::as<keel::u8>(keel::max<keel::i32>(2, out.dims().ndim())));
+        return out;
+    }
+    return coerce::narrowComplex(keel::move(out), mr);
+}
+} // namespace
+
 // Shape rule: column vector source → column result; otherwise → row result.
 // CELL: always returns sub-cell (even for count==1), matching MATLAB c(i) semantics.
 Value indexGet(const Value &self, const keel::usize *indices, keel::usize count, keel::Allocator *mr)
@@ -12,7 +23,7 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
     // For non-CELL scalar result, return a scalar value (narrow a complex
     // element whose imaginary part is zero — MATLAB: isreal(z(k)) per element).
     if (count == 1 && self.type() != ValueType::CELL)
-        return coerce::narrowComplex(elemAt(self, indices[0], mr), mr);
+        return elemAt(self, indices[0], mr);
 
     // Shape: column vector source → column result
     bool colResult = (self.dims().cols() == 1 && self.dims().rows() > 1);
@@ -27,7 +38,7 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
         const keel::f64 *src = self.data<keel::f64>();
         for (keel::usize i = 0; i < count; ++i)
             dst[i] = src[indices[i]];
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     case ValueType::COMPLEX:
     case ValueType::COMPLEX_SINGLE: {
@@ -37,7 +48,7 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
         auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
         for (keel::usize i = 0; i < count; ++i)
             keel::mem_copy(dst + i * es, src + indices[i] * es, es);
-        return coerce::narrowComplex(keel::move(result), mr);
+        return finalizeSlice(self, keel::move(result), mr);
     }
     case ValueType::LOGICAL: {
         auto result = Value::matrixUninit(rr, cc, ValueType::LOGICAL, mr);
@@ -45,7 +56,7 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
         const keel::u8 *src = self.logicalSpan().data();
         for (keel::usize i = 0; i < count; ++i)
             dst[i] = src[indices[i]];
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     case ValueType::CHAR: {
         auto result = Value::matrixUninit(1, count, ValueType::CHAR, mr);
@@ -55,13 +66,13 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
             for (keel::usize i = 0; i < count; ++i)
                 dst[i] = src[indices[i]];
         }
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     case ValueType::CELL: {
         auto result = cells::create(rr, cc, mr);
         for (keel::usize i = 0; i < count; ++i)
             cells::atMut(result, i) = cells::at(self, indices[i]);
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     case ValueType::OBJECT:
         // Object-array slice: gather selected states into the result shape.
@@ -72,7 +83,7 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
         auto result = strings::array(rr, cc, mr);
         for (keel::usize i = 0; i < count; ++i)
             strings::copySlot(result, i, self, indices[i]);
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     case ValueType::STRUCT: {
         auto result = structs::createArray(rr, cc, mr);
@@ -86,7 +97,7 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
             const auto &src = ValueInternalAccess::heap(self)->structs().elems[indices[i]];
             ValueInternalAccess::heap(result)->structs().elems[i] = src.clone(ValueInternalAccess::heap(result)->alloc);
         }
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     // Typed integer / single: raw memcpy per element, same target type.
     case ValueType::INT8: case ValueType::INT16: case ValueType::INT32: case ValueType::INT64:
@@ -98,7 +109,7 @@ Value indexGet(const Value &self, const keel::usize *indices, keel::usize count,
         auto *dst = static_cast<keel::u8 *>(result.rawDataMut());
         for (keel::usize i = 0; i < count; ++i)
             keel::mem_copy(dst + i * es, src + indices[i] * es, es);
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     default:
         throw numkit::Error(
@@ -137,10 +148,9 @@ Value indexGetByDouble(const Value &self, const Value &idx, keel::Allocator *mr)
         && (idx.dims().rows() == 1 || idx.dims().cols() == 1);
 
     auto allocOut = [&](ValueType vt) -> Value {
-        if (!mvIsNonScalarVec || !ixIsVec)
-            return Value::forDimsUninit(idx.dims(), vt, mr);
         const bool colResult = (self.dims().cols() == 1 && self.dims().rows() > 1);
-        return Value::matrixUninit(colResult ? count : 1u, colResult ? 1u : count, vt, mr);
+        const Dims outDims = (!mvIsNonScalarVec || !ixIsVec) ? idx.dims() : Dims(colResult ? count : 1u, colResult ? 1u : count);
+        return self.isNkMatrix() ? Value::nkMatrixUninit(outDims, vt, keel::as<keel::u8>(keel::max<keel::i32>(2, outDims.ndim())), mr) : Value::forDimsUninit(outDims, vt, mr);
     };
 
     const keel::f64 *ixd    = idx.data<keel::f64>();
@@ -262,7 +272,7 @@ Value indexGetByDouble(const Value &self, const Value &idx, keel::Allocator *mr)
             if (cval.imag() != RealT{0}) anyImag = true;
             dst[i] = cval;
         }
-        if (anyImag) return result;
+        if (anyImag || self.isNkMatrix()) return result;
         Value realRes = allocOut(RealVT);
         RealT *o = realRes.dataMut<RealT>();
         for (keel::usize k = 0u; k < count; ++k) o[k] = dst[k].real();
@@ -283,7 +293,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
     // Scalar shortcut for non-CELL types
     if (nrows == 1 && ncols == 1 && self.type() != ValueType::CELL) {
         keel::usize idx = self.dims().sub2ind(subIdx(rowIdx, 0), subIdx(colIdx, 0));
-        return coerce::narrowComplex(elemAt(self, idx, mr), mr);
+        return elemAt(self, idx, mr);
     }
 
     ValueType t = self.type();
@@ -294,7 +304,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
                 cells::atMut(result, c * nrows + r) = cells::at(self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     if (t == ValueType::STRING) {
         auto &d = self.dims();
@@ -302,7 +312,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
                 strings::copySlot(result, c * nrows + r, self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)));
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     if (t == ValueType::STRUCT) {
         auto &d = self.dims();
@@ -319,7 +329,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                 ValueInternalAccess::heap(result)->structs().elems[c * nrows + r] = src.clone(ValueInternalAccess::heap(result)->alloc);
             }
         }
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     if (t == ValueType::OBJECT) {
         auto &d = self.dims();
@@ -338,7 +348,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
     auto &d = self.dims();
     const keel::usize srcRows = d.rows();
     if (nrows == 0 || ncols == 0)
-        return Value::matrixUninit(nrows, ncols, t, mr);
+        return finalizeSlice(self, Value::matrixUninit(nrows, ncols, t, mr), mr);
 
     // Zero-copy COW slice view when selecting contiguous full-height columns `A(:, c0:c1)`!
     if (rowIdx == nullptr && nrows == srcRows && isContiguousSubscript(colIdx, ncols)) {
@@ -369,7 +379,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                 keel::mem_copy(dst + c * colBytes, src + sc * colBytes, colBytes);
             }
         }
-        return coerce::narrowComplex(keel::move(result), mr);
+        return finalizeSlice(self, keel::move(result), mr);
     }
 
     // Contiguous row-range fast path (e.g. A(r1:r2, :) or A(r1:r2, c1:c2)) for any non-complex POD type
@@ -394,7 +404,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                 keel::mem_copy(dst + c * colBytes, srcRowBase + sc * srcStrideBytes, colBytes);
             }
         }
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
 
     // Typed double fast path (avoids per-element memcpy call overhead)
@@ -425,7 +435,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                     dc[r] = sc[subIdx(rowIdx, r)];
             }
         }
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     if (t == ValueType::COMPLEX || t == ValueType::COMPLEX_SINGLE) {
         auto copyCx2D = [&]<class C, class RealT>() -> Value {
@@ -441,7 +451,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                     if (v.imag() != RealT{0}) anyImag = true;
                 }
             }
-            return anyImag ? result : coerce::narrowComplex(keel::move(result), mr);
+            return (anyImag || self.isNkMatrix()) ? finalizeSlice(self, keel::move(result), mr) : coerce::narrowComplex(keel::move(result), mr);
         };
         return (t == ValueType::COMPLEX_SINGLE)
             ? copyCx2D.template operator()<keel::c32, keel::f32>()
@@ -454,7 +464,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
             keel::mem_copy(dst + (c * nrows + r) * es,
                            src + d.sub2ind(subIdx(rowIdx, r), sc) * es, es);
     }
-    return coerce::narrowComplex(keel::move(result), mr);   // all-real complex slice -> real
+    return finalizeSlice(self, keel::move(result), mr);   // all-real complex slice -> real
 }
 
 // 3D slice: extract sub-array at given row/col/page indices (nullptr = full 0..n-1).
@@ -466,7 +476,7 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
     // Scalar shortcut for non-CELL types
     if (nrows == 1 && ncols == 1 && npages == 1 && self.type() != ValueType::CELL) {
         keel::usize idx = self.dims().sub2ind(subIdx(rowIdx, 0), subIdx(colIdx, 0), subIdx(pageIdx, 0));
-        return coerce::narrowComplex(elemAt(self, idx, mr), mr);
+        return elemAt(self, idx, mr);
     }
 
     ValueType t = self.type();
@@ -487,7 +497,7 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                 for (keel::usize r = 0; r < nrows; ++r)
                     cells::atMut(result, rd.sub2ind(r, c, p)) =
                         cells::at(self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c), subIdx(pageIdx, p)));
-        return result;
+        return finalizeSlice(self, keel::move(result), mr);
     }
     if (t == ValueType::OBJECT) {
         auto &d = self.dims();
@@ -509,8 +519,8 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
 
     auto &d = self.dims();
     if (nrows == 0 || ncols == 0 || npages == 0) {
-        return squeezePage ? Value::matrixUninit(nrows, ncols, t, mr)
-                           : Value::matrix3dUninit(nrows, ncols, npages, t, mr);
+        return finalizeSlice(self, squeezePage ? Value::matrixUninit(nrows, ncols, t, mr)
+                                               : Value::matrix3dUninit(nrows, ncols, npages, t, mr), mr);
     }
 
     // Zero-copy COW slice views for contiguous 3-D sub-slabs:
@@ -554,7 +564,7 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                 } else {
                     keel::mem_copy(dst, srcStart, totalBytes);
                 }
-                return coerce::narrowComplex(keel::move(result), mr);
+                return finalizeSlice(self, keel::move(result), mr);
             }
             if (c0 == 0 && ncols == d.cols()) {
                 if (totalBytes >= (keel::usize{1} << 19) && npages >= 2) {
@@ -574,7 +584,7 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                         keel::mem_copy(dst + p * pageBytes, src + d.sub2ind(0, 0, sp) * es, pageBytes);
                     }
                 }
-                return coerce::narrowComplex(keel::move(result), mr);
+                return finalizeSlice(self, keel::move(result), mr);
             }
         }
         if (totalBytes >= (keel::usize{1} << 19) && npages >= 2) {
@@ -602,7 +612,7 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                 }
             }
         }
-        return coerce::narrowComplex(keel::move(result), mr);
+        return finalizeSlice(self, keel::move(result), mr);
     }
 
     Dims rd(nrows, ncols, npages);
@@ -615,7 +625,7 @@ Value indexGet3D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                                src + d.sub2ind(subIdx(rowIdx, r), sc, sp) * es, es);
         }
     }
-    return coerce::narrowComplex(keel::move(result), mr);   // all-real complex slice -> real
+    return finalizeSlice(self, keel::move(result), mr);   // all-real complex slice -> real
 }
 
 // ND slice: extract sub-tensor at given per-dim indices.
@@ -654,8 +664,8 @@ Value indexGetND(const Value &self, const keel::usize *const *perDimIdx,
     if (totalOut == 0) {
         if (isObj)
             return objects::gather(self, nullptr, Dims(perDimCount, outNd), mr);
-        return isCell ? cells::createND(perDimCount, outNd, mr)
-                      : Value::matrixNDUninit(perDimCount, outNd, t, mr);
+        return finalizeSlice(self, isCell ? cells::createND(perDimCount, outNd, mr)
+                                          : Value::matrixNDUninit(perDimCount, outNd, t, mr), mr);
     }
 
     // Source strides (column-major) for the existing tensor's actual rank.
@@ -777,7 +787,7 @@ Value indexGetND(const Value &self, const keel::usize *const *perDimIdx,
         }
     }
 
-    return coerce::narrowComplex(keel::move(result), mr);   // all-real complex slice -> real
+    return finalizeSlice(self, keel::move(result), mr);   // all-real complex slice -> real
 }
 
 

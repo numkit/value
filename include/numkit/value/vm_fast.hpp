@@ -17,8 +17,9 @@ struct VmValueAccess
 {
     static const HeapObject *heapPtr(const Value &v) noexcept { return v.heap_; }
     static HeapObject *&heapRef(Value &v) noexcept { return v.heap_; }
-    static keel::f64 scalar(const Value &v) noexcept { return v.scalar_; }
-    static keel::f64 &scalarRef(Value &v) noexcept { return v.scalar_; }
+    static keel::f64 scalar(const Value &v) noexcept { return v.scalar_.f64Val; }
+    static keel::f64 &scalarRef(Value &v) noexcept { return v.scalar_.f64Val; }
+    static void clearScalarBits(Value &v) noexcept { v.scalar_.bits = 0ULL; }
     static bool isHeap(const Value &v) noexcept { return v.isHeap(); }
     static HeapObject *logicalTrueTag() noexcept { return Value::logicalTrueTag(); }
     static HeapObject *logicalFalseTag() noexcept { return Value::logicalFalseTag(); }
@@ -57,7 +58,7 @@ inline void setLogicalFast(Value &v, bool val) noexcept
 {
     if (VmValueAccess::isHeap(v))
         VmValueAccess::releaseHeap(v);
-    VmValueAccess::scalarRef(v) = 0.0;
+    VmValueAccess::clearScalarBits(v);
     VmValueAccess::heapRef(v) =
         val ? VmValueAccess::logicalTrueTag() : VmValueAccess::logicalFalseTag();
 }
@@ -121,7 +122,8 @@ inline void setLogicalFast(Value &v, bool val) noexcept
     if (rc > 1)
         return rc;
     if (h->isDense() && h->dense().buffer
-        && (!h->dense().buffer->owns() || h->dense().buffer->refCount() > 1))
+        && (!h->dense().buffer->owns() || h->dense().buffer->refCount() > 1
+            || h->dense().buffer->isBorrowPinned()))
         return 2;
     return 1;
 }
@@ -137,7 +139,8 @@ inline void setLogicalFast(Value &v, bool val) noexcept
     if (h->loadRefCount() == 1
         && h->dense().buffer && h->dense().buffer->owns()
         && h->dense().buffer->refCount() == 1
-        && !h->dense().buffer->hasActiveSlices())
+        && !h->dense().buffer->hasActiveSlices()
+        && !h->dense().buffer->isBorrowPinned())
         return h->dense().buffer->as<keel::f64>();
     VmValueAccess::detach(v);
     return VmValueAccess::heapRef(v)->dense().buffer->as<keel::f64>();

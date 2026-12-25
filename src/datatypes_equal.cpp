@@ -96,6 +96,8 @@ bool valuesEqual(const Value &a, const Value &b, bool nanEqual, keel::Allocator 
     if (a.isSparse() || b.isSparse())
         return sparseValuesEqual(a, b, nanEqual);
     const ValueType ta = a.type(), tb = b.type();
+    if (ta == ValueType::NONE || tb == ValueType::NONE)
+        return ta == tb;
     if ((ta == ValueType::STRING && tb == ValueType::CHAR)
         || (ta == ValueType::CHAR && tb == ValueType::STRING)) {
         const Value &sVal = (ta == ValueType::STRING) ? a : b;

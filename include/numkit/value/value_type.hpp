@@ -30,8 +30,9 @@ enum class ValueType : keel::u8 {
     SINGLE,
     STRING,
     OBJECT,  // class instance (builtin or user classdef)
-    CSL      // comma-separated list — transient value-list produced by c{:} / c{idx} /
+    CSL,     // comma-separated list — transient value-list produced by c{:} / c{idx} /
              // s.field expansion that splicing contexts flatten. Reuses HeapObject::cellData.
+    NONE     // `.nk` explicit `none` value (`isNone() == true`, `isEmpty() == false`).
 };
 
 [[nodiscard]] keel::StringRef mtypeName(ValueType t) noexcept;

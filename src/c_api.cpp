@@ -51,6 +51,7 @@ numkit::ValueType toValueType(numkit_dtype dt)
     case NUMKIT_DTYPE_STRUCT:      return ValueType::STRUCT;
     case NUMKIT_DTYPE_FUNC_HANDLE: return ValueType::FUNC_HANDLE;
     case NUMKIT_DTYPE_OBJECT:      return ValueType::OBJECT;
+    case NUMKIT_DTYPE_NONE:        return ValueType::NONE;
     default:
         throw numkit::Error("Unsupported numkit_dtype");
     }
@@ -79,6 +80,7 @@ numkit_dtype fromValueType(numkit::ValueType vt) noexcept
     case ValueType::STRUCT:      return NUMKIT_DTYPE_STRUCT;
     case ValueType::FUNC_HANDLE: return NUMKIT_DTYPE_FUNC_HANDLE;
     case ValueType::OBJECT:      return NUMKIT_DTYPE_OBJECT;
+    case ValueType::NONE:        return NUMKIT_DTYPE_NONE;
     default:                     return NUMKIT_DTYPE_UNKNOWN;
     }
 }
@@ -157,6 +159,15 @@ numkit_val *numkit_val_empty(void)
     }
 }
 
+numkit_val *numkit_val_none(void)
+{
+    try {
+        return boxValue(Value::none());
+    } catch (...) {
+        return nullptr;
+    }
+}
+
 numkit_val *numkit_val_scalar(double v)
 {
     try {
@@ -223,6 +234,9 @@ numkit_val *numkit_val_array_copy(const void *data,
             throw numkit::Error("dims must be non-null and 1 <= ndims <= 32");
         }
         ValueType vt = toValueType(dtype);
+        if (vt == ValueType::NONE) {
+            throw numkit::Error("Cannot create array with dtype NONE");
+        }
         Value arr = Value::matrixND(dims, ndims, vt);
         size_t bytes = arr.rawBytes();
         if (bytes > 0) {
@@ -253,6 +267,9 @@ numkit_val *numkit_val_view(const void *data,
             throw numkit::Error("dims must be non-null and 1 <= ndims <= 32");
         }
         ValueType vt = toValueType(dtype);
+        if (vt == ValueType::NONE) {
+            throw numkit::Error("Cannot create array with dtype NONE");
+        }
         Dims d(dims, ndims);
         if (d.numel() > 0 && !data) {
             throw numkit::Error("data pointer is null for non-empty view");
@@ -279,6 +296,9 @@ numkit_val *numkit_val_alloc_array(numkit_dtype dtype,
             throw numkit::Error("dims must be non-null and 1 <= ndims <= 32");
         }
         ValueType vt = toValueType(dtype);
+        if (vt == ValueType::NONE) {
+            throw numkit::Error("Cannot create array with dtype NONE");
+        }
         Value arr = Value::matrixND(dims, ndims, vt);
         void *mutPtr = arr.numel() > 0 ? arr.rawDataMut() : nullptr;
         if (out_data_ptr) {
@@ -348,6 +368,11 @@ size_t numkit_val_dims(const numkit_val *v, size_t *out_dims, size_t max_dims)
 int numkit_val_is_empty(const numkit_val *v)
 {
     return (!v || v->val.isEmpty()) ? 1 : 0;
+}
+
+int numkit_val_is_none(const numkit_val *v)
+{
+    return (v && v->val.isNone()) ? 1 : 0;
 }
 
 int numkit_val_is_scalar(const numkit_val *v)

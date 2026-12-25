@@ -90,6 +90,12 @@ public:
     bool release() noexcept;
     keel::i32 refCount() const noexcept;
 
+    /// Single-threaded element borrow pinning (separate from COW `refCount_`).
+    void pinBorrow() noexcept { ++borrowPinCount_; }
+    void unpinBorrow() noexcept;
+    [[nodiscard]] keel::u32 borrowPinCount() const noexcept { return borrowPinCount_; }
+    [[nodiscard]] bool isBorrowPinned() const noexcept { return borrowPinCount_ != 0u; }
+
 private:
     void lockSlices() noexcept;
     void unlockSlices() noexcept;
@@ -105,8 +111,49 @@ private:
     DataBuffer *nextSlice_ = nullptr;
     DataBuffer *sliceHead_ = nullptr;
     keel::Atomic<keel::u32> activeSliceCount_{0u};
+    keel::u32 borrowPinCount_ = 0u;
     keel::Atomic<keel::u8> sliceLock_{0u};
     bool owns_ = true;
+    bool deferredFree_ = false;
+};
+
+/// Move-only RAII guard pinning a `DataBuffer` for the lifetime of an element borrow.
+class BorrowPinGuard
+{
+public:
+    explicit BorrowPinGuard(DataBuffer *buf = nullptr) noexcept : buf_(buf)
+    {
+        if (buf_) buf_->pinBorrow();
+    }
+    ~BorrowPinGuard() noexcept { reset(); }
+    BorrowPinGuard(const BorrowPinGuard &) = delete;
+    BorrowPinGuard &operator=(const BorrowPinGuard &) = delete;
+    BorrowPinGuard(BorrowPinGuard &&o) noexcept : buf_(o.buf_) { o.buf_ = nullptr; }
+    BorrowPinGuard &operator=(BorrowPinGuard &&o) noexcept
+    {
+        if (this != &o) {
+            reset();
+            buf_ = o.buf_;
+            o.buf_ = nullptr;
+        }
+        return *this;
+    }
+    void reset(DataBuffer *next = nullptr) noexcept
+    {
+        if (buf_) buf_->unpinBorrow();
+        buf_ = next;
+        if (buf_) buf_->pinBorrow();
+    }
+    [[nodiscard]] DataBuffer *get() const noexcept { return buf_; }
+    [[nodiscard]] DataBuffer *release() noexcept
+    {
+        DataBuffer *b = buf_;
+        buf_ = nullptr;
+        return b;
+    }
+
+private:
+    DataBuffer *buf_ = nullptr;
 };
 
 } // namespace numkit

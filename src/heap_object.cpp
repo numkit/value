@@ -91,6 +91,8 @@ HeapObject *HeapObject::clone() const
 {
     keel::Allocator *ca = alloc ? alloc : keel::default_allocator();
     HeapGuard h(HeapObject::create(kind, type, ca));
+    h->isNkMatrix = isNkMatrix;
+    h->nkRank = nkRank;
     h->dims = dims;
     switch (kind) {
     case StorageKind::Dense:
@@ -136,6 +138,91 @@ HeapObject *HeapObject::clone() const
         break;
     }
     return h.release();
+}
+
+Value Value::materializeForThreadSend() const
+{
+    if (!isHeap())
+        return *this;
+    keel::Allocator *global = keel::default_allocator();
+    if (heap_->kind == StorageKind::Dense) {
+        DataBuffer *buf = heap_->dense().buffer;
+        const bool needClone = (heap_->alloc != global)
+            || (buf != nullptr && (!buf->owns() || buf->isSlice()
+                                   || buf->isBorrowPinned()
+                                   || buf->allocator() != global));
+        if (!needClone)
+            return *this;
+        HeapGuard h(HeapObject::createDense(heap_->type, global));
+        h->isNkMatrix = heap_->isNkMatrix;
+        h->nkRank = heap_->nkRank;
+        h->dims = heap_->dims;
+        if (buf != nullptr) {
+            const keel::usize es = elementSize(heap_->type);
+            const keel::usize copyBytes =
+                (es > 0u) ? keel::min(heap_->dims.numel() * es, buf->bytes()) : buf->bytes();
+            if (copyBytes > 0u) {
+                h->dense().buffer = DataBuffer::create(copyBytes, global);
+                keel::mem_copy(h->dense().buffer->data(), buf->data(), copyBytes);
+            }
+        }
+        Value out;
+        out.heap_ = h.release();
+        return out;
+    }
+    if (heap_->kind == StorageKind::Cell) {
+        const auto &srcItems = heap_->cells().items;
+        bool needClone = (heap_->alloc != global);
+        keel::Array<Value> cloned(global);
+        if (!needClone) {
+            for (keel::usize i = 0u; i < srcItems.size(); ++i) {
+                Value c = srcItems[i].materializeForThreadSend();
+                if (c.heap_ != srcItems[i].heap_) {
+                    needClone = true;
+                    cloned.reserve(srcItems.size());
+                    for (keel::usize j = 0u; j < i; ++j) cloned.push_back(srcItems[j]);
+                }
+                if (needClone) cloned.push_back(keel::move(c));
+            }
+        } else {
+            cloned.reserve(srcItems.size());
+            for (keel::usize i = 0u; i < srcItems.size(); ++i)
+                cloned.push_back(srcItems[i].materializeForThreadSend());
+        }
+        if (!needClone) return *this;
+        HeapGuard h(HeapObject::create(StorageKind::Cell, heap_->type, global));
+        h->isNkMatrix = heap_->isNkMatrix;
+        h->nkRank = heap_->nkRank;
+        h->dims = heap_->dims;
+        h->cells().items = keel::move(cloned);
+        Value out;
+        out.heap_ = h.release();
+        return out;
+    }
+    if (heap_->kind == StorageKind::Struct) {
+        const auto &srcElems = heap_->structs().elems;
+        HeapGuard h(HeapObject::create(StorageKind::Struct, heap_->type, global));
+        h->isNkMatrix = heap_->isNkMatrix;
+        h->nkRank = heap_->nkRank;
+        h->dims = heap_->dims;
+        h->structs().fieldOrder = heap_->structs().fieldOrder.clone(global);
+        h->structs().elems.reserve(srcElems.size());
+        bool changed = (heap_->alloc != global);
+        for (const auto &fm : srcElems) {
+            keel::HashMap<keel::String, Value> nm(global);
+            for (auto entry : fm) {
+                Value mv = entry.value.materializeForThreadSend();
+                if (mv.heap_ != entry.value.heap_) changed = true;
+                nm.put(entry.key.clone(global), keel::move(mv));
+            }
+            h->structs().elems.push_back(keel::move(nm));
+        }
+        if (!changed) return *this;
+        Value out;
+        out.heap_ = h.release();
+        return out;
+    }
+    return *this;
 }
 
 void findUnreachableHandleCycles(ObjectState *liveHead,

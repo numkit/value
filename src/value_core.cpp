@@ -20,7 +20,7 @@ Value Value::deleted()
     return v;
 }
 Value::Value()
-    : scalar_(0.0)
+    : scalar_{}
     , heap_(emptyTag())
 {}
 Value::~Value() noexcept
@@ -31,18 +31,30 @@ Value::Value(const Value &o)
     : scalar_(o.scalar_)
     , heap_(o.heap_)
 {
-    if (o.isHeap())
-        heap_->addRef();
+    if (o.isHeap()) {
+        DataBuffer *buf = heap_->denseBufferOrNull();
+        if (buf && buf->isBorrowPinned()) [[unlikely]] {
+            heap_ = heap_->clone();
+        } else {
+            heap_->addRef();
+        }
+    }
 }
 Value &Value::operator=(const Value &o)
 {
     if (this != &o) {
-        // Capture and retain source BEFORE releasing `*this`: `o` may live
+        // Capture and retain/clone source BEFORE releasing `*this`: `o` may live
         // inside `*this`'s heap storage (e.g., `v = v.cellAt(0)`).
-        const keel::f64 newScalar = o.scalar_;
+        const ScalarStorage newScalar = o.scalar_;
         HeapObject *newHeap = o.heap_;
-        if (o.isHeap())
-            newHeap->addRef();
+        if (o.isHeap()) {
+            DataBuffer *buf = newHeap->denseBufferOrNull();
+            if (buf && buf->isBorrowPinned()) [[unlikely]] {
+                newHeap = newHeap->clone();
+            } else {
+                newHeap->addRef();
+            }
+        }
         releaseHeap();
         scalar_ = newScalar;
         heap_ = newHeap;
@@ -54,17 +66,17 @@ Value::Value(Value &&o) noexcept
     , heap_(o.heap_)
 {
     o.heap_ = emptyTag();
-    o.scalar_ = 0.0;
+    o.scalar_.bits = 0ULL;
 }
 Value &Value::operator=(Value &&o) noexcept
 {
     if (this != &o) {
         // Detach source state before releasing `*this` so moving a child
         // element out of `*this` stays valid after `releaseHeap()`.
-        const keel::f64 newScalar = o.scalar_;
+        const ScalarStorage newScalar = o.scalar_;
         HeapObject *newHeap = o.heap_;
         o.heap_ = emptyTag();
-        o.scalar_ = 0.0;
+        o.scalar_.bits = 0ULL;
         releaseHeap();
         scalar_ = newScalar;
         heap_ = newHeap;
@@ -73,7 +85,7 @@ Value &Value::operator=(Value &&o) noexcept
 }
 void Value::swap(Value &o) noexcept
 {
-    keel::swap(scalar_, o.scalar_);
+    keel::swap(scalar_.bits, o.scalar_.bits);
     keel::swap(heap_, o.heap_);
 }
 void Value::releaseHeap() noexcept
@@ -90,18 +102,61 @@ void Value::detach()
         return;
     DataBuffer *buf = heap_->denseBufferOrNull();
     if (buf && buf->hasActiveSlices()
-        && heap_->loadRefCount() == 1 && buf->owns() && buf->refCount() == 1) {
+        && heap_->loadRefCount() == 1 && buf->owns() && buf->refCount() == 1
+        && !buf->isBorrowPinned()) {
         buf->detachActiveSlices();
     }
-    // Views (non-owning buffers wrapped via Value::view / COW slice) and reshaped values
-    // sharing a DataBuffer (buffer->refCount() > 1) must clone unconditionally.
+    // Views (non-owning buffers wrapped via Value::view / COW slice), reshaped values
+    // sharing a DataBuffer (buffer->refCount() > 1), and borrow-pinned buffers must clone.
     const bool isSharedOrView =
-        buf && (!buf->owns() || buf->refCount() > 1 || buf->hasActiveSlices());
+        buf && (!buf->owns() || buf->refCount() > 1 || buf->hasActiveSlices()
+                || buf->isBorrowPinned());
     if (!isSharedOrView && heap_->loadRefCount() <= 1)
         return;
     HeapObject *c = heap_->clone();
     releaseHeap();
     heap_ = c;
+}
+bool Value::promoteInlineScalarToHeap(keel::Allocator *alloc)
+{
+    if (!isInlineScalarTag())
+        return false;
+    const ValueType vt = type();
+    const keel::usize es = elementSize(vt);
+    HeapGuard h(HeapObject::createDense(vt, alloc));
+    h->dims = {1u, 1u};
+    DataBuffer *buf = DataBuffer::create(es, h->alloc);
+    if (const void *src = rawData())
+        keel::mem_copy(buf->data(), src, es);
+    h->dense().buffer = buf;
+    scalar_.bits = 0ULL;
+    heap_ = h.release();
+    return true;
+}
+DataBuffer *Value::detachForElementBorrow()
+{
+    if (isInlineScalarTag())
+        promoteInlineScalarToHeap(nullptr);
+    if (!isHeap() || !heap_->isDense())
+        throw numkit::Error("Cannot borrow element from non-dense value");
+    DataBuffer *buf = heap_->dense().buffer;
+    if (!buf)
+        throw numkit::Error("Cannot borrow element from empty buffer");
+    if (buf->hasActiveSlices()
+        && heap_->loadRefCount() == 1 && buf->owns() && buf->refCount() == 1) {
+        buf->detachActiveSlices();
+    }
+    // Intentionally ignore `buf->isBorrowPinned()` so dual borrows like
+    // `swap(&m[1], &m[2])` pin and address the same underlying buffer.
+    const bool mustClone = (heap_->loadRefCount() > 1) || !buf->owns()
+                        || (buf->refCount() > 1) || buf->hasActiveSlices();
+    if (mustClone) {
+        HeapObject *c = heap_->clone();
+        releaseHeap();
+        heap_ = c;
+        buf = heap_->dense().buffer;
+    }
+    return buf;
 }
 HeapObject *Value::mutableHeap()
 {
@@ -150,16 +205,32 @@ Value Value::view(const void *data, ValueType type, Dims dims)
     return v;
 }
 
+Value Value::none() noexcept
+{
+    Value m;
+    m.scalar_.bits = 0ULL;
+    m.heap_ = noneTag();
+    return m;
+}
 Value Value::scalar(keel::f64 v, keel::Allocator *)
 {
     Value m;
-    m.scalar_ = v;
+    m.scalar_.f64Val = v;
     m.heap_ = nullptr;
+    return m;
+}
+Value Value::singleScalar(keel::f32 v, keel::Allocator *) noexcept
+{
+    Value m;
+    m.scalar_.bits = 0ULL;
+    m.scalar_.f32Val = v;
+    m.heap_ = singleTag();
     return m;
 }
 Value Value::logicalScalar(bool v, keel::Allocator *)
 {
     Value m;
+    m.scalar_.bits = 0ULL;
     m.heap_ = v ? logicalTrueTag() : logicalFalseTag();
     return m;
 }
@@ -309,15 +380,12 @@ Value Value::complexScalar(keel::f64 re, keel::f64 im, keel::Allocator *mr)
 {
     return complexScalar(keel::c64(re, im), mr);
 }
-Value Value::complexSingleScalar(keel::c32 v, keel::Allocator *mr)
+Value Value::complexSingleScalar(keel::c32 v, keel::Allocator *)
 {
     Value m;
-    HeapGuard h(HeapObject::createDense(ValueType::COMPLEX_SINGLE, mr));
-    h->dims = {1, 1};
-    DataBuffer *buf = DataBuffer::create(sizeof(keel::c32), h->alloc);
-    *buf->as<keel::c32>() = v;
-    h->dense().buffer = buf;
-    m.heap_ = h.release();
+    m.scalar_.bits = 0ULL;
+    m.scalar_.c32Val = v;
+    m.heap_ = complexSingleTag();
     return m;
 }
 Value Value::complexSingleScalar(keel::f32 re, keel::f32 im, keel::Allocator *mr)
@@ -325,24 +393,103 @@ Value Value::complexSingleScalar(keel::f32 re, keel::f32 im, keel::Allocator *mr
     return complexSingleScalar(keel::c32(re, im), mr);
 }
 
+Value Value::nkMatrixUninit(const Dims &d, ValueType t, keel::u8 logicalRank, keel::Allocator *mr)
+{
+    const keel::u8 effRank = keel::max<keel::u8>(
+        keel::u8{2}, logicalRank != 0u ? logicalRank : keel::as<keel::u8>(keel::max<keel::i32>(2, d.ndim())));
+    if (t == ValueType::STRING || t == ValueType::CELL || t == ValueType::STRUCT) {
+        Value m = forDims(d, t, mr);
+        m.heap_->isNkMatrix = true;
+        m.heap_->nkRank = effRank;
+        return m;
+    }
+    const keel::usize es = elementSize(t);
+    if (es == 0u)
+        throw numkit::Error(
+            keel::format_small<96>("nkMatrix: unsupported element type '{}'", mtypeName(t)).c_str());
+    const keel::usize total = d.numel();
+    const keel::usize bytes = checkedMulSize(total, es);
+    Value m;
+    HeapGuard h(HeapObject::createDense(t, mr));
+    h->isNkMatrix = true;
+    h->nkRank = effRank;
+    h->dims = d;
+    if (bytes > 0u)
+        h->dense().buffer = DataBuffer::create(bytes, h->alloc);
+    m.heap_ = h.release();
+    return m;
+}
+Value Value::nkMatrix(const Dims &d, ValueType t, keel::u8 logicalRank, keel::Allocator *mr)
+{
+    Value m = nkMatrixUninit(d, t, logicalRank, mr);
+    if (m.heap_->isDense()) {
+        if (DataBuffer *buf = m.heap_->dense().buffer)
+            zeroBufferFast(buf->data(), buf->bytes());
+    }
+    return m;
+}
+Value Value::nkMatrix(keel::usize rows, keel::usize cols, ValueType t, keel::Allocator *mr)
+{
+    keel::discard(checkedMulSize(rows, cols));
+    return nkMatrix(Dims{rows, cols}, t, 2u, mr);
+}
+Value Value::nkMatrixUninit(keel::usize rows, keel::usize cols, ValueType t, keel::Allocator *mr)
+{
+    keel::discard(checkedMulSize(rows, cols));
+    return nkMatrixUninit(Dims{rows, cols}, t, 2u, mr);
+}
+bool Value::isNkMatrix() const noexcept
+{
+    return isHeap() && heap_->isNkMatrix;
+}
+keel::u8 Value::nkRank() const noexcept
+{
+    return (isHeap() && heap_->isNkMatrix) ? heap_->nkRank : 0u;
+}
+void Value::stampNkMatrix(keel::u8 logicalRank)
+{
+    if (isNone() || isUnset() || isDeleted())
+        throw numkit::Error("Cannot stamp empty/none value as .nk matrix");
+    if (!isHeap())
+        promoteInlineScalarToHeap(nullptr);
+    const keel::u8 effRank = keel::max<keel::u8>(
+        keel::u8{2},
+        logicalRank != 0u ? logicalRank : keel::as<keel::u8>(keel::max<keel::i32>(2, heap_->dims.ndim())));
+    if (heap_->isNkMatrix && heap_->nkRank == effRank)
+        return;
+    if (heap_->loadRefCount() > 1) {
+        HeapObject *c = heap_->clone();
+        releaseHeap();
+        heap_ = c;
+    }
+    heap_->isNkMatrix = true;
+    heap_->nkRank = effRank;
+}
+
 ValueType Value::type() const
 {
-    if (heap_ == nullptr)
-        return ValueType::DOUBLE;
-    if (heap_ == emptyTag() || heap_ == deletedTag())
-        return ValueType::EMPTY;
-    if (heap_ == logicalTrueTag() || heap_ == logicalFalseTag())
-        return ValueType::LOGICAL;
+    if (heap_ == nullptr)              return ValueType::DOUBLE;
+    if (heap_ == emptyTag() || heap_ == deletedTag()) return ValueType::EMPTY;
+    if (heap_ == noneTag())            return ValueType::NONE;
+    if (heap_ == logicalTrueTag() || heap_ == logicalFalseTag()) return ValueType::LOGICAL;
+    if (heap_ == singleTag())          return ValueType::SINGLE;
+    if (heap_ == complexSingleTag())   return ValueType::COMPLEX_SINGLE;
+    if (heap_ == int8Tag())            return ValueType::INT8;
+    if (heap_ == int16Tag())           return ValueType::INT16;
+    if (heap_ == int32Tag())           return ValueType::INT32;
+    if (heap_ == int64Tag())           return ValueType::INT64;
+    if (heap_ == uint8Tag())           return ValueType::UINT8;
+    if (heap_ == uint16Tag())          return ValueType::UINT16;
+    if (heap_ == uint32Tag())          return ValueType::UINT32;
+    if (heap_ == uint64Tag())          return ValueType::UINT64;
     return heap_->type;
 }
 const Dims &Value::dims() const
 {
-    if (heap_ == nullptr)
+    if (isInlineScalarTag())
         return sScalarDims;
-    if (heap_ == emptyTag() || heap_ == deletedTag())
+    if (isTag())
         return sEmptyDims;
-    if (heap_ == logicalTrueTag() || heap_ == logicalFalseTag())
-        return sScalarDims;
     return heap_->dims;
 }
 keel::usize Value::numel() const
@@ -351,9 +498,9 @@ keel::usize Value::numel() const
 }
 bool Value::isScalar() const
 {
-    if (heap_ == nullptr || heap_ == logicalTrueTag() || heap_ == logicalFalseTag())
+    if (isInlineScalarTag())
         return true;
-    if (heap_ == emptyTag() || heap_ == deletedTag())
+    if (isTag())
         return false;
     return heap_->dims.isScalar();
 }
@@ -361,7 +508,7 @@ bool Value::isEmpty() const
 {
     if (heap_ == emptyTag() || heap_ == deletedTag())
         return true;
-    if (heap_ == nullptr || heap_ == logicalTrueTag() || heap_ == logicalFalseTag())
+    if (heap_ == noneTag() || isInlineScalarTag())
         return false;
     return heap_->type == ValueType::EMPTY || heap_->dims.isEmpty();
 }
@@ -420,7 +567,8 @@ bool Value::isUniquelyOwnedDense() const noexcept
         && heap_->loadRefCount() == 1
         && buf->owns()
         && buf->refCount() == 1
-        && !buf->hasActiveSlices();
+        && !buf->hasActiveSlices()
+        && !buf->isBorrowPinned();
 }
 bool Value::isUniquelyOwnedDense(ValueType expectedType) const noexcept
 {
@@ -429,27 +577,27 @@ bool Value::isUniquelyOwnedDense(ValueType expectedType) const noexcept
 
 const void *Value::rawData() const
 {
-    if (heap_ == nullptr)
-        return &scalar_;
-    if (heap_ == logicalTrueTag()) {
-        static const keel::u8 t = 1;
-        return &t;
-    }
-    if (heap_ == logicalFalseTag()) {
-        static const keel::u8 f = 0;
-        return &f;
-    }
-    if (isTag())
-        return nullptr;
+    if (heap_ == nullptr)            return &scalar_.f64Val;
+    if (heap_ == logicalTrueTag())   { static const keel::u8 t = 1; return &t; }
+    if (heap_ == logicalFalseTag())  { static const keel::u8 f = 0; return &f; }
+    if (heap_ == singleTag())        return &scalar_.f32Val;
+    if (heap_ == complexSingleTag()) return &scalar_.c32Val;
+    if (heap_ == int8Tag())          return &scalar_.i8Val;
+    if (heap_ == int16Tag())         return &scalar_.i16Val;
+    if (heap_ == int32Tag())         return &scalar_.i32Val;
+    if (heap_ == int64Tag())         return &scalar_.i64Val;
+    if (heap_ == uint8Tag())         return &scalar_.u8Val;
+    if (heap_ == uint16Tag())        return &scalar_.u16Val;
+    if (heap_ == uint32Tag())        return &scalar_.u32Val;
+    if (heap_ == uint64Tag())        return &scalar_.u64Val;
+    if (isTag())                     return nullptr;
     DataBuffer *buf = heap_->denseBufferOrNull();
     return buf ? buf->data() : nullptr;
 }
 keel::usize Value::rawBytes() const
 {
-    if (heap_ == nullptr)
-        return sizeof(keel::f64);
-    if (heap_ == logicalTrueTag() || heap_ == logicalFalseTag())
-        return sizeof(keel::u8);
+    if (isInlineScalarTag())
+        return elementSize(type());
     if (isTag())
         return 0;
     DataBuffer *buf = heap_->denseBufferOrNull();
@@ -549,10 +697,10 @@ keel::usize Value::deepBytes() const
 
 bool Value::sharesStorageWith(const Value &other) const noexcept
 {
-    if (isHeap() && other.isHeap() && heap_ == other.heap_)
-        return true;
-    if (isScalar() || other.isScalar())
+    if (!isHeap() || !other.isHeap())
         return false;
+    if (heap_ == other.heap_)
+        return true;
     if (type() == other.type() && isComplex() == other.isComplex()
         && (isNumeric() || isLogical() || isChar()) && rawData() != nullptr) {
         return rawData() == other.rawData();
@@ -564,7 +712,11 @@ bool Value::sharesStorageWith(const Value &other) const noexcept
 void *Value::rawDataMut()
 {
     if (heap_ == nullptr)
-        return &scalar_;
+        return &scalar_.f64Val;
+    if (isInlineScalarTag()) {
+        promoteInlineScalarToHeap(nullptr);
+        return heap_->dense().buffer ? heap_->dense().buffer->data() : nullptr;
+    }
     if (!isHeap())
         return nullptr;
     detach();

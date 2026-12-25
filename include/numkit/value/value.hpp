@@ -13,6 +13,7 @@
 
 namespace numkit {
 
+class DataBuffer;
 struct HeapObject;
 
 namespace detail {
@@ -154,7 +155,23 @@ public:
     static const Value Empty;
 
     // ── Factories — real ─────────────────────────────────────
+    [[nodiscard]] static Value none() noexcept;
     static Value scalar(keel::f64 v, keel::Allocator *alloc = nullptr);
+    [[nodiscard]] static Value singleScalar(keel::f32 v, keel::Allocator *alloc = nullptr) noexcept;
+    template <class T> requires(keel::IsIntegral<T> && !keel::IsSame<T, bool>)
+    [[nodiscard]] static Value intScalar(T v, keel::Allocator * = nullptr) noexcept
+    {
+        Value m; m.scalar_.bits = 0ULL;
+        if constexpr (keel::IsSame<T, keel::i8>)       { m.scalar_.i8Val  = v; m.heap_ = int8Tag();   }
+        else if constexpr (keel::IsSame<T, keel::i16>) { m.scalar_.i16Val = v; m.heap_ = int16Tag();  }
+        else if constexpr (keel::IsSame<T, keel::i32>) { m.scalar_.i32Val = v; m.heap_ = int32Tag();  }
+        else if constexpr (keel::IsSame<T, keel::i64>) { m.scalar_.i64Val = v; m.heap_ = int64Tag();  }
+        else if constexpr (keel::IsSame<T, keel::u8>)  { m.scalar_.u8Val  = v; m.heap_ = uint8Tag();  }
+        else if constexpr (keel::IsSame<T, keel::u16>) { m.scalar_.u16Val = v; m.heap_ = uint16Tag(); }
+        else if constexpr (keel::IsSame<T, keel::u32>) { m.scalar_.u32Val = v; m.heap_ = uint32Tag(); }
+        else                                           { m.scalar_.u64Val = v; m.heap_ = uint64Tag(); }
+        return m;
+    }
     static Value logicalScalar(bool v, keel::Allocator *alloc = nullptr);
     static Value matrix(keel::usize rows, keel::usize cols, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
     static Value matrixUninit(keel::usize rows, keel::usize cols, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
@@ -162,12 +179,16 @@ public:
     static Value matrix3dUninit(keel::usize rows, keel::usize cols, keel::usize pages, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
     static Value matrixND(const keel::usize *dims, keel::i32 nd, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
     static Value matrixNDUninit(const keel::usize *dims, keel::i32 nd, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
+    static Value nkMatrix(const Dims &d, ValueType t = ValueType::DOUBLE, keel::u8 logicalRank = 0u, keel::Allocator *alloc = nullptr);
+    static Value nkMatrixUninit(const Dims &d, ValueType t = ValueType::DOUBLE, keel::u8 logicalRank = 0u, keel::Allocator *alloc = nullptr);
+    static Value nkMatrix(keel::usize rows, keel::usize cols, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
+    static Value nkMatrixUninit(keel::usize rows, keel::usize cols, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
     static Value forDims(const Dims &d, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
     static Value forDimsUninit(const Dims &d, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
-    static Value like(const Value &proto, ValueType t, keel::Allocator *alloc = nullptr) { return forDims(proto.dims(), t, alloc); }
-    static Value likeUninit(const Value &proto, ValueType t, keel::Allocator *alloc = nullptr) { return forDimsUninit(proto.dims(), t, alloc); }
-    static Value like(const Value &proto, keel::Allocator *alloc = nullptr) { return forDims(proto.dims(), proto.type(), alloc); }
-    static Value likeUninit(const Value &proto, keel::Allocator *alloc = nullptr) { return forDimsUninit(proto.dims(), proto.type(), alloc); }
+    static Value like(const Value &p, ValueType t, keel::Allocator *a = nullptr) { return p.isNkMatrix() ? nkMatrix(p.dims(), t, p.nkRank(), a) : forDims(p.dims(), t, a); }
+    static Value likeUninit(const Value &p, ValueType t, keel::Allocator *a = nullptr) { return p.isNkMatrix() ? nkMatrixUninit(p.dims(), t, p.nkRank(), a) : forDimsUninit(p.dims(), t, a); }
+    static Value like(const Value &p, keel::Allocator *a = nullptr) { return like(p, p.type(), a); }
+    static Value likeUninit(const Value &p, keel::Allocator *a = nullptr) { return likeUninit(p, p.type(), a); }
 
     static Value fromString(keel::StringRef s, keel::Allocator *alloc = nullptr);
     static Value deleted();
@@ -189,17 +210,17 @@ public:
 
     bool isUnset() const { return heap_ == emptyTag(); }
     bool isDeleted() const { return heap_ == deletedTag(); }
-    bool isComplex() const;
-    bool isLogical() const;
-    bool isChar() const;
-    bool isCell() const;
-    bool isStruct() const;
-    bool isFuncHandle() const;
-    bool isString() const;
-    bool isText() const noexcept { return isChar() || isString(); }
-    bool isObject() const;
-    bool isCsl() const;
-    bool isSparse() const noexcept;
+    [[nodiscard]] bool isNone() const noexcept { return heap_ == noneTag(); }
+    [[nodiscard]] bool isNkMatrix() const noexcept;
+    [[nodiscard]] bool isNkScalar() const noexcept { return !isNkMatrix() && isScalar(); }
+    [[nodiscard]] keel::u8 nkRank() const noexcept;
+    void stampNkMatrix(keel::u8 logicalRank = 0u);
+    DataBuffer *detachForElementBorrow();
+    [[nodiscard]] Value materializeForThreadSend() const;
+    bool isComplex() const;  bool isLogical() const;    bool isChar() const;
+    bool isCell() const;     bool isStruct() const;     bool isFuncHandle() const;
+    bool isString() const;   bool isText() const noexcept { return isChar() || isString(); }
+    bool isObject() const;   bool isCsl() const;        bool isSparse() const noexcept;
     [[nodiscard]] bool isUniquelyOwnedDense() const noexcept;
     [[nodiscard]] bool isUniquelyOwnedDense(ValueType expectedType) const noexcept;
 
@@ -216,39 +237,19 @@ public:
     [[nodiscard]] bool sharesStorageWith(const Value &other) const noexcept;
 
     [[nodiscard]] keel::ByteRef byteView() const noexcept
-    {
-        const void *ptr = rawData();
-        const keel::usize nb = rawBytes();
-        return (ptr != nullptr && nb > 0u) ? keel::ByteRef(static_cast<const keel::u8 *>(ptr), nb) : keel::ByteRef{};
-    }
+    { const void *p = rawData(); const keel::usize nb = rawBytes(); return (p && nb > 0u) ? keel::ByteRef(static_cast<const keel::u8 *>(p), nb) : keel::ByteRef{}; }
     [[nodiscard]] keel::MutByteRef byteViewMut()
-    {
-        const keel::usize nb = rawBytes();
-        if (nb == 0u) return keel::MutByteRef{};
-        void *ptr = rawDataMut();
-        return (ptr != nullptr) ? keel::MutByteRef(static_cast<keel::u8 *>(ptr), nb) : keel::MutByteRef{};
-    }
+    { const keel::usize nb = rawBytes(); if (nb == 0u) return keel::MutByteRef{}; void *p = rawDataMut(); return p ? keel::MutByteRef(static_cast<keel::u8 *>(p), nb) : keel::MutByteRef{}; }
 
     // ── Typed pointers & zero-copy views ─────────────────────
     template <class T> requires detail::is_native_value_elem_v<T>
     [[nodiscard]] const T *data() const { return static_cast<const T *>(checkedDataPtr(detail::value_type_for<T>::type)); }
     template <class T> requires detail::is_native_value_elem_v<T>
     [[nodiscard]] T *dataMut() { return static_cast<T *>(checkedDataMutPtr(detail::value_type_for<T>::type)); }
-
     template <class T> requires detail::is_native_value_elem_v<T>
-    [[nodiscard]] keel::ArrayRef<T> span() const
-    {
-        const T *ptr = data<T>();
-        const keel::usize n = numel();
-        return (ptr != nullptr && n > 0u) ? keel::ArrayRef<T>(ptr, n) : keel::ArrayRef<T>{};
-    }
+    [[nodiscard]] keel::ArrayRef<T> span() const { const T *p = data<T>(); const keel::usize n = numel(); return (p && n > 0u) ? keel::ArrayRef<T>(p, n) : keel::ArrayRef<T>{}; }
     template <class T> requires detail::is_native_value_elem_v<T>
-    [[nodiscard]] keel::MutArrayRef<T> spanMut()
-    {
-        T *ptr = dataMut<T>();
-        const keel::usize n = numel();
-        return (ptr != nullptr && n > 0u) ? keel::MutArrayRef<T>(ptr, n) : keel::MutArrayRef<T>{};
-    }
+    [[nodiscard]] keel::MutArrayRef<T> spanMut() { T *p = dataMut<T>(); const keel::usize n = numel(); return (p && n > 0u) ? keel::MutArrayRef<T>(p, n) : keel::MutArrayRef<T>{}; }
 
     [[nodiscard]] keel::ArrayRef<keel::u8> logicalSpan() const;
     [[nodiscard]] keel::MutArrayRef<keel::u8> logicalSpanMut();
@@ -265,21 +266,34 @@ public:
 
 private:
     // ── 16-byte layout ───────────────────────────────────────
-    keel::f64 scalar_ = 0.0;
+    union ScalarStorage {
+        keel::u64 bits = 0ULL; keel::f64 f64Val; keel::f32 f32Val; keel::c32 c32Val;
+        keel::i64 i64Val; keel::u64 u64Val; keel::i32 i32Val; keel::u32 u32Val;
+        keel::i16 i16Val; keel::u16 u16Val; keel::i8  i8Val;  keel::u8  u8Val;
+    };
+    static_assert(sizeof(ScalarStorage) == 8u && alignof(ScalarStorage) == 8u);
+    ScalarStorage scalar_{};
     HeapObject *heap_;
 
-    // ── Tag constants ────────────────────────────────────────
-    static HeapObject *emptyTag()        { return reinterpret_cast<HeapObject *>(keel::usize(1)); }
-    static HeapObject *logicalTrueTag()  { return reinterpret_cast<HeapObject *>(keel::usize(2)); }
-    static HeapObject *logicalFalseTag() { return reinterpret_cast<HeapObject *>(keel::usize(3)); }
-    static HeapObject *deletedTag()      { return reinterpret_cast<HeapObject *>(keel::usize(4)); }
+    // ── Tag constants (0 = double scalar, 1..15 = inline tags) ──
+    static constexpr keel::usize kMaxInlineTag = 15u;
+    static HeapObject *makeTag(keel::usize t) noexcept { return reinterpret_cast<HeapObject *>(t); }
+    static HeapObject *emptyTag()         { return makeTag(1u); }  static HeapObject *logicalTrueTag()   { return makeTag(2u); }
+    static HeapObject *logicalFalseTag()  { return makeTag(3u); }  static HeapObject *deletedTag()       { return makeTag(4u); }
+    static HeapObject *noneTag()          { return makeTag(5u); }  static HeapObject *singleTag()        { return makeTag(6u); }
+    static HeapObject *complexSingleTag() { return makeTag(7u); }  static HeapObject *int8Tag()          { return makeTag(8u); }
+    static HeapObject *int16Tag()         { return makeTag(9u); }  static HeapObject *int32Tag()         { return makeTag(10u); }
+    static HeapObject *int64Tag()         { return makeTag(11u); } static HeapObject *uint8Tag()         { return makeTag(12u); }
+    static HeapObject *uint16Tag()        { return makeTag(13u); } static HeapObject *uint32Tag()        { return makeTag(14u); }
+    static HeapObject *uint64Tag()        { return makeTag(15u); }
 
-    // ── Internal helpers ─────────────────────────────────────
-    bool isTag() const { keel::usize u = reinterpret_cast<keel::usize>(heap_); return u >= 1 && u <= 4; }
-    bool isHeap() const { return reinterpret_cast<keel::usize>(heap_) > 4; }
+    bool isTag() const { const keel::usize u = reinterpret_cast<keel::usize>(heap_); return u >= 1u && u <= kMaxInlineTag; }
+    bool isHeap() const { return reinterpret_cast<keel::usize>(heap_) > kMaxInlineTag; }
+    bool isInlineScalarTag() const noexcept { const keel::usize u = reinterpret_cast<keel::usize>(heap_); return u == 0u || u == 2u || u == 3u || (u >= 6u && u <= kMaxInlineTag); }
 
     void releaseHeap() noexcept;
     void detach();
+    bool promoteInlineScalarToHeap(keel::Allocator *alloc = nullptr);
     HeapObject *mutableHeap();
 
     static const Dims sScalarDims;

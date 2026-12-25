@@ -18,6 +18,8 @@ keel::String debugString(const Value &v, keel::Allocator *alloc)
 {
     keel::String os(alloc);
     ValueType t = v.type();
+    if (t == ValueType::NONE)
+        return keel::String("none", alloc);
     if (v.isSparse()) {
         keel::format_into(os, "sparse {} [{}x{}] (nnz={})", mtypeName(t), v.dims().rows(), v.dims().cols(), sparseNnz(v));
         return os;
@@ -499,6 +501,9 @@ keel::String formatDisplay(const Value &v, keel::StringRef name, DisplayFormat f
     }
     case ValueType::EMPTY:
         os.append("     []\n");
+        break;
+    case ValueType::NONE:
+        os.append("   none\n");
         break;
     default:
         keel::format_into(os, "   {}\n", debugString(v));

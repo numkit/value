@@ -87,15 +87,18 @@ struct ValueInternalAccess
 {
     [[nodiscard]] static HeapObject *heap(const Value &v) noexcept { return v.heap_; }
     [[nodiscard]] static HeapObject *&heapMut(Value &v) noexcept { return v.heap_; }
-    [[nodiscard]] static keel::f64 scalar(const Value &v) noexcept { return v.scalar_; }
-    [[nodiscard]] static keel::f64 &scalarMut(Value &v) noexcept { return v.scalar_; }
+    [[nodiscard]] static keel::f64 scalar(const Value &v) noexcept { return v.scalar_.f64Val; }
+    [[nodiscard]] static keel::f64 &scalarMut(Value &v) noexcept { return v.scalar_.f64Val; }
     [[nodiscard]] static bool isHeap(const Value &v) noexcept { return v.isHeap(); }
     [[nodiscard]] static bool isTag(const Value &v) noexcept { return v.isTag(); }
+    [[nodiscard]] static bool isInlineScalarTag(const Value &v) noexcept { return v.isInlineScalarTag(); }
     [[nodiscard]] static Value fromHeap(HeapObject *h) noexcept { Value v; v.heap_ = h; return v; }
     static void detach(Value &v) { v.detach(); }
+    static bool promoteInlineScalarToHeap(Value &v, keel::Allocator *mr = nullptr) { return v.promoteInlineScalarToHeap(mr); }
     static void releaseHeap(Value &v) noexcept { v.releaseHeap(); }
     [[nodiscard]] static HeapObject *emptyTag() noexcept { return Value::emptyTag(); }
     [[nodiscard]] static HeapObject *deletedTag() noexcept { return Value::deletedTag(); }
+    [[nodiscard]] static HeapObject *noneTag() noexcept { return Value::noneTag(); }
     [[nodiscard]] static HeapObject *logicalTrueTag() noexcept { return Value::logicalTrueTag(); }
     [[nodiscard]] static HeapObject *logicalFalseTag() noexcept { return Value::logicalFalseTag(); }
     [[nodiscard]] static Value concatStructs(const Value *elems, keel::usize count, bool vertical,

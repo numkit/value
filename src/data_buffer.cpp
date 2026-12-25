@@ -152,8 +152,8 @@ DataBuffer *DataBuffer::createSlice(DataBuffer *parent, keel::usize byteOffset,
     DataBuffer *root = parent->backing_.load(keel::MemoryOrder::Acquire);
     if (!root)
         root = parent;
-    if (!root->owns_) {
-        // Non-owning external view: copy into owning buffer so external lifetime is unaffected.
+    if (!root->owns_ || root->isBorrowPinned() || parent->isBorrowPinned()) {
+        // Non-owning external view or borrow-pinned buffer: copy into owning buffer.
         DataBuffer *copyBuf = create(bytes, alloc);
         keel::mem_copy(copyBuf->data(), static_cast<const keel::u8 *>(parent->data()) + byteOffset, bytes);
         return copyBuf;
@@ -187,6 +187,10 @@ void DataBuffer::destroy(DataBuffer *buf) noexcept
 {
     if (!buf)
         return;
+    if (buf->borrowPinCount_ != 0u) {
+        buf->deferredFree_ = true;
+        return;
+    }
     // 1. If this was a parent buffer with surviving slices, materialise them first so
     //    this parent's potentially huge memory block can be freed immediately!
     if (buf->owns_ && buf->hasActiveSlices()) {
@@ -238,6 +242,15 @@ bool DataBuffer::release() noexcept
 keel::i32 DataBuffer::refCount() const noexcept
 {
     return detail::refLoadAcquire(refCount_);
+}
+
+void DataBuffer::unpinBorrow() noexcept
+{
+    KEEL_ASSERT(borrowPinCount_ > 0u);
+    if (--borrowPinCount_ == 0u && deferredFree_) {
+        deferredFree_ = false;
+        DataBuffer::destroy(this);
+    }
 }
 
 } // namespace numkit
