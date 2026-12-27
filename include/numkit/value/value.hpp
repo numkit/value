@@ -179,14 +179,14 @@ public:
     static Value matrix3dUninit(keel::usize rows, keel::usize cols, keel::usize pages, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
     static Value matrixND(const keel::usize *dims, keel::i32 nd, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
     static Value matrixNDUninit(const keel::usize *dims, keel::i32 nd, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
-    static Value nkMatrix(const Dims &d, ValueType t = ValueType::DOUBLE, keel::u8 logicalRank = 0u, keel::Allocator *alloc = nullptr);
-    static Value nkMatrixUninit(const Dims &d, ValueType t = ValueType::DOUBLE, keel::u8 logicalRank = 0u, keel::Allocator *alloc = nullptr);
-    static Value nkMatrix(keel::usize rows, keel::usize cols, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
-    static Value nkMatrixUninit(keel::usize rows, keel::usize cols, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
+    static Value rankedMatrix(const Dims &d, ValueType t = ValueType::DOUBLE, keel::u8 logicalRank = 0u, keel::Allocator *alloc = nullptr);
+    static Value rankedMatrixUninit(const Dims &d, ValueType t = ValueType::DOUBLE, keel::u8 logicalRank = 0u, keel::Allocator *alloc = nullptr);
+    static Value rankedMatrix(keel::usize rows, keel::usize cols, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
+    static Value rankedMatrixUninit(keel::usize rows, keel::usize cols, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
     static Value forDims(const Dims &d, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
     static Value forDimsUninit(const Dims &d, ValueType t = ValueType::DOUBLE, keel::Allocator *alloc = nullptr);
-    static Value like(const Value &p, ValueType t, keel::Allocator *a = nullptr) { return p.isNkMatrix() ? nkMatrix(p.dims(), t, p.nkRank(), a) : forDims(p.dims(), t, a); }
-    static Value likeUninit(const Value &p, ValueType t, keel::Allocator *a = nullptr) { return p.isNkMatrix() ? nkMatrixUninit(p.dims(), t, p.nkRank(), a) : forDimsUninit(p.dims(), t, a); }
+    static Value like(const Value &p, ValueType t, keel::Allocator *a = nullptr) { return p.isRankedMatrix() ? rankedMatrix(p.dims(), t, p.explicitRank(), a) : forDims(p.dims(), t, a); }
+    static Value likeUninit(const Value &p, ValueType t, keel::Allocator *a = nullptr) { return p.isRankedMatrix() ? rankedMatrixUninit(p.dims(), t, p.explicitRank(), a) : forDimsUninit(p.dims(), t, a); }
     static Value like(const Value &p, keel::Allocator *a = nullptr) { return like(p, p.type(), a); }
     static Value likeUninit(const Value &p, keel::Allocator *a = nullptr) { return likeUninit(p, p.type(), a); }
 
@@ -211,10 +211,10 @@ public:
     bool isUnset() const { return heap_ == emptyTag(); }
     bool isDeleted() const { return heap_ == deletedTag(); }
     [[nodiscard]] bool isNone() const noexcept { return heap_ == noneTag(); }
-    [[nodiscard]] bool isNkMatrix() const noexcept;
-    [[nodiscard]] bool isNkScalar() const noexcept { return !isNkMatrix() && isScalar(); }
-    [[nodiscard]] keel::u8 nkRank() const noexcept;
-    void stampNkMatrix(keel::u8 logicalRank = 0u);
+    [[nodiscard]] bool isRankedMatrix() const noexcept;
+    [[nodiscard]] bool isUnrankedScalar() const noexcept { return !isRankedMatrix() && isScalar(); }
+    [[nodiscard]] keel::u8 explicitRank() const noexcept;
+    void stampRankedMatrix(keel::u8 logicalRank = 0u);
     DataBuffer *detachForElementBorrow();
     static void pinBorrowBuffer(DataBuffer *buf) noexcept;
     static void unpinBorrowBuffer(DataBuffer *buf) noexcept;

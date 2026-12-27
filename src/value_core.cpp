@@ -402,60 +402,60 @@ Value Value::complexSingleScalar(keel::f32 re, keel::f32 im, keel::Allocator *mr
     return complexSingleScalar(keel::c32(re, im), mr);
 }
 
-Value Value::nkMatrixUninit(const Dims &d, ValueType t, keel::u8 logicalRank, keel::Allocator *mr)
+Value Value::rankedMatrixUninit(const Dims &d, ValueType t, keel::u8 logicalRank, keel::Allocator *mr)
 {
     const keel::u8 effRank = keel::max<keel::u8>(
         keel::u8{2}, logicalRank != 0u ? logicalRank : keel::as<keel::u8>(keel::max<keel::i32>(2, d.ndim())));
     if (t == ValueType::STRING || t == ValueType::CELL || t == ValueType::STRUCT) {
         Value m = forDims(d, t, mr);
-        m.heap_->isNkMatrix = true;
-        m.heap_->nkRank = effRank;
+        m.heap_->isRankedMatrix = true;
+        m.heap_->explicitRank = effRank;
         return m;
     }
     const keel::usize es = elementSize(t);
     if (es == 0u)
         throw numkit::Error(
-            keel::format_small<96>("nkMatrix: unsupported element type '{}'", mtypeName(t)).c_str());
+            keel::format_small<96>("rankedMatrix: unsupported element type '{}'", mtypeName(t)).c_str());
     const keel::usize total = d.numel();
     const keel::usize bytes = checkedMulSize(total, es);
     Value m;
     HeapGuard h(HeapObject::createDense(t, mr));
-    h->isNkMatrix = true;
-    h->nkRank = effRank;
+    h->isRankedMatrix = true;
+    h->explicitRank = effRank;
     h->dims = d;
     if (bytes > 0u)
         h->dense().buffer = DataBuffer::create(bytes, h->alloc);
     m.heap_ = h.release();
     return m;
 }
-Value Value::nkMatrix(const Dims &d, ValueType t, keel::u8 logicalRank, keel::Allocator *mr)
+Value Value::rankedMatrix(const Dims &d, ValueType t, keel::u8 logicalRank, keel::Allocator *mr)
 {
-    Value m = nkMatrixUninit(d, t, logicalRank, mr);
+    Value m = rankedMatrixUninit(d, t, logicalRank, mr);
     if (m.heap_->isDense()) {
         if (DataBuffer *buf = m.heap_->dense().buffer)
             zeroBufferFast(buf->data(), buf->bytes());
     }
     return m;
 }
-Value Value::nkMatrix(keel::usize rows, keel::usize cols, ValueType t, keel::Allocator *mr)
+Value Value::rankedMatrix(keel::usize rows, keel::usize cols, ValueType t, keel::Allocator *mr)
 {
     keel::discard(checkedMulSize(rows, cols));
-    return nkMatrix(Dims{rows, cols}, t, 2u, mr);
+    return rankedMatrix(Dims{rows, cols}, t, 2u, mr);
 }
-Value Value::nkMatrixUninit(keel::usize rows, keel::usize cols, ValueType t, keel::Allocator *mr)
+Value Value::rankedMatrixUninit(keel::usize rows, keel::usize cols, ValueType t, keel::Allocator *mr)
 {
     keel::discard(checkedMulSize(rows, cols));
-    return nkMatrixUninit(Dims{rows, cols}, t, 2u, mr);
+    return rankedMatrixUninit(Dims{rows, cols}, t, 2u, mr);
 }
-bool Value::isNkMatrix() const noexcept
+bool Value::isRankedMatrix() const noexcept
 {
-    return isHeap() && heap_->isNkMatrix;
+    return isHeap() && heap_->isRankedMatrix;
 }
-keel::u8 Value::nkRank() const noexcept
+keel::u8 Value::explicitRank() const noexcept
 {
-    return (isHeap() && heap_->isNkMatrix) ? heap_->nkRank : 0u;
+    return (isHeap() && heap_->isRankedMatrix) ? heap_->explicitRank : 0u;
 }
-void Value::stampNkMatrix(keel::u8 logicalRank)
+void Value::stampRankedMatrix(keel::u8 logicalRank)
 {
     if (isNone() || isUnset() || isDeleted())
         throw numkit::Error("Cannot stamp empty/none value as .nk matrix");
@@ -464,15 +464,15 @@ void Value::stampNkMatrix(keel::u8 logicalRank)
     const keel::u8 effRank = keel::max<keel::u8>(
         keel::u8{2},
         logicalRank != 0u ? logicalRank : keel::as<keel::u8>(keel::max<keel::i32>(2, heap_->dims.ndim())));
-    if (heap_->isNkMatrix && heap_->nkRank == effRank)
+    if (heap_->isRankedMatrix && heap_->explicitRank == effRank)
         return;
     if (heap_->loadRefCount() > 1) {
         HeapObject *c = heap_->clone();
         releaseHeap();
         heap_ = c;
     }
-    heap_->isNkMatrix = true;
-    heap_->nkRank = effRank;
+    heap_->isRankedMatrix = true;
+    heap_->explicitRank = effRank;
 }
 
 ValueType Value::type() const

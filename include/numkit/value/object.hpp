@@ -19,7 +19,6 @@ namespace numkit {
 
 struct HeapObject;
 struct CallContext;   // defined in sys/plugin.hpp or core/types.hpp
-struct UserFunction;  // defined in core/types.hpp
 
 // ============================================================
 // NativePayload — opaque C++ instance state for builtin classes
@@ -156,6 +155,11 @@ struct MethodMeta
 // ============================================================
 // BuiltinClass — one registry entry. Instances reference it by name.
 // ============================================================
+struct BuiltinClassLangData
+{
+    virtual ~BuiltinClassLangData() = default;
+};
+
 struct BuiltinClass
 {
     keel::String name;
@@ -186,7 +190,7 @@ struct BuiltinClass
     keel::Array<PropMeta>     propMeta;
     keel::Array<MethodMeta>   methodMeta;
     keel::Array<keel::String> events;
-    keel::HashMap<keel::String, keel::Arc<const UserFunction>> methodFns;
+    keel::Arc<BuiltinClassLangData> langData;
 };
 
 // ============================================================

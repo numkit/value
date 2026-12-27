@@ -11,9 +11,9 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
     if (self.isSparse())
         return sparseReshape(self, rows, cols, mr);
     if (self.numel() == 1) {
-        if (self.isNkMatrix() && self.nkRank() != 2u) {
+        if (self.isRankedMatrix() && self.explicitRank() != 2u) {
             Value r = self;
-            r.stampNkMatrix(2u);
+            r.stampRankedMatrix(2u);
             return r;
         }
         return self;  // 1x1 reshape is a no-op (matrix(1,1,DOUBLE) is inline, no buffer)
@@ -22,18 +22,18 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
         return objects::reshape(self, Dims(rows, cols), mr);
     if (self.dims().ndim() == 2 && self.dims().rows() == rows && self.dims().cols() == cols
         && (!mr || (ValueInternalAccess::isHeap(self) && ValueInternalAccess::heap(self)->alloc == mr))) {
-        if (self.isNkMatrix() && self.nkRank() != 2u) {
+        if (self.isRankedMatrix() && self.explicitRank() != 2u) {
             Value r = self;
-            r.stampNkMatrix(2u);
+            r.stampRankedMatrix(2u);
             return r;
         }
         return self;
     }
     if (self.type() == ValueType::STRUCT) {
         Value r = structs::createArray(rows, cols, mr);
-        if (self.isNkMatrix()) {
-            ValueInternalAccess::heap(r)->isNkMatrix = true;
-            ValueInternalAccess::heap(r)->nkRank = 2u;
+        if (self.isRankedMatrix()) {
+            ValueInternalAccess::heap(r)->isRankedMatrix = true;
+            ValueInternalAccess::heap(r)->explicitRank = 2u;
         }
         ValueInternalAccess::heap(r)->structs().fieldOrder = ValueInternalAccess::heap(self)->structs().fieldOrder.clone(ValueInternalAccess::heap(r)->alloc);
         const auto &src = ValueInternalAccess::heap(self)->structs().elems;
@@ -45,9 +45,9 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
     if (self.type() == ValueType::CELL || self.type() == ValueType::STRING) {
         Value r = (self.type() == ValueType::CELL) ? cells::create(rows, cols, mr)
                                               : strings::array(rows, cols, mr);
-        if (self.isNkMatrix()) {
-            ValueInternalAccess::heap(r)->isNkMatrix = true;
-            ValueInternalAccess::heap(r)->nkRank = 2u;
+        if (self.isRankedMatrix()) {
+            ValueInternalAccess::heap(r)->isRankedMatrix = true;
+            ValueInternalAccess::heap(r)->explicitRank = 2u;
         }
         const auto &src = cells::items(self);
         MutCellView dst(r);
@@ -61,8 +61,8 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
         if (srcBuf->owns() && !srcBuf->isBorrowPinned()) {
             Value r;
             HeapGuard h(HeapObject::createDense(self.type(), mr ? mr : ValueInternalAccess::heap(self)->alloc));
-            h->isNkMatrix = self.isNkMatrix();
-            h->nkRank = self.isNkMatrix() ? 2u : 0u;
+            h->isRankedMatrix = self.isRankedMatrix();
+            h->explicitRank = self.isRankedMatrix() ? 2u : 0u;
             h->dims = {rows, cols};
             h->dense().buffer = srcBuf;
             srcBuf->addRef();
@@ -72,16 +72,16 @@ Value reshape2D(const Value &self, keel::usize rows, keel::usize cols, keel::All
         if (srcBuf->isSlice() && !srcBuf->isBorrowPinned()) {
             Value r;
             HeapGuard h(HeapObject::createDense(self.type(), mr ? mr : ValueInternalAccess::heap(self)->alloc));
-            h->isNkMatrix = self.isNkMatrix();
-            h->nkRank = self.isNkMatrix() ? 2u : 0u;
+            h->isRankedMatrix = self.isRankedMatrix();
+            h->explicitRank = self.isRankedMatrix() ? 2u : 0u;
             h->dims = {rows, cols};
             h->dense().buffer = DataBuffer::createSlice(srcBuf, 0u, self.rawBytes(), h->alloc);
             ValueInternalAccess::heapMut(r) = h.release();
             return r;
         }
     }
-    Value r = self.isNkMatrix()
-                  ? Value::nkMatrixUninit(Dims{rows, cols}, self.type(), 2u, mr)
+    Value r = self.isRankedMatrix()
+                  ? Value::rankedMatrixUninit(Dims{rows, cols}, self.type(), 2u, mr)
                   : Value::matrixUninit(rows, cols, self.type(), mr);  // numel>1 -> heap-backed
     if (self.rawBytes() > 0)
         keel::mem_copy(r.rawDataMut(), self.rawData(), self.rawBytes());
@@ -104,13 +104,13 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
         return reshape2D(self, newDims.rows(), newDims.cols(), mr);
     if (self.isSparse())
         throw numkit::Error("Sparse arrays are strictly 2-D.");
-    const keel::u8 outNkRank = self.isNkMatrix()
+    const keel::u8 outNkRank = self.isRankedMatrix()
                                    ? keel::as<keel::u8>(keel::max<keel::i32>(2, newDims.ndim()))
                                    : 0u;
     if (self.numel() == 1) {
-        if (self.isNkMatrix() && self.nkRank() != outNkRank) {
+        if (self.isRankedMatrix() && self.explicitRank() != outNkRank) {
             Value r = self;
-            r.stampNkMatrix(outNkRank);
+            r.stampRankedMatrix(outNkRank);
             return r;
         }
         return self;
@@ -118,7 +118,7 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
     if (self.isObject())
         return objects::reshape(self, newDims, mr);
     if (self.dims() == newDims
-        && (!self.isNkMatrix() || self.nkRank() == outNkRank)
+        && (!self.isRankedMatrix() || self.explicitRank() == outNkRank)
         && (!mr || (ValueInternalAccess::isHeap(self) && ValueInternalAccess::heap(self)->alloc == mr)))
         return self;
     if (self.type() == ValueType::CELL || self.type() == ValueType::STRING) {
@@ -131,9 +131,9 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
                        : cells::createND(dbuf, nd, mr))
             : (nd == 3 ? strings::array3D(newDims.rows(), newDims.cols(), newDims.pages(), mr)
                        : strings::arrayND(dbuf, nd, mr));
-        if (self.isNkMatrix()) {
-            ValueInternalAccess::heap(r)->isNkMatrix = true;
-            ValueInternalAccess::heap(r)->nkRank = outNkRank;
+        if (self.isRankedMatrix()) {
+            ValueInternalAccess::heap(r)->isRankedMatrix = true;
+            ValueInternalAccess::heap(r)->explicitRank = outNkRank;
         }
         const auto &src = cells::items(self);
         MutCellView dst(r);
@@ -145,8 +145,8 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
         Value r = self;
         ValueInternalAccess::detach(r);
         ValueInternalAccess::heap(r)->dims = newDims;
-        if (self.isNkMatrix())
-            ValueInternalAccess::heap(r)->nkRank = outNkRank;
+        if (self.isRankedMatrix())
+            ValueInternalAccess::heap(r)->explicitRank = outNkRank;
         return r;
     }
     if (ValueInternalAccess::isHeap(self) && ValueInternalAccess::heap(self)->isDense() && ValueInternalAccess::heap(self)->dense().buffer
@@ -155,8 +155,8 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
         if (srcBuf->owns() && !srcBuf->isBorrowPinned()) {
             Value r;
             HeapGuard h(HeapObject::createDense(self.type(), mr ? mr : ValueInternalAccess::heap(self)->alloc));
-            h->isNkMatrix = self.isNkMatrix();
-            h->nkRank = outNkRank;
+            h->isRankedMatrix = self.isRankedMatrix();
+            h->explicitRank = outNkRank;
             h->dims = newDims;
             h->dense().buffer = srcBuf;
             srcBuf->addRef();
@@ -166,16 +166,16 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
         if (srcBuf->isSlice() && !srcBuf->isBorrowPinned()) {
             Value r;
             HeapGuard h(HeapObject::createDense(self.type(), mr ? mr : ValueInternalAccess::heap(self)->alloc));
-            h->isNkMatrix = self.isNkMatrix();
-            h->nkRank = outNkRank;
+            h->isRankedMatrix = self.isRankedMatrix();
+            h->explicitRank = outNkRank;
             h->dims = newDims;
             h->dense().buffer = DataBuffer::createSlice(srcBuf, 0u, self.rawBytes(), h->alloc);
             ValueInternalAccess::heapMut(r) = h.release();
             return r;
         }
     }
-    Value r = self.isNkMatrix()
-                  ? Value::nkMatrixUninit(newDims, self.type(), outNkRank, mr)
+    Value r = self.isRankedMatrix()
+                  ? Value::rankedMatrixUninit(newDims, self.type(), outNkRank, mr)
                   : Value::forDimsUninit(newDims, self.type(), mr);
     if (self.rawBytes() > 0)
         keel::mem_copy(r.rawDataMut(), self.rawData(), self.rawBytes());
@@ -185,11 +185,11 @@ Value reshapeDims(const Value &self, const Dims &newDims, keel::Allocator *mr)
 Value makeSliceView(const Value &self, const Dims &sliceDims, keel::usize elemOffset, keel::Allocator *mr)
 {
     const ValueType t = self.type();
-    const bool nk = self.isNkMatrix();
+    const bool nk = self.isRankedMatrix();
     const keel::u8 outRank = nk ? keel::as<keel::u8>(keel::max<keel::i32>(2, sliceDims.ndim())) : 0u;
     const keel::usize total = sliceDims.numel();
     if (total == 0)
-        return nk ? Value::nkMatrixUninit(sliceDims, t, outRank, mr) : Value::forDimsUninit(sliceDims, t, mr);
+        return nk ? Value::rankedMatrixUninit(sliceDims, t, outRank, mr) : Value::forDimsUninit(sliceDims, t, mr);
     if (total == 1 && t != ValueType::CELL)
         return elemAt(self, elemOffset, mr);
 
@@ -226,15 +226,15 @@ Value makeSliceView(const Value &self, const Dims &sliceDims, keel::usize elemOf
     if (total >= 32u && srcBuf && (srcBuf->owns() || srcBuf->isSlice()) && !srcBuf->isBorrowPinned()) {
         Value v;
         HeapGuard h(HeapObject::createDense(t, mr ? mr : ValueInternalAccess::heap(self)->alloc));
-        h->isNkMatrix = nk;
-        h->nkRank = outRank;
+        h->isRankedMatrix = nk;
+        h->explicitRank = outRank;
         h->dims = sliceDims;
         h->dense().buffer = DataBuffer::createSlice(srcBuf, byteOffset, sliceBytes, h->alloc);
         ValueInternalAccess::heapMut(v) = h.release();
         return v;
     }
 
-    Value copyOut = nk ? Value::nkMatrixUninit(sliceDims, t, outRank, mr) : Value::forDimsUninit(sliceDims, t, mr);
+    Value copyOut = nk ? Value::rankedMatrixUninit(sliceDims, t, outRank, mr) : Value::forDimsUninit(sliceDims, t, mr);
     keel::mem_copy(copyOut.rawDataMut(), static_cast<const keel::u8 *>(self.rawData()) + byteOffset, sliceBytes);
     return copyOut;
 }

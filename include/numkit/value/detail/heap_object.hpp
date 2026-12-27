@@ -83,8 +83,8 @@ struct HeapObject
     detail::RefCount refCount{1};
     ValueType type = ValueType::EMPTY;
     StorageKind kind = StorageKind::Dense;
-    bool isNkMatrix = false;
-    keel::u8 nkRank = 0u;
+    bool isRankedMatrix = false;
+    keel::u8 explicitRank = 0u;
     Dims dims;
     keel::Allocator *alloc = nullptr; // immutable after creation; outlives HeapObject
 

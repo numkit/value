@@ -91,8 +91,8 @@ HeapObject *HeapObject::clone() const
 {
     keel::Allocator *ca = alloc ? alloc : keel::default_allocator();
     HeapGuard h(HeapObject::create(kind, type, ca));
-    h->isNkMatrix = isNkMatrix;
-    h->nkRank = nkRank;
+    h->isRankedMatrix = isRankedMatrix;
+    h->explicitRank = explicitRank;
     h->dims = dims;
     switch (kind) {
     case StorageKind::Dense:
@@ -154,8 +154,8 @@ Value Value::materializeForThreadSend() const
         if (!needClone)
             return *this;
         HeapGuard h(HeapObject::createDense(heap_->type, global));
-        h->isNkMatrix = heap_->isNkMatrix;
-        h->nkRank = heap_->nkRank;
+        h->isRankedMatrix = heap_->isRankedMatrix;
+        h->explicitRank = heap_->explicitRank;
         h->dims = heap_->dims;
         if (buf != nullptr) {
             const keel::usize es = elementSize(heap_->type);
@@ -191,8 +191,8 @@ Value Value::materializeForThreadSend() const
         }
         if (!needClone) return *this;
         HeapGuard h(HeapObject::create(StorageKind::Cell, heap_->type, global));
-        h->isNkMatrix = heap_->isNkMatrix;
-        h->nkRank = heap_->nkRank;
+        h->isRankedMatrix = heap_->isRankedMatrix;
+        h->explicitRank = heap_->explicitRank;
         h->dims = heap_->dims;
         h->cells().items = keel::move(cloned);
         Value out;
@@ -202,8 +202,8 @@ Value Value::materializeForThreadSend() const
     if (heap_->kind == StorageKind::Struct) {
         const auto &srcElems = heap_->structs().elems;
         HeapGuard h(HeapObject::create(StorageKind::Struct, heap_->type, global));
-        h->isNkMatrix = heap_->isNkMatrix;
-        h->nkRank = heap_->nkRank;
+        h->isRankedMatrix = heap_->isRankedMatrix;
+        h->explicitRank = heap_->explicitRank;
         h->dims = heap_->dims;
         h->structs().fieldOrder = heap_->structs().fieldOrder.clone(global);
         h->structs().elems.reserve(srcElems.size());

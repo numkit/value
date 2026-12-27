@@ -216,8 +216,8 @@ static Value logicalIndexImpl(const Value &self, const keel::u8 *mask, keel::usi
 Value logicalIndex(const Value &self, const keel::u8 *mask, keel::usize maskLen, keel::Allocator *mr)
 {
     Value out = logicalIndexImpl(self, mask, maskLen, mr);
-    if (self.isNkMatrix() && !out.isObject())
-        out.stampNkMatrix(2u);
+    if (self.isRankedMatrix() && !out.isObject())
+        out.stampRankedMatrix(2u);
     return out;
 }
 

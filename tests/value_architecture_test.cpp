@@ -226,7 +226,7 @@ void countingFree(void *ctx, void *ptr, keel::usize size, keel::usize align) noe
 
 TEST(ValueArchitectureTest, Stage0InlineScalarsAndNoneZeroAlloc)
 {
-    // Verify HeapObject keeps 0-byte header overhead for isNkMatrix + nkRank.
+    // Verify HeapObject keeps 0-byte header overhead for isRankedMatrix + explicitRank.
     if constexpr (sizeof(void *) == 8u) {
         EXPECT_EQ(offsetof(numkit::HeapObject, dims), 8u);
     }
@@ -240,7 +240,7 @@ TEST(ValueArchitectureTest, Stage0InlineScalarsAndNoneZeroAlloc)
     EXPECT_FALSE(n.isEmpty());
     EXPECT_FALSE(n.isUnset());
     EXPECT_FALSE(n.isScalar());
-    EXPECT_FALSE(n.isNkScalar());
+    EXPECT_FALSE(n.isUnrankedScalar());
     EXPECT_EQ(n.numel(), 0u);
     EXPECT_EQ(n.rawData(), nullptr);
     EXPECT_EQ(n.rawBytes(), 0u);
@@ -320,96 +320,96 @@ TEST(ValueArchitectureTest, Stage0NkMatrixMetadataAndNarrowComplexGuard)
 {
     keel::Allocator *mr = keel::default_allocator();
     Value sc = Value::scalar(5.0, mr);
-    EXPECT_FALSE(sc.isNkMatrix());
-    EXPECT_TRUE(sc.isNkScalar());
-    EXPECT_EQ(sc.nkRank(), 0u);
+    EXPECT_FALSE(sc.isRankedMatrix());
+    EXPECT_TRUE(sc.isUnrankedScalar());
+    EXPECT_EQ(sc.explicitRank(), 0u);
 
-    Value m1 = Value::nkMatrix(1u, 1u, ValueType::DOUBLE, mr);
-    EXPECT_TRUE(m1.isNkMatrix());
-    EXPECT_FALSE(m1.isNkScalar());
+    Value m1 = Value::rankedMatrix(1u, 1u, ValueType::DOUBLE, mr);
+    EXPECT_TRUE(m1.isRankedMatrix());
+    EXPECT_FALSE(m1.isUnrankedScalar());
     EXPECT_TRUE(m1.isScalar()); // geometric 1x1 compatibility with .m / toolboxes
-    EXPECT_EQ(m1.nkRank(), 2u);
+    EXPECT_EQ(m1.explicitRank(), 2u);
 
     // Logical rank 3 preserved on 2x3x1 across copy, like, likeUninit, and reshapeDims.
-    Value m3 = Value::nkMatrix(numkit::Dims(2u, 3u, 1u), ValueType::DOUBLE, 3u, mr);
-    EXPECT_TRUE(m3.isNkMatrix());
-    EXPECT_EQ(m3.nkRank(), 3u);
+    Value m3 = Value::rankedMatrix(numkit::Dims(2u, 3u, 1u), ValueType::DOUBLE, 3u, mr);
+    EXPECT_TRUE(m3.isRankedMatrix());
+    EXPECT_EQ(m3.explicitRank(), 3u);
     Value m3Copy = m3;
-    EXPECT_EQ(m3Copy.nkRank(), 3u);
+    EXPECT_EQ(m3Copy.explicitRank(), 3u);
     Value m3Like = Value::like(m3, ValueType::SINGLE, mr);
-    EXPECT_TRUE(m3Like.isNkMatrix());
-    EXPECT_EQ(m3Like.nkRank(), 3u);
+    EXPECT_TRUE(m3Like.isRankedMatrix());
+    EXPECT_EQ(m3Like.explicitRank(), 3u);
     EXPECT_EQ(m3Like.type(), ValueType::SINGLE);
     Value m3LikeU = Value::likeUninit(m3, ValueType::INT32, mr);
-    EXPECT_TRUE(m3LikeU.isNkMatrix());
-    EXPECT_EQ(m3LikeU.nkRank(), 3u);
+    EXPECT_TRUE(m3LikeU.isRankedMatrix());
+    EXPECT_EQ(m3LikeU.explicitRank(), 3u);
     Value m2r = numkit::reshape2D(m3, 6u, 1u, mr);
-    EXPECT_TRUE(m2r.isNkMatrix());
-    EXPECT_EQ(m2r.nkRank(), 2u);
+    EXPECT_TRUE(m2r.isRankedMatrix());
+    EXPECT_EQ(m2r.explicitRank(), 2u);
     Value m1to3 = m1;
-    m1to3.stampNkMatrix(3u);
-    EXPECT_TRUE(m1to3.isNkMatrix());
-    EXPECT_EQ(m1to3.nkRank(), 3u);
+    m1to3.stampRankedMatrix(3u);
+    EXPECT_TRUE(m1to3.isRankedMatrix());
+    EXPECT_EQ(m1to3.explicitRank(), 3u);
     Value m1to2 = numkit::reshapeDims(m1to3, numkit::Dims(1u, 1u, 1u), mr); // Dims normalizes trailing 1s to 2D
-    EXPECT_TRUE(m1to2.isNkMatrix());
-    EXPECT_EQ(m1to2.nkRank(), 2u);
+    EXPECT_TRUE(m1to2.isRankedMatrix());
+    EXPECT_EQ(m1to2.explicitRank(), 2u);
     Value m2to3 = numkit::reshapeDims(m2r, numkit::Dims(2u, 1u, 3u), mr);
-    EXPECT_TRUE(m2to3.isNkMatrix());
-    EXPECT_EQ(m2to3.nkRank(), 3u);
+    EXPECT_TRUE(m2to3.isRankedMatrix());
+    EXPECT_EQ(m2to3.explicitRank(), 3u);
 
     // coerce::narrowComplex must NOT demote .nk complex matrices.
-    Value cz = Value::nkMatrix(1u, 2u, ValueType::COMPLEX, mr);
+    Value cz = Value::rankedMatrix(1u, 2u, ValueType::COMPLEX, mr);
     cz.dataMut<keel::c64>()[0] = keel::c64(1.0, 0.0);
     cz.dataMut<keel::c64>()[1] = keel::c64(2.0, 0.0);
     Value narrowed = numkit::coerce::narrowComplex(cz, mr);
     EXPECT_EQ(narrowed.type(), ValueType::COMPLEX);
-    EXPECT_TRUE(narrowed.isNkMatrix());
+    EXPECT_TRUE(narrowed.isRankedMatrix());
 
     // Non-POD .nk matrices: STRING, CELL, STRUCT + reshape2D/reshapeDims preservation.
-    Value ms = Value::nkMatrix(numkit::Dims(2u, 3u, 1u), ValueType::STRING, 3u, mr);
-    EXPECT_TRUE(ms.isNkMatrix());
+    Value ms = Value::rankedMatrix(numkit::Dims(2u, 3u, 1u), ValueType::STRING, 3u, mr);
+    EXPECT_TRUE(ms.isRankedMatrix());
     EXPECT_TRUE(ms.isString());
-    EXPECT_EQ(ms.nkRank(), 3u);
+    EXPECT_EQ(ms.explicitRank(), 3u);
     numkit::strings::elemSet(ms, 0u, "hello");
     EXPECT_EQ(numkit::strings::elemRef(ms, 0u), "hello");
     Value ms2Same = numkit::reshape2D(ms, 2u, 3u, mr);
-    EXPECT_TRUE(ms2Same.isNkMatrix());
-    EXPECT_EQ(ms2Same.nkRank(), 2u);
+    EXPECT_TRUE(ms2Same.isRankedMatrix());
+    EXPECT_EQ(ms2Same.explicitRank(), 2u);
     EXPECT_EQ(numkit::strings::elemRef(ms2Same, 0u), "hello");
     Value msLike = Value::like(ms, ValueType::STRING, mr);
-    EXPECT_TRUE(msLike.isNkMatrix());
-    EXPECT_EQ(msLike.nkRank(), 3u);
+    EXPECT_TRUE(msLike.isRankedMatrix());
+    EXPECT_EQ(msLike.explicitRank(), 3u);
     Value ms3 = numkit::reshapeDims(ms2Same, numkit::Dims(2u, 1u, 3u), mr);
-    EXPECT_TRUE(ms3.isNkMatrix());
-    EXPECT_EQ(ms3.nkRank(), 3u);
+    EXPECT_TRUE(ms3.isRankedMatrix());
+    EXPECT_EQ(ms3.explicitRank(), 3u);
 
-    Value mc = Value::nkMatrix(2u, 2u, ValueType::CELL, mr);
-    EXPECT_TRUE(mc.isNkMatrix());
+    Value mc = Value::rankedMatrix(2u, 2u, ValueType::CELL, mr);
+    EXPECT_TRUE(mc.isRankedMatrix());
     EXPECT_TRUE(mc.isCell());
     numkit::cells::atMut(mc, 0u) = Value::scalar(12.0, mr);
     Value mcR = numkit::reshape2D(mc, 1u, 4u, mr);
-    EXPECT_TRUE(mcR.isNkMatrix());
-    EXPECT_EQ(mcR.nkRank(), 2u);
+    EXPECT_TRUE(mcR.isRankedMatrix());
+    EXPECT_EQ(mcR.explicitRank(), 2u);
     EXPECT_DOUBLE_EQ(numkit::cells::at(mcR, 0u).toScalar(), 12.0);
     Value mc3 = numkit::reshapeDims(mcR, numkit::Dims(2u, 1u, 2u), mr);
-    EXPECT_TRUE(mc3.isNkMatrix());
-    EXPECT_EQ(mc3.nkRank(), 3u);
+    EXPECT_TRUE(mc3.isRankedMatrix());
+    EXPECT_EQ(mc3.explicitRank(), 3u);
 
-    Value mst = Value::nkMatrix(2u, 2u, ValueType::STRUCT, mr);
-    EXPECT_TRUE(mst.isNkMatrix());
+    Value mst = Value::rankedMatrix(2u, 2u, ValueType::STRUCT, mr);
+    EXPECT_TRUE(mst.isRankedMatrix());
     EXPECT_TRUE(mst.isStruct());
     numkit::structs::setField(mst, 0u, "x", Value::scalar(42.0, mr));
     Value mstR = numkit::reshape2D(mst, 4u, 1u, mr);
-    EXPECT_TRUE(mstR.isNkMatrix());
-    EXPECT_EQ(mstR.nkRank(), 2u);
+    EXPECT_TRUE(mstR.isRankedMatrix());
+    EXPECT_EQ(mstR.explicitRank(), 2u);
     Value mst3 = numkit::reshapeDims(mstR, numkit::Dims(2u, 1u, 2u), mr);
-    EXPECT_TRUE(mst3.isNkMatrix());
-    EXPECT_EQ(mst3.nkRank(), 3u);
+    EXPECT_TRUE(mst3.isRankedMatrix());
+    EXPECT_EQ(mst3.explicitRank(), 3u);
 
     // elemAt / indexGet / indexGetByDouble / indexGet2D / indexGet3D / logicalIndex on .nk matrices.
     Value czElem = numkit::elemAt(cz, 0u, mr);
     EXPECT_EQ(czElem.type(), ValueType::COMPLEX);
-    EXPECT_FALSE(czElem.isNkMatrix());
+    EXPECT_FALSE(czElem.isRankedMatrix());
     Value mCz = Value::matrix(1u, 2u, ValueType::COMPLEX, mr);
     mCz.dataMut<keel::c64>()[0] = keel::c64(3.0, 0.0);
     mCz.dataMut<keel::c64>()[1] = keel::c64(4.0, 0.0);
@@ -418,44 +418,44 @@ TEST(ValueArchitectureTest, Stage0NkMatrixMetadataAndNarrowComplexGuard)
 
     const keel::usize idx2[2] = {0u, 1u};
     Value czSlice1D = numkit::indexGet(cz, idx2, 2u, mr);
-    EXPECT_TRUE(czSlice1D.isNkMatrix());
+    EXPECT_TRUE(czSlice1D.isRankedMatrix());
     EXPECT_EQ(czSlice1D.type(), ValueType::COMPLEX);
 
     Value oneIdx = Value::scalar(1.0, mr);
     Value czByDbl = numkit::indexGetByDouble(cz, oneIdx, mr);
-    EXPECT_TRUE(czByDbl.isNkMatrix());
+    EXPECT_TRUE(czByDbl.isRankedMatrix());
     EXPECT_EQ(czByDbl.type(), ValueType::COMPLEX);
 
-    Value bigCz = Value::nkMatrix(4u, 10u, ValueType::COMPLEX, mr);
+    Value bigCz = Value::rankedMatrix(4u, 10u, ValueType::COMPLEX, mr);
     for (keel::usize i = 0u; i < 40u; ++i)
         bigCz.dataMut<keel::c64>()[i] = keel::c64(keel::as<keel::f64>(i), 0.0);
     Value bigSlice = numkit::indexGet2D(bigCz, nullptr, 4u, nullptr, 10u, mr); // >=32 COW makeSliceView path
-    EXPECT_TRUE(bigSlice.isNkMatrix());
+    EXPECT_TRUE(bigSlice.isRankedMatrix());
     EXPECT_EQ(bigSlice.type(), ValueType::COMPLEX);
 
     Value smallCz2D = numkit::indexGet2D(bigCz, idx2, 2u, idx2, 2u, mr); // small copy path
-    EXPECT_TRUE(smallCz2D.isNkMatrix());
+    EXPECT_TRUE(smallCz2D.isRankedMatrix());
     EXPECT_EQ(smallCz2D.type(), ValueType::COMPLEX);
 
-    Value cz3 = Value::nkMatrix(numkit::Dims(2u, 2u, 2u), ValueType::COMPLEX, 3u, mr);
+    Value cz3 = Value::rankedMatrix(numkit::Dims(2u, 2u, 2u), ValueType::COMPLEX, 3u, mr);
     for (keel::usize i = 0u; i < 8u; ++i)
         cz3.dataMut<keel::c64>()[i] = keel::c64(keel::as<keel::f64>(i), 0.0);
     Value cz3Slice = numkit::indexGet3D(cz3, idx2, 2u, idx2, 2u, idx2, 1u, mr);
-    EXPECT_TRUE(cz3Slice.isNkMatrix());
-    EXPECT_EQ(cz3Slice.nkRank(), 2u);
+    EXPECT_TRUE(cz3Slice.isRankedMatrix());
+    EXPECT_EQ(cz3Slice.explicitRank(), 2u);
     EXPECT_EQ(cz3Slice.type(), ValueType::COMPLEX);
 
     const keel::u8 mask[2] = {1u, 0u};
     Value czMasked = numkit::logicalIndex(cz, mask, 2u, mr);
-    EXPECT_TRUE(czMasked.isNkMatrix());
-    EXPECT_EQ(czMasked.nkRank(), 2u);
+    EXPECT_TRUE(czMasked.isRankedMatrix());
+    EXPECT_EQ(czMasked.explicitRank(), 2u);
     EXPECT_EQ(czMasked.type(), ValueType::COMPLEX);
 
     Value strSlice = numkit::indexGet(ms, idx2, 2u, mr);
-    EXPECT_TRUE(strSlice.isNkMatrix());
+    EXPECT_TRUE(strSlice.isRankedMatrix());
     EXPECT_TRUE(strSlice.isString());
     Value cellSlice = numkit::indexGet(mc, idx2, 2u, mr);
-    EXPECT_TRUE(cellSlice.isNkMatrix());
+    EXPECT_TRUE(cellSlice.isRankedMatrix());
     EXPECT_TRUE(cellSlice.isCell());
 
     // sharesStorageWith on 1x1 heap objects / views vs inline scalars, plus int toBool() fast path.
@@ -463,7 +463,7 @@ TEST(ValueArchitectureTest, Stage0NkMatrixMetadataAndNarrowComplexGuard)
     Value v1 = Value::view(&sharedVal, ValueType::DOUBLE, numkit::Dims(1u, 1u));
     Value v2 = Value::view(&sharedVal, ValueType::DOUBLE, numkit::Dims(1u, 1u));
     EXPECT_TRUE(v1.sharesStorageWith(v2));
-    Value nk1 = Value::nkMatrix(1u, 1u, ValueType::DOUBLE, mr);
+    Value nk1 = Value::rankedMatrix(1u, 1u, ValueType::DOUBLE, mr);
     Value nk1Copy = nk1;
     EXPECT_TRUE(nk1.sharesStorageWith(nk1Copy));
     EXPECT_FALSE(Value::scalar(5.0, mr).sharesStorageWith(Value::scalar(5.0, mr)));
@@ -478,7 +478,7 @@ TEST(ValueArchitectureTest, Stage0BorrowPinCountIsolationAndDeferredFree)
     CountingAllocCtx actx;
     keel::Allocator mr{&countingAlloc, &countingRealloc, &countingFree, &actx};
     {
-        Value m = Value::nkMatrix(1u, 4u, ValueType::DOUBLE, &mr);
+        Value m = Value::rankedMatrix(1u, 4u, ValueType::DOUBLE, &mr);
         keel::f64 *init = m.dataMut<keel::f64>();
         init[0] = 10.0; init[1] = 20.0; init[2] = 30.0; init[3] = 40.0;
 
@@ -510,7 +510,7 @@ TEST(ValueArchitectureTest, Stage0BorrowPinCountIsolationAndDeferredFree)
         EXPECT_DOUBLE_EQ(reshaped.data<keel::f64>()[0], 10.0);
 
         // Whole-container overwrite while pinned defers freeing the old DataBuffer.
-        m = Value::nkMatrix(1u, 2u, ValueType::DOUBLE, &mr);
+        m = Value::rankedMatrix(1u, 2u, ValueType::DOUBLE, &mr);
         pin1.reset();
         EXPECT_DOUBLE_EQ(*p2, 10.0); // still valid under pin2
         *p2 = 999.0;
@@ -518,7 +518,7 @@ TEST(ValueArchitectureTest, Stage0BorrowPinCountIsolationAndDeferredFree)
         pin2.reset(); // deferred free completes here
 
         // materializeForThreadSend clones custom-allocator buffers to default_allocator.
-        Value local = Value::nkMatrix(1u, 2u, ValueType::DOUBLE, &mr);
+        Value local = Value::rankedMatrix(1u, 2u, ValueType::DOUBLE, &mr);
         local.dataMut<keel::f64>()[0] = 7.0;
         Value sent = local.materializeForThreadSend();
         EXPECT_FALSE(sent.sharesStorageWith(local));

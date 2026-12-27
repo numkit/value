@@ -69,11 +69,11 @@ Value elemAt(const Value &v, keel::usize idx, keel::Allocator *mr)
         return Value::scalar(v.data<keel::f64>()[idx], mr);
     case ValueType::COMPLEX: {
         Value sc = Value::complexScalar(v.data<keel::c64>()[idx], mr);
-        return v.isNkMatrix() ? sc : coerce::narrowComplex(keel::move(sc), mr);
+        return v.isRankedMatrix() ? sc : coerce::narrowComplex(keel::move(sc), mr);
     }
     case ValueType::COMPLEX_SINGLE: {
         Value sc = Value::complexSingleScalar(v.data<keel::c32>()[idx], mr);
-        return v.isNkMatrix() ? sc : coerce::narrowComplex(keel::move(sc), mr);
+        return v.isRankedMatrix() ? sc : coerce::narrowComplex(keel::move(sc), mr);
     }
     case ValueType::LOGICAL:
         return Value::logicalScalar(v.logicalSpan().data()[idx] != 0, mr);

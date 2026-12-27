@@ -6,8 +6,8 @@ namespace numkit {
 namespace {
 inline Value finalizeSlice(const Value &src, Value out, keel::Allocator *mr)
 {
-    if (src.isNkMatrix()) {
-        out.stampNkMatrix(keel::as<keel::u8>(keel::max<keel::i32>(2, out.dims().ndim())));
+    if (src.isRankedMatrix()) {
+        out.stampRankedMatrix(keel::as<keel::u8>(keel::max<keel::i32>(2, out.dims().ndim())));
         return out;
     }
     return coerce::narrowComplex(keel::move(out), mr);
@@ -150,7 +150,7 @@ Value indexGetByDouble(const Value &self, const Value &idx, keel::Allocator *mr)
     auto allocOut = [&](ValueType vt) -> Value {
         const bool colResult = (self.dims().cols() == 1 && self.dims().rows() > 1);
         const Dims outDims = (!mvIsNonScalarVec || !ixIsVec) ? idx.dims() : Dims(colResult ? count : 1u, colResult ? 1u : count);
-        return self.isNkMatrix() ? Value::nkMatrixUninit(outDims, vt, keel::as<keel::u8>(keel::max<keel::i32>(2, outDims.ndim())), mr) : Value::forDimsUninit(outDims, vt, mr);
+        return self.isRankedMatrix() ? Value::rankedMatrixUninit(outDims, vt, keel::as<keel::u8>(keel::max<keel::i32>(2, outDims.ndim())), mr) : Value::forDimsUninit(outDims, vt, mr);
     };
 
     const keel::f64 *ixd    = idx.data<keel::f64>();
@@ -272,7 +272,7 @@ Value indexGetByDouble(const Value &self, const Value &idx, keel::Allocator *mr)
             if (cval.imag() != RealT{0}) anyImag = true;
             dst[i] = cval;
         }
-        if (anyImag || self.isNkMatrix()) return result;
+        if (anyImag || self.isRankedMatrix()) return result;
         Value realRes = allocOut(RealVT);
         RealT *o = realRes.dataMut<RealT>();
         for (keel::usize k = 0u; k < count; ++k) o[k] = dst[k].real();
@@ -451,7 +451,7 @@ Value indexGet2D(const Value &self, const keel::usize *rowIdx, keel::usize nrows
                     if (v.imag() != RealT{0}) anyImag = true;
                 }
             }
-            return (anyImag || self.isNkMatrix()) ? finalizeSlice(self, keel::move(result), mr) : coerce::narrowComplex(keel::move(result), mr);
+            return (anyImag || self.isRankedMatrix()) ? finalizeSlice(self, keel::move(result), mr) : coerce::narrowComplex(keel::move(result), mr);
         };
         return (t == ValueType::COMPLEX_SINGLE)
             ? copyCx2D.template operator()<keel::c32, keel::f32>()
