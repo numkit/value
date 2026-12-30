@@ -20,7 +20,7 @@ void indexSet2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
         coerce::promoteToComplex(self);
 
     const keel::usize total = checkedMulSize(nrows, ncols);
-    if (!rhs.isScalar() && total != rhs.numel())
+    if (!isScalarForDest(self, rhs) && total != rhs.numel())
         throw numkit::Error(
             "Unable to perform assignment because the left and right sides have a different number of elements");
     if (total == 0)
@@ -136,7 +136,7 @@ void indexSet2D(Value &self, const keel::usize *rowIdx, keel::usize nrows,
         return;
     }
 
-    if (rhs.isScalar()) {
+    if (isScalarForDest(self, rhs)) {
         for (keel::usize c = 0; c < ncols; ++c)
             for (keel::usize r = 0; r < nrows; ++r)
                 writeScalar(self, d.sub2ind(subIdx(rowIdx, r), subIdx(colIdx, c)), rhs);

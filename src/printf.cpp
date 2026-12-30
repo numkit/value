@@ -12,6 +12,7 @@
 #include <keel/number.h>
 #include <keel/ref.h>
 #include <keel/string.h>
+#include <keel/utf8.h>
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
@@ -381,8 +382,13 @@ keel::String formatPass(keel::StringRef fmt, keel::ArrayRef<Value> args,
             }
 
             Value val;
-            char chVal = '\0';
+            keel::u32 cpVal = 0u;
             bool hasCh = false;
+            auto appendCpUtf8 = [&](keel::u32 cp) {
+                if (cp == 0u) { out.push_back('\0'); return; }
+                char u8[4];
+                out.append(keel::StringRef(u8, keel::utf8_encode(cp, keel::MutStringRef(u8, 4u))));
+            };
             auto consumeArg = [&](bool wholeStr) -> bool {
                 if (argPos1 > 0u) {
                     const keel::usize pi = argPos1 - 1u;
@@ -394,7 +400,10 @@ keel::String formatPass(keel::StringRef fmt, keel::ArrayRef<Value> args,
                 const Value &cur = args[ai];
                 if (!wholeStr && cur.isChar()) {
                     const keel::ArrayRef<char> cd = cur.span<char>();
-                    chVal = cd.empty() ? ' ' : cd[ci++];
+                    if (cd.empty()) { cpVal = keel::as<keel::u32>(' '); }
+                    else if (cur.dims().rows() <= 1u && keel::utf8_validate(keel::StringRef(cd.data(), cd.size()))) {
+                        cpVal = keel::utf8_decode_next(keel::StringRef(cd.data(), cd.size()), ci);
+                    } else { cpVal = keel::as<keel::u8>(cd[ci++]); }
                     if (ci >= cur.numel()) { ++ai; ci = 0u; }
                     hasCh = true;
                     return true;
@@ -419,20 +428,24 @@ keel::String formatPass(keel::StringRef fmt, keel::ArrayRef<Value> args,
                     applyStringSpec(spec.as_ref(), val.toString(), out);
             } else if (type == 'c') {
                 if (hasCh) {
-                    out.push_back(chVal);
+                    appendCpUtf8(cpVal);
                 } else if (val.isChar()) {
                     const auto s = val.toString();
-                    out.push_back(s.empty() ? ' ' : s[0]);
+                    keel::usize off = 0u;
+                    appendCpUtf8(s.empty() ? keel::as<keel::u32>(' ') : keel::utf8_decode_next(s.as_ref(), off));
                 } else {
-                    out.push_back(keel::as<char>(keel::as<keel::i32>(val.toScalar())));
+                    const keel::f64 sv = val.toScalar();
+                    const keel::u32 cp = (!keel::is_finite(sv) || sv <= 0.0) ? 0u
+                        : ((sv > 1114111.0) ? keel::kReplacementChar : keel::as<keel::u32>(keel::trunc(sv)));
+                    appendCpUtf8(cp);
                 }
             } else if (type == 'd' || type == 'i' || type == 'u'
                        || type == 'x' || type == 'X' || type == 'o') {
-                const Value vUse = hasCh ? Value::scalar(keel::as<keel::f64>(keel::as<keel::u8>(chVal))) : val;
+                const Value vUse = hasCh ? Value::scalar(keel::as<keel::f64>(cpVal)) : val;
                 formatIntegerConv(spec.as_ref(), type, vUse, out);
             } else if (type == 'f' || type == 'F' || type == 'e' || type == 'E'
                        || type == 'g' || type == 'G') {
-                const keel::f64 v = hasCh ? keel::as<keel::f64>(keel::as<keel::u8>(chVal)) : val.toScalar();
+                const keel::f64 v = hasCh ? keel::as<keel::f64>(cpVal) : val.toScalar();
                 if (!keel::is_finite(v)) {
                     formatNonFinite(spec.as_ref(), v, out);
                 } else {
@@ -681,12 +694,8 @@ keel::String dispFormat(const Value &a)
                 appendDouble(c.imag());
                 out.push_back('i');
             }
-        } else {
-            out.append(debugString(a));
-        }
-    } else {
-        out.append(debugString(a));
-    }
+        } else out.append(debugString(a));
+    } else out.append(debugString(a));
     out.push_back('\n');
     return out;
 }

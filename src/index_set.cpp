@@ -68,10 +68,14 @@ void scatterNonPrimitive1D(Value &dst, keel::usize count, const Value &rhs, IdxF
     }
 
     if (dst.type() == ValueType::STRING) {
-        if (rhs.isScalar()) {
+        if (isScalarForDest(dst, rhs)) {
             if (rhs.isString()) {
                 for (keel::usize k = 0; k < count; ++k)
                     strings::copySlot(dst, idxAt(k), rhs, 0);
+            } else if (rhs.isChar()) {
+                const keel::StringRef sr = rhs.asStringRef();
+                for (keel::usize k = 0; k < count; ++k)
+                    strings::elemSet(dst, idxAt(k), sr);
             } else {
                 const keel::String s = rhs.toString();
                 for (keel::usize k = 0; k < count; ++k)
@@ -121,7 +125,7 @@ void indexSet(Value &self, const keel::usize *indices, keel::usize count, const 
     if ((self.type() == ValueType::DOUBLE || self.type() == ValueType::SINGLE) && rhs.isComplex())
         coerce::promoteToComplex(self);
 
-    if (!rhs.isScalar() && count != rhs.numel())
+    if (!isScalarForDest(self, rhs) && count != rhs.numel())
         throw numkit::Error(
             "Unable to perform assignment because the left and right sides have a different number of elements");
     if (count == 0)
@@ -226,7 +230,7 @@ void indexSetByDouble(Value &self, const Value &idx, const Value &val, keel::All
         if (k > maxIdx) maxIdx = k;
     }
 
-    if (!rhs.isScalar() && count != rhs.numel())
+    if (!isScalarForDest(self, rhs) && count != rhs.numel())
         throw numkit::Error(
             "Unable to perform assignment because the left and right sides have a different number of elements");
     if (count == 0)
@@ -324,7 +328,7 @@ void indexSet1D(Value &self, const Value &idx, const Value &val, keel::Allocator
         throw numkit::Error(msg.c_str());
     }
     auto indices = resolveIndicesUnchecked(idx, mr);
-    if (!val.isScalar() && val.numel() != indices.size())
+    if (!isScalarForDest(self, val) && val.numel() != indices.size())
         throw numkit::Error(
             "Unable to perform assignment because the left and right sides have a different number of elements");
     if (!indices.empty()) {
@@ -366,7 +370,7 @@ void logicalIndexSet(Value &self, const keel::u8 *mask, keel::usize maskLen,
             }
         }
         if (maxTruePlusOne > 0) {
-            if (!rhs.isScalar()) {
+            if (!isScalarForDest(self, rhs)) {
                 const keel::usize selected = countMaskTrue(mask, maxTruePlusOne);
                 if (selected != rhs.numel())
                     throw numkit::Error(

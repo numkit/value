@@ -8,6 +8,16 @@ namespace numkit {
 // Type-preserving indexed assignment
 // ============================================================
 
+// True when `rhs` acts as a single broadcastable scalar element for `dst`
+// (in particular, a `1xN` or empty `char` vector is a single scalar element of a `string` array).
+inline bool isScalarForDest(const Value &dst, const Value &rhs) noexcept
+{
+    if (rhs.isScalar())
+        return true;
+    return dst.type() == ValueType::STRING && rhs.isChar()
+        && rhs.dims().ndim() <= 2 && rhs.dims().rows() <= 1u;
+}
+
 // Helper: write one element from val into dst array at linear index.
 // Converts val to the destination type. COW detach handled by *DataMut().
 inline void writeElem(Value &dst, keel::usize idx, const Value &val, keel::usize valIdx)

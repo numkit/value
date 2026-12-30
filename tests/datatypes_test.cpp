@@ -26,6 +26,14 @@ TEST(DatatypesTest, TextCastsAndStrvcat)
     EXPECT_TRUE(ch.isChar());
     EXPECT_EQ(ch.toString(), "ABC");
 
+    // Unicode code points (> 127, BMP, and UTF-16 surrogate pairs) encode cleanly to UTF-8.
+    numkit::Value minusCh = numkit::toChar(numkit::Value::scalar(8722.0, mr), mr);
+    EXPECT_TRUE(minusCh.isChar());
+    EXPECT_EQ(minusCh.toString(), "\xE2\x88\x92"); // U+2212 MINUS SIGN
+    const keel::f64 surr[2] = {55356.0, 57220.0}; // U+1F384 CHRISTMAS TREE
+    numkit::Value treeCh = numkit::toChar(numkit::fromRow(keel::ArrayRef<keel::f64>(surr, 2u), mr), mr);
+    EXPECT_EQ(treeCh.toString(), "\xF0\x9F\x8E\x84");
+
     numkit::Value s = numkit::toString(codes, mr);
     EXPECT_TRUE(s.isString());
     EXPECT_EQ(s.dims().cols(), 3u);
